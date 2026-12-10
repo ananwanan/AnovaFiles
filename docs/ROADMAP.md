@@ -1,0 +1,29 @@
+# Roadmap
+
+All milestones are planned; none is implemented or verified at the time of writing. Each milestone requires a reproducible build, tests, documented limitations and an acceptance report. Do not start the next milestone until mandatory checks for the current milestone pass.
+
+| Milestone | Scope | Acceptance |
+| --- | --- | --- |
+| M0 | Project foundation | Native GPUI window, shell skeleton, themes, reproducible Windows build, headless core tests and CI |
+| M1 | Local browsing | Drives, directory navigation, history, editable address, virtualized details view, batched enumeration, stable selection, sort/filter, recoverable errors |
+| M2 | Basic file operations | Create, rename, copy, cut/paste, move, recycle/delete with confirmations, conflict policy, cancellable worker tasks and temporary-fixture tests |
+| M3 | Tabs and dual panes | Independent navigation/selection, tab lifecycle, split panes, cross-pane operations, session persistence |
+| M4 | Native Windows integration | Shell icons, thumbnails, context menus, clipboard, drag/drop, recycle bin; COM and DPI tests |
+| M5 | Full task engine | Progress aggregation, queue, cancellation, supported pause/resume, retry, partial failures, operation history |
+| M6 | Preview | Text, code, images, PDF and supported media with bounded async loading |
+| M7 | Search | Cancellable recursive search, optional Everything, portable fallback and indexing |
+| M8 | Archives | ZIP/TAR/7z/RAR where supported, archive browsing, safe extraction, creation for supported formats |
+| M9 | Advanced tools | Batch rename, duplicate detection, checksums, disk usage analysis |
+| M10 | Release hardening | Million-entry benchmarks, recovery, accessibility, installers, security and stability regression |
+| M11 | Linux port | Native platform adapter, filesystem semantics, packaging and desktop integration |
+| M12 | macOS port | Native platform adapter, file associations, packaging and desktop integration |
+| M13 | Remote providers | SFTP/WebDAV/SMB with credentials, capability model, cancellation and error handling |
+| M14 | Extensions | Versioned plugin/command/provider interfaces, permissions and extension lifecycle |
+
+## Priority
+
+P0: reliable browsing, navigation, selection, file operations, tabs and change notifications. P1: dual-pane, system integration, task management, previews and search. P2: archives and advanced tools. P3: remote providers and extensions. Optional local AI features require a separate design proposal; they are not core requirements.
+
+## Release gates
+
+Use temporary directories for file tests, avoid modifying user files, measure performance with disclosed hardware and dataset, test 100%, 125%, 150%, 200% DPI, and record PASS/FAIL/BLOCKED/NOT RUN. Include regression tests for stale navigation results, Unicode, inaccessible directories, long paths, links and failures as features arrive.
