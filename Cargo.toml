@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/anova-app", "crates/anova-core", "crates/anova-ui"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+
+[workspace.dependencies]
+anova-core = { path = "crates/anova-core" }
+anova-ui = { path = "crates/anova-ui" }
+gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
+gpui-component = "=0.5.1"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

@@ -1,6 +1,6 @@
 # Roadmap
 
-All milestones are planned; none is implemented or verified at the time of writing. Each milestone requires a reproducible build, tests, documented limitations and an acceptance report. Do not start the next milestone until mandatory checks for the current milestone pass.
+M0 implementation and validation are tracked in the [M0 report](milestones/M0-REPORT.md). Each milestone requires a reproducible build, tests, documented limitations and an acceptance report. Begin the next milestone after the current milestone passes its mandatory checks.
 
 | Milestone | Scope | Acceptance |
 | --- | --- | --- |
