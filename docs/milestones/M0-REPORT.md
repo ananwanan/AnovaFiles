@@ -66,7 +66,71 @@ button removed the window and ended the process.
 
 ## Acceptance results
 
-The GPUI window probe, workspace dependency resolution, formatting and the locked type check passed locally. Full-shell smoke tests, release validation and remote CI are required before M0 acceptance.
+### Local Windows commands
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo fmt --all -- --check` | PASS | Exit 0 |
+| `cargo check --workspace --locked` | PASS | All three crates checked |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | PASS | Exit 0 |
+| `cargo test --workspace --locked` | PASS | 6 passed, 0 failed, 0 ignored. All tests are in `anova-core`. |
+| `cargo build --workspace --locked` | PASS | MSVC Debug executable linked |
+| `cargo build --workspace --release --locked` | PASS | MSVC Release executable linked with SDK 10.0.26100.0 FXC |
+| `cargo run -p anova-app --locked` | PASS | Debug launched, rendered and exited with code 0 |
+| `cargo run -p anova-app --release --locked` | PASS | Release launched, accepted input and exited with code 0 |
+
+### Milestone gates
+
+| Acceptance criterion | Result | Evidence |
+| --- | --- | --- |
+| Workspace and pinned dependencies | PASS | Rust edition 2024, three crates, repository toolchain pin and checked-in lockfile. Locked local and hosted resolution succeeded. |
+| Native Windows compile and real desktop launch | PASS | Debug and Release rendered on interactive Windows 11 x64. |
+| Shell rendering and interaction | PASS | Home showed 12 entries and all four columns. Sidebar, Back, Forward, Parent, editable address, invalid-address error, live filter, empty result, disabled Delete and asynchronous refresh were exercised. |
+| Light and dark themes | PASS | Switched in both directions via the toolbar and keyboard. |
+| Demo selection and keyboard focus | PASS | Click and arrow selection updated the highlight and status count. Escape cleared selection. Ctrl+L, Ctrl+F and Tab moved focus with a visible outline. |
+| Window lifecycle and minimum | PASS | Release was resized using the native Size menu. Shrinking stopped at the configured client minimum. The four columns, toolbar and status stayed visible and the list scrolled. Maximize, restore, minimize and close were observed. |
+| DPI scaling | PASS | Four Windows scale settings confirmed by GPUI startup logs and on-screen checks below. |
+| Core tests, formatting and Clippy | PASS | All required local commands exited successfully. |
+| Debug and Release builds | PASS | Both linked and ran on Windows x64. |
+| Windows CI | PASS | The [Windows validation job](https://github.com/ananwanan/AnovaFiles/actions/runs/48595340421) passed all six commands for implementation revision `3429f74`. |
+| Documentation and M0 scope | PASS | Setup, commands, GUI reproduction, scope and limitations are documented. File operations and tab lifecycle remain disabled. |
+| All mandatory acceptance gates verified | PASS | Local builds, interactive Windows checks and hosted validation passed. |
+
+### DPI observations
+
+Displayed on the primary 2560 × 1440 monitor. Windows was restored to its
+original 125% scale after the tests.
+
+| Windows scale | GPUI scale | Result | Evidence |
+| --- | --- | --- | --- |
+| 100% | 1.0 | PASS | Debug rendered the caption, toolbar, aligned columns, file entries and status. Address focus and validation were visible. |
+| 125% | 1.25 | PASS | Debug and Release rendered both themes. Release resized to the minimum, kept its columns and status visible, scrolled and restored correctly. |
+| 150% | 1.5 | PASS | Debug rendered both themes with aligned columns, visible keyboard focus, selection and status. |
+| 200% | 2.0 | PASS | Debug opened with a shorter client area. The last row was reachable by scrolling, and selection, theme toggle and status remained visible. |
+
+### Resolved failures
+
+- The first hosted run failed with `fatal: couldn't find remote ref` for a
+  64-character commit ID. The repository uses SHA-256 object IDs. Checkout
+  v6.0.3 initializes the correct object format.
+- The second hosted run failed with `target tuple in channel name`. Rustup on
+  the runner requires the toolchain file to contain the version without the
+  host suffix. The workflow reads that version and explicitly installs the
+  x64 MSVC toolchain.
+- The initial local Release build failed with `Failed to find fxc.exe`.
+  The SDK lives outside GPUI's default lookup path on this host. Setting
+  `GPUI_FXC_PATH` to the installed SDK's x64 FXC resolved the build. CI discovers
+  FXC under the registered SDK root.
+- Running Cargo while a directly launched Debug executable was still open
+  yielded Windows error 5 on replacement. Closing the running app allowed
+  the locked command to build and run successfully.
+
+### Known limitations
+
+The fixture is local to the process and themes reset on relaunch. M0 targets
+Windows x64. CI performs headless validation and desktop checks are run
+interactively. Startup and idle benchmarks are **NOT RUN** because no isolated
+measurement session or first-present trace was captured.
 
 ## Manual GUI smoke test
 
@@ -105,7 +169,7 @@ processor count. Report the idle interval, trial count and dispersion.
 
 ## M1 prerequisites
 
-Close all mandatory M0 gates before M1. Then implement real Windows local
+M0 passed its mandatory gates. Begin M1 with real Windows local
 enumeration with native identifiers, bounded batches and cooperative
 cancellation. Reject stale generations, preserve selection by stable identity
 and test Unicode, inaccessible directories and reparse points with temporary
