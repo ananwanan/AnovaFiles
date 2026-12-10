@@ -21,7 +21,8 @@ jobs:
           persist-credentials: false
       - name: Install the repository toolchain and locate the Windows SDK shader compiler
         run: |
-          rustup show
+          $channel = (Get-Content rust-toolchain.toml | Select-String '^channel = "([^"]+)"$').Matches[0].Groups[1].Value
+          rustup toolchain install "$channel-x86_64-pc-windows-msvc" --profile minimal --component rustfmt --component clippy
           rustc -Vv
           $sdkRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots').KitsRoot10
           $fxc = Get-ChildItem (Join-Path $sdkRoot 'bin') -Directory |
