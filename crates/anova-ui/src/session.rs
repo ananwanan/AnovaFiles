@@ -1,0 +1,245 @@
+use std::path::PathBuf;
+
+use anova_core::{DirectoryView, LoadState, Location, Navigation, RequestId};
+use anova_fs::{Event, Update, Work, Worker, address_path};
+use gpui::{AppContext, Context, ScrollStrategy, UniformListScrollHandle, Window};
+use gpui_component::{
+    Theme,
+    input::{InputEvent, InputState},
+};
+
+use crate::{Shell, ThemeMode};
+
+impl Shell {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let address =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Enter an absolute folder path"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter filenames"));
+        cx.subscribe_in(&address, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                let value = input.read(cx).value();
+                match address_path(PathBuf::from(value.as_ref())) {
+                    Ok(location) => {
+                        this.navigate(Navigation::Open(location), cx);
+                        this.files_focus.focus(window);
+                    }
+                    Err(error) => {
+                        this.listing_notice = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            }
+        })
+        .detach();
+        cx.subscribe_in(&search, window, |this, input, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.options.query = input.read(cx).value().to_lowercase();
+                this.project(cx);
+            }
+        })
+        .detach();
+        let files_focus = cx.focus_handle().tab_stop(true);
+        files_focus.focus(window);
+        let (worker, updates, load) = match Worker::spawn() {
+            Ok((worker, events)) => {
+                let updates = cx.spawn_in(window, async move |shell, cx| {
+                    while let Ok(update) = events.recv().await {
+                        if cx
+                            .update(|window, cx| {
+                                shell.update(cx, |this, cx| this.apply(update, window, cx))
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        // Yield between batches even when the output queue is full.
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(1))
+                            .await;
+                    }
+                });
+                (Some(worker), Some(updates), LoadState::Loading)
+            }
+            Err(error) => (
+                None,
+                None,
+                LoadState::Failed(format!("Start filesystem worker: {error}")),
+            ),
+        };
+        Self {
+            theme: ThemeMode::Dark,
+            history: Default::default(),
+            selection: Default::default(),
+            options: Default::default(),
+            view: Default::default(),
+            source: None,
+            load,
+            listing_notice: None,
+            places_notice: None,
+            pending: None,
+            enumerating: false,
+            refreshing: false,
+            projecting: false,
+            generation: Default::default(),
+            worker,
+            _updates: updates,
+            bookmarks: Vec::new(),
+            address,
+            search,
+            files_focus,
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+
+    pub(crate) fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = match self.theme {
+            ThemeMode::Dark => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::Dark,
+        };
+        let mode = match self.theme {
+            ThemeMode::Dark => gpui_component::ThemeMode::Dark,
+            ThemeMode::Light => gpui_component::ThemeMode::Light,
+        };
+        Theme::change(mode, Some(window), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn parent(&self) -> Option<Location> {
+        self.history
+            .current()?
+            .0
+            .parent()
+            .filter(|path| path.is_absolute())
+            .map(|path| Location(path.to_owned()))
+    }
+
+    pub(crate) fn navigate(&mut self, navigation: Navigation, cx: &mut Context<Self>) {
+        let Some(location) = self.history.target(&navigation).cloned() else {
+            return;
+        };
+        if let Some(worker) = self.worker.as_mut() {
+            self.refreshing = self.history.current() == Some(&location);
+            self.pending = Some(navigation);
+            self.enumerating = true;
+            self.projecting = false;
+            self.listing_notice = None;
+            self.load = LoadState::Loading;
+            worker.submit(
+                self.generation.advance(),
+                Work::Open(location, self.options.clone()),
+            );
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
+        if !self.enumerating
+            && let (Some(worker), Some(entries)) = (&mut self.worker, &self.source)
+        {
+            self.projecting = true;
+            worker.submit(
+                self.generation.advance(),
+                Work::Project(entries.clone(), self.options.clone()),
+            );
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
+        if update.id == RequestId::default() {
+            if let Event::Bookmarks(places) = update.event {
+                for place in places {
+                    match place {
+                        Ok(bookmark) => self.bookmarks.push(bookmark),
+                        Err(error) => {
+                            self.places_notice.get_or_insert_with(|| error.to_string());
+                        }
+                    }
+                }
+                if self.pending.is_none() && self.history.current().is_none() {
+                    if let Some(place) = self
+                        .bookmarks
+                        .iter()
+                        .find(|place| place.label == "Home")
+                        .or_else(|| self.bookmarks.first())
+                    {
+                        self.navigate(Navigation::Open(place.location.clone()), cx);
+                    } else {
+                        self.load = LoadState::Idle;
+                    }
+                }
+                cx.notify();
+            }
+            return;
+        }
+        let Some(event) = update.for_request(self.generation) else {
+            return;
+        };
+        match event {
+            Event::Bookmarks(_) => return,
+            Event::Opened => {
+                if let Some(navigation) = self.pending.take() {
+                    self.history.commit(navigation);
+                }
+                if !self.refreshing {
+                    self.selection.clear();
+                    self.source = None;
+                    self.view = DirectoryView::default();
+                    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
+                if let Some(location) = self.history.current() {
+                    let value = location.0.to_string_lossy().into_owned();
+                    self.address
+                        .update(cx, |input, cx| input.set_value(value, window, cx));
+                }
+            }
+            Event::Batch(batch) if !self.refreshing => {
+                for entry in batch {
+                    self.view.push(entry);
+                }
+            }
+            Event::Batch(_) => {}
+            Event::Failed(error) => {
+                self.pending = None;
+                self.enumerating = false;
+                self.load = LoadState::Failed(error.to_string());
+            }
+            Event::Complete {
+                entries,
+                view,
+                warnings,
+                options,
+            } => {
+                self.enumerating = false;
+                self.source = Some(entries);
+                self.load = if let Some(error) = warnings.first {
+                    LoadState::Partial {
+                        count: warnings.count,
+                        detail: error.to_string(),
+                    }
+                } else {
+                    LoadState::Ready
+                };
+                if options == self.options {
+                    self.install_view(view);
+                } else {
+                    self.project(cx);
+                }
+            }
+            Event::Projected(view) => {
+                self.projecting = false;
+                self.install_view(view);
+            }
+        }
+        cx.notify();
+    }
+
+    fn install_view(&mut self, view: DirectoryView) {
+        self.selection.retain(|entry| {
+            view.index(entry)
+                .and_then(|index| view.entries.get(index))
+                .cloned()
+        });
+        self.view = view;
+    }
+}

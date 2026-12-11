@@ -1,0 +1,226 @@
+use anova_core::Navigation;
+use gpui::{Context, Div, Stateful, div, prelude::*, px};
+use gpui_component::{Sizable, input::Input};
+
+use crate::{
+    Shell,
+    theme::{ThemeMode, Tokens},
+};
+
+impl Shell {
+    pub(crate) fn tab_bar(&self, t: Tokens) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(Tokens::GAP)
+            .px(Tokens::GUTTER)
+            .h(px(44.0))
+            .flex_shrink_0()
+            .bg(t.panel)
+            .border_b_1()
+            .border_color(t.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(Tokens::GAP)
+                    .h(Tokens::TOOL)
+                    .px(px(10.0))
+                    .rounded(Tokens::RADIUS)
+                    .bg(t.selection)
+                    .child(div().text_color(t.accent).child("⌂"))
+                    .child("Local Files")
+                    .child(disabled("×", t)),
+            )
+            .child(disabled("+", t))
+    }
+
+    pub(crate) fn navigation(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme_label = match self.theme {
+            ThemeMode::Dark => "Light mode",
+            ThemeMode::Light => "Dark mode",
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(Tokens::GAP)
+            .px(Tokens::GUTTER)
+            .h(px(52.0))
+            .flex_shrink_0()
+            .bg(t.surface)
+            .border_b_1()
+            .border_color(t.border)
+            .child(self.navigation_button(
+                "back",
+                "←",
+                self.history.target(&Navigation::Back).is_some(),
+                Navigation::Back,
+                t,
+                cx,
+            ))
+            .child(self.navigation_button(
+                "forward",
+                "→",
+                self.history.target(&Navigation::Forward).is_some(),
+                Navigation::Forward,
+                t,
+                cx,
+            ))
+            .child(self.navigation_button(
+                "parent",
+                "↑",
+                self.parent().is_some(),
+                self.parent().map_or(Navigation::Refresh, Navigation::Open),
+                t,
+                cx,
+            ))
+            .child(
+                button("refresh", "↻", t).on_click(cx.listener(|this, _, _, cx| {
+                    this.navigate(Navigation::Refresh, cx);
+                })),
+            )
+            .child(
+                div()
+                    .min_w(px(150.0))
+                    .flex_1()
+                    .child(Input::new(&self.address).small()),
+            )
+            .child(
+                div()
+                    .w(px(185.0))
+                    .flex_shrink_0()
+                    .child(Input::new(&self.search).small()),
+            )
+            .child(
+                button("theme", theme_label, t).on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_theme(window, cx);
+                })),
+            )
+    }
+
+    fn navigation_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        enabled: bool,
+        command: Navigation,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        if enabled {
+            button(id, label, t)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.navigate(command.clone(), cx);
+                }))
+                .into_any_element()
+        } else {
+            disabled(label, t).into_any_element()
+        }
+    }
+
+    pub(crate) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("locations")
+            .flex()
+            .flex_col()
+            .w(px(184.0))
+            .flex_shrink_0()
+            .overflow_y_scroll()
+            .p(Tokens::GUTTER)
+            .gap(px(3.0))
+            .bg(t.panel)
+            .border_r_1()
+            .border_color(t.border)
+            .child(section_label("LOCATIONS", t))
+            .children(self.bookmarks.iter().enumerate().map(|(i, bookmark)| {
+                let location = bookmark.location.clone();
+                let active = Some(&location) == self.history.current();
+                let icon = if bookmark.drive { "▰" } else { "⌂" };
+                div()
+                    .id(("location", i))
+                    .flex()
+                    .items_center()
+                    .h(Tokens::TOOL)
+                    .flex_shrink_0()
+                    .px(px(9.0))
+                    .gap(Tokens::GAP)
+                    .rounded(Tokens::RADIUS)
+                    .cursor_pointer()
+                    .when(active, |row| row.bg(t.selection))
+                    .when(!active, |row| row.hover(|style| style.bg(t.hover)))
+                    .child(div().w(px(18.0)).text_color(t.accent).child(icon))
+                    .child(bookmark.label.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.navigate(Navigation::Open(location.clone()), cx);
+                        this.files_focus.focus(window);
+                    }))
+            }))
+            .child(disabled("Network", t))
+    }
+}
+
+pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(Tokens::GAP)
+        .px(Tokens::GUTTER)
+        .h(px(42.0))
+        .flex_shrink_0()
+        .bg(t.panel)
+        .border_b_1()
+        .border_color(t.border)
+        .children(["New", "Cut", "Copy", "Paste", "Delete"].map(|label| disabled(label, t)))
+        .child(div().flex_1())
+        .child(
+            button(
+                "hidden",
+                if hidden {
+                    "Hide hidden files"
+                } else {
+                    "Show hidden files"
+                },
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.options.show_hidden = !this.options.show_hidden;
+                this.project(cx);
+            })),
+        )
+}
+
+pub(crate) fn button(id: &'static str, label: &'static str, t: Tokens) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(Tokens::TOOL)
+        .min_w(Tokens::TOOL)
+        .px(Tokens::GAP)
+        .flex_shrink_0()
+        .rounded(Tokens::RADIUS)
+        .cursor_pointer()
+        .hover(|style| style.bg(t.hover))
+        .child(label)
+}
+
+fn disabled(label: &'static str, t: Tokens) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(Tokens::TOOL)
+        .px(Tokens::GAP)
+        .text_color(t.disabled)
+        .cursor_not_allowed()
+        .child(label)
+}
+
+fn section_label(label: &'static str, t: Tokens) -> Div {
+    div()
+        .px(Tokens::GAP)
+        .mb(px(6.0))
+        .text_size(Tokens::SMALL)
+        .text_color(t.muted)
+        .child(label)
+}

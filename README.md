@@ -1,9 +1,8 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. The M0
-shell opens a demo workspace with an editable address, local fixture search,
-navigation history, keyboard and mouse selection, and light and dark themes.
-See the [M0 report](docs/milestones/M0-REPORT.md) for acceptance status.
+AnovaFiles is a native Windows file manager built with Rust and GPUI. M1
+provides read-only browsing of local folders and drives with a virtualized
+details view. See the [M1 report](docs/milestones/M1-REPORT.md) for acceptance.
 
 ## Windows setup
 
@@ -37,9 +36,9 @@ cargo run -p anova-app --locked
 ```
 
 To run the optimized build, use `cargo run -p anova-app --release --locked`.
-Run `cargo test -p anova-core --locked` for domain tests without GPUI or a window.
+Run `cargo test -p anova-core -p anova-fs --locked` for headless domain and filesystem tests.
 The [Windows workflow](.github/workflows/windows.yml) runs the build and test
-commands. The [manual smoke test](docs/milestones/M0-REPORT.md#manual-gui-smoke-test)
+commands. The [manual smoke test](docs/milestones/M1-REPORT.md#manual-gui-smoke-test)
 covers rendering and native window behavior.
 
 ## Workspace
@@ -48,27 +47,29 @@ covers rendering and native window behavior.
 | --- | --- |
 | `anova-app` | Native window lifecycle, composition, and structured diagnostics |
 | `anova-ui` | GPUI shell, virtualized details list, design tokens, keyboard actions, and worker handoff |
-| `anova-core` | Fixture identity and state, navigation history, commands, events, typed errors, and headless tests |
+| `anova-core` | Native path identity, navigation, sorting, selection, and filesystem service contract |
+| `anova-fs` | Windows locations, directory enumeration, and bounded background work |
 
 The UI uses [GPUI 0.2.2](https://crates.io/crates/gpui/0.2.2) and
 [GPUI Component 0.5.1](https://crates.io/crates/gpui-component/0.5.1) for text
 editing and its root view. Both are Apache-2.0 crates. Startup and shutdown
 diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 
-## Demo controls
+## Browser controls
 
-- Select a location in the sidebar, or press **Ctrl+L**, type `demo:/Pictures`
-  (or `Home`, `Desktop`, `Downloads`, `Documents`, or `Pictures`), and press
-  **Enter**.
-- Press **Ctrl+F** to filter visible demo filenames as you type.
-- Press **F6** to focus the file list, **↑/↓** to select an entry, and **Esc** to
-  clear selection.
-- Press **F5** to refresh the fixture count in the background and
-  **Ctrl+Shift+T** to switch themes.
+- Choose a known folder or drive in the sidebar. Press **Ctrl+L** to enter
+  an absolute folder path. Double-click a folder or select it and press **Enter**.
+- Use **Alt+Left**, **Alt+Right**, and **Alt+Up** for Back, Forward, and Parent.
+  Press **F5** to refresh. An invalid path keeps the current listing.
+- Press **Ctrl+F** to filter filenames. Click any column heading to sort.
+  The toolbar toggles hidden entries.
+- Press **F6** to focus the list. Select with arrows or click, toggle with
+  **Ctrl+click**, extend with **Shift+click** or **Shift+arrow**, select all
+  visible items with **Ctrl+A**, and clear selection with **Esc**.
+- Press **Ctrl+Shift+T** to switch themes.
 
-The shell uses a deterministic in-memory fixture. Tab lifecycle, filesystem
-browsing, file commands, alternate layouts, devices and network locations are
-reserved for later milestones. Windows x64 is the sole M0 validation target.
+File mutations, launching files, tab lifecycle, alternate layouts and network
+providers are outside M1. Windows x64 is the validation target.
 
 See the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
 [engineering instructions](AGENTS.md).
@@ -76,3 +77,4 @@ See the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
 ## License
 
 See [LICENSE](LICENSE).
+

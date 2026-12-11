@@ -1,0 +1,265 @@
+use std::{
+    io,
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use anova_core::{
+    Bookmark, DirectoryView, FileEntry, Filesystem, FilesystemError, Location, RequestId,
+    ViewOptions,
+};
+use async_channel::{Receiver, Sender};
+
+use crate::LocalFilesystem;
+
+pub const BATCH_SIZE: usize = 512;
+pub type DirectoryEntries = Arc<Vec<Arc<FileEntry>>>;
+
+pub enum Work {
+    Open(Location, ViewOptions),
+    Project(DirectoryEntries, ViewOptions),
+}
+
+pub struct Update {
+    pub id: RequestId,
+    pub event: Event,
+}
+
+impl Update {
+    pub fn for_request(self, current: RequestId) -> Option<Event> {
+        (self.id == current).then_some(self.event)
+    }
+}
+
+pub enum Event {
+    Bookmarks(Vec<Result<Bookmark, FilesystemError>>),
+    Opened,
+    Batch(Vec<Arc<FileEntry>>),
+    Failed(FilesystemError),
+    Complete {
+        entries: DirectoryEntries,
+        view: DirectoryView,
+        warnings: EnumerationWarnings,
+        options: ViewOptions,
+    },
+    Projected(DirectoryView),
+}
+
+#[derive(Default)]
+pub struct EnumerationWarnings {
+    pub count: usize,
+    pub first: Option<FilesystemError>,
+}
+
+struct Request {
+    id: RequestId,
+    work: Work,
+    cancelled: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Queue {
+    pending: Option<Request>,
+    closed: bool,
+}
+
+#[derive(Default)]
+struct Mailbox {
+    queue: Mutex<Queue>,
+    ready: Condvar,
+}
+
+pub struct Worker {
+    mailbox: Arc<Mailbox>,
+    events: Receiver<Update>,
+    active: Arc<AtomicBool>,
+}
+
+impl Worker {
+    pub fn spawn() -> io::Result<(Self, Receiver<Update>)> {
+        Self::spawn_with(LocalFilesystem)
+    }
+
+    fn spawn_with(fs: impl Filesystem + Send + 'static) -> io::Result<(Self, Receiver<Update>)> {
+        let mailbox = Arc::new(Mailbox::default());
+        let (output, events) = async_channel::bounded(4);
+        let inbox = mailbox.clone();
+        thread::Builder::new()
+            .name("anova-filesystem".into())
+            .spawn(move || {
+                if output
+                    .send_blocking(Update {
+                        id: RequestId::default(),
+                        event: Event::Bookmarks(fs.bookmarks()),
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                while let Some(request) = inbox.take() {
+                    process(&fs, request, &output);
+                }
+            })?;
+        Ok((
+            Self {
+                mailbox,
+                events: events.clone(),
+                active: Arc::default(),
+            },
+            events,
+        ))
+    }
+
+    pub fn submit(&mut self, id: RequestId, work: Work) {
+        self.active.store(true, Ordering::Relaxed);
+        self.active = Arc::default();
+        let mut queue = self
+            .mailbox
+            .queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        queue.pending = Some(Request {
+            id,
+            work,
+            cancelled: self.active.clone(),
+        });
+        self.mailbox.ready.notify_one();
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.active.store(true, Ordering::Relaxed);
+        self.events.close();
+        let mut queue = self
+            .mailbox
+            .queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        queue.closed = true;
+        queue.pending = None;
+        self.mailbox.ready.notify_one();
+    }
+}
+
+impl Mailbox {
+    fn take(&self) -> Option<Request> {
+        let queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+        let mut queue = self
+            .ready
+            .wait_while(queue, |queue| !queue.closed && queue.pending.is_none())
+            .unwrap_or_else(|error| error.into_inner());
+        queue.pending.take()
+    }
+}
+
+fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
+    let Request {
+        id,
+        work,
+        cancelled,
+    } = request;
+    let cancelled = || cancelled.load(Ordering::Relaxed) || output.is_closed();
+    let send = |event| !cancelled() && output.send_blocking(Update { id, event }).is_ok();
+    if cancelled() {
+        return;
+    }
+    let (location, options) = match work {
+        Work::Project(entries, options) => {
+            if let Some(view) = options.project(&entries, cancelled) {
+                send(Event::Projected(view));
+            }
+            return;
+        }
+        Work::Open(location, options) => (location, options),
+    };
+    let listing = match fs.open(&location) {
+        Ok(listing) => listing,
+        Err(error) => {
+            send(Event::Failed(error));
+            return;
+        }
+    };
+    if !send(Event::Opened) {
+        return;
+    }
+    let mut entries = Vec::new();
+    let mut batch = Vec::with_capacity(BATCH_SIZE);
+    let mut warnings = EnumerationWarnings::default();
+    for item in listing {
+        if cancelled() {
+            return;
+        }
+        match item {
+            Ok(entry) => {
+                let entry = Arc::new(entry);
+                if options.includes(&entry) {
+                    batch.push(entry.clone());
+                }
+                entries.push(entry);
+                if batch.len() == BATCH_SIZE {
+                    let full = std::mem::replace(&mut batch, Vec::with_capacity(BATCH_SIZE));
+                    if !send(Event::Batch(full)) {
+                        return;
+                    }
+                }
+            }
+            Err(error) => {
+                warnings.count += 1;
+                warnings.first.get_or_insert(error);
+            }
+        }
+    }
+    if !batch.is_empty() && !send(Event::Batch(batch)) {
+        return;
+    }
+    if let Some(view) = options.project(&entries, cancelled) {
+        send(Event::Complete {
+            entries: Arc::new(entries),
+            view,
+            warnings,
+            options,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_every_event_from_an_old_request() {
+        let mut current = RequestId::default();
+        let id = current.advance();
+        current.advance();
+        for event in [
+            Event::Opened,
+            Event::Batch(Vec::new()),
+            Event::Failed(FilesystemError::new(
+                "Open",
+                None,
+                io::ErrorKind::PermissionDenied.into(),
+            )),
+            Event::Complete {
+                entries: Arc::default(),
+                view: DirectoryView::default(),
+                warnings: EnumerationWarnings::default(),
+                options: ViewOptions::default(),
+            },
+            Event::Projected(DirectoryView::default()),
+        ] {
+            assert!(Update { id, event }.for_request(current).is_none());
+        }
+        assert!(matches!(
+            Update {
+                id: current,
+                event: Event::Opened
+            }
+            .for_request(current),
+            Some(Event::Opened)
+        ));
+    }
+}

@@ -11,3 +11,5 @@ workspace = true
 anova-core.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
+anova-fs.workspace = true
+chrono.workspace = true

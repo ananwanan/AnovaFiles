@@ -1,4 +1,9 @@
-use anova_core::ThemeMode;
+#[derive(Clone, Copy, Default)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
 use gpui::{Hsla, Pixels, px, rgb};
 
 #[derive(Clone, Copy)]
