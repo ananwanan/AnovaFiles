@@ -11,7 +11,7 @@ M1 delivers read-only local browsing in the native GPUI shell.
 | `crates/anova-ui/src/` | Split shell, listing and navigation state, local controls and status, unchanged virtualized list mechanism |
 | `Cargo.toml`, `Cargo.lock` | Workspace and direct dependencies on existing locked versions |
 | `README.md`, `docs/` | Usage, architecture, roadmap and acceptance |
- 
+
 The branch starts at M0 revision
 `61f81632dae9c74ecdd20cc3b6fff42b50a6ffa56197504ad1b4fd2436c04e82`.
 M0 remained separate from main at branch creation. The [baseline push

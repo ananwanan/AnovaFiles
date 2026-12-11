@@ -66,4 +66,3 @@ On documented Windows SSD hardware, aim for warm startup <=300 ms, idle memory <
 ## Security and privacy
 
 Local-first, no mandatory telemetry or network. Avoid logging sensitive paths unless opt-in diagnostics justify it. Treat filenames, archives, thumbnails and remote data as untrusted. Guard against traversal, recursive links, TOCTOU races, device names, collisions, oversized inputs and unexpected deletion. Preserve recoverability and test failure paths using temporary fixtures rather than user data.
-

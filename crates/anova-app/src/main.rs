@@ -22,9 +22,10 @@ fn main() -> ExitCode {
         let preferred = size(px(1200.0), px(800.0));
         let initial_size = cx.primary_display().map_or(preferred, |display| {
             let available = display.bounds().size;
+            // Keep room for the native caption and taskbar at high DPI.
             size(
                 (available.width * 0.94).clamp(minimum.width, preferred.width),
-                (available.height * 0.88).clamp(minimum.height, preferred.height),
+                (available.height * 0.80).clamp(minimum.height, preferred.height),
             )
         });
         let bounds = Bounds::centered(None, initial_size, cx);

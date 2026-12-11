@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anova_core::{DirectoryView, LoadState, Location, Navigation, RequestId};
 use anova_fs::{Event, Update, Work, Worker, address_path};
-use gpui::{AppContext, Context, ScrollStrategy, UniformListScrollHandle, Window};
+use gpui::{AppContext, Context, Focusable, ScrollStrategy, UniformListScrollHandle, Window};
 use gpui_component::{
     Theme,
     input::{InputEvent, InputState},
@@ -187,7 +187,9 @@ impl Shell {
                     self.view = DirectoryView::default();
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
-                if let Some(location) = self.history.current() {
+                if let Some(location) = self.history.current()
+                    && !self.address.read(cx).focus_handle(cx).is_focused(window)
+                {
                     let value = location.0.to_string_lossy().into_owned();
                     self.address
                         .update(cx, |input, cx| input.set_value(value, window, cx));
