@@ -1,0 +1,13 @@
+[package]
+name = "anova-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anova-core.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true

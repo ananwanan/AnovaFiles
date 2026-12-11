@@ -1,0 +1,64 @@
+use std::process::ExitCode;
+
+use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use tracing::{error, info};
+
+fn main() -> ExitCode {
+    if let Err(error) = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .try_init()
+    {
+        eprintln!("Could not initialize application diagnostics: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let startup_failed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let window_failed = startup_failed.clone();
+    info!(version = env!("CARGO_PKG_VERSION"), "Starting AnovaFiles");
+    Application::new().run(move |cx: &mut App| {
+        anova_ui::init(cx);
+        let minimum = size(px(780.0), px(480.0));
+        let preferred = size(px(1200.0), px(800.0));
+        let initial_size = cx.primary_display().map_or(preferred, |display| {
+            let available = display.bounds().size;
+            size(
+                (available.width * 0.94).clamp(minimum.width, preferred.width),
+                (available.height * 0.88).clamp(minimum.height, preferred.height),
+            )
+        });
+        let bounds = Bounds::centered(None, initial_size, cx);
+        match cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(minimum),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("AnovaFiles".into()),
+                    appears_transparent: false,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |window, cx| {
+                info!(scale = window.scale_factor(), "Initialized native window");
+                anova_ui::root(window, cx)
+            },
+        ) {
+            Ok(_) => {
+                info!("Opened the main window");
+                cx.activate(true);
+            }
+            Err(error) => {
+                error!(error = %error, "Could not open the main window");
+                window_failed.set(true);
+                cx.quit();
+            }
+        }
+    });
+    info!("AnovaFiles exited");
+    if startup_failed.get() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
