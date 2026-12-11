@@ -60,7 +60,11 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 - Choose a known folder or drive in the sidebar. Press **Ctrl+L** to enter
   an absolute folder path. Double-click a folder or select it and press **Enter**.
 - Use **Alt+Left**, **Alt+Right**, and **Alt+Up** for Back, Forward, and Parent.
-  Press **F5** to refresh. An invalid path keeps the current listing.
+  Mouse Back and Forward buttons also navigate history. Press **F5** to
+  refresh. An invalid path keeps the current listing.
+- Drag the scrollbar at the right edge of the file list to move quickly
+  through long directories. The wheel follows the system line count using
+  the file row height.
 - Press **Ctrl+F** to filter filenames. Click any column heading to sort.
   The toolbar toggles hidden entries.
 - Press **F6** to focus the list. Select with arrows or click, toggle with

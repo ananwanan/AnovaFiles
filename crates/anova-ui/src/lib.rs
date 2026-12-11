@@ -9,8 +9,8 @@ use anova_core::{
 };
 use anova_fs::{DirectoryEntries, Worker};
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, KeyBinding, Render, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::*,
+    App, AppContext, Context, Entity, FocusHandle, KeyBinding, MouseButton, NavigationDirection,
+    Render, Task, UniformListScrollHandle, Window, actions, div, prelude::*,
 };
 use gpui_component::{Root, Theme, input::InputState};
 use theme::{ThemeMode, Tokens};
@@ -93,6 +93,15 @@ impl Render for Shell {
         div()
             .id("anova")
             .key_context("Anova")
+            .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                let navigation = match event.button {
+                    MouseButton::Navigate(NavigationDirection::Back) => Navigation::Back,
+                    MouseButton::Navigate(NavigationDirection::Forward) => Navigation::Forward,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                this.navigate(navigation, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
             )

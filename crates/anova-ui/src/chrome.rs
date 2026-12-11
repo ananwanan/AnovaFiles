@@ -1,6 +1,6 @@
 use anova_core::Navigation;
 use gpui::{Context, Div, Stateful, div, prelude::*, px};
-use gpui_component::{Sizable, input::Input};
+use gpui_component::{Sizable, input::Input, scroll::ScrollableElement};
 
 use crate::{
     Shell,
@@ -125,7 +125,7 @@ impl Shell {
             .flex_col()
             .w(px(184.0))
             .flex_shrink_0()
-            .overflow_y_scroll()
+            .min_h_0()
             .p(Tokens::GUTTER)
             .gap(px(3.0))
             .bg(t.panel)
@@ -156,6 +156,7 @@ impl Shell {
                     }))
             }))
             .child(disabled("Network", t))
+            .overflow_y_scrollbar()
     }
 }
 

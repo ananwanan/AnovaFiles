@@ -76,6 +76,20 @@ visible files and a file marked with the Windows Hidden attribute.
 4. Filter to one file, clear the filter, toggle hidden files, sort by size
    and switch themes. Close the window and confirm the process exits.
 
+## Scroll and mouse navigation follow-up
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Locked local checks | PASS | Formatting, check, Clippy, 10 default tests, debug and Release builds |
+| Release scroll and mouse navigation | PASS | Checked at 100%, 125%, 150% and 200% DPI with a disposable directory containing 1,000 files and one child folder |
+| Physical mouse hardware | NOT RUN | Used injected Windows wheel and XButton input in the native Release window |
+
+The file scrollbar stayed visible on the overflowing list. One wheel notch
+moved three rows with the machine's system setting. Dragging the thumb moved
+the viewport near the end of the listing, and the empty child did not show a
+file scrollbar. Windows XButton1 and XButton2 traversed the existing Back and
+Forward history. The original 125% scale was restored.
+
 ## Performance evidence
 
 Headless tests ran in Release on an Intel Core i5-12600KF with a Kingston

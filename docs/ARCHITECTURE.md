@@ -33,7 +33,9 @@ holds one pending request; replacement cancels active and queued work. Its
 output holds four events, with up to 512 entries per batch. GPUI yields between
 batches, rejects stale results by request ID, and renders only the visible
 `uniform_list` range. Initial rows arrive in enumeration order; the completed
-projection sorts folders first. A separate worker projection handles changes
+projection sorts folders first. The file scrollbar shares the virtual list's
+scroll handle. Wheel line distances use the detail-row height, and mouse Back
+and Forward buttons dispatch the existing history commands. A separate worker projection handles changes
 to filters and sorting against the latest complete snapshot. Refresh keeps the
 previous listing visible through the handoff and reconciles selection by path.
 

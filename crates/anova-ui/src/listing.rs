@@ -6,6 +6,8 @@ use gpui::{
     Context, Div, ElementId, ScrollStrategy, Stateful, Window, div, prelude::*, px, uniform_list,
 };
 
+use gpui_component::scroll::{Scrollbar, ScrollbarShow};
+
 use crate::{
     ClearSelection, ExtendNext, ExtendPrevious, NextFile, OpenSelected, PreviousFile, SelectAll,
     Shell, chrome::button, theme::Tokens,
@@ -134,10 +136,31 @@ impl Shell {
                     })
                     .when(count > 0, |table| {
                         table.child(
-                            uniform_list("local-entries", count, render_rows)
+                            div()
+                                .relative()
+                                .flex()
                                 .flex_1()
                                 .min_h_0()
-                                .track_scroll(self.scroll.clone()),
+                                .child(
+                                    uniform_list("local-entries", count, render_rows)
+                                        .flex_1()
+                                        .min_h_0()
+                                        // GPUI converts wheel lines using the list's line height.
+                                        .line_height(Tokens::ROW)
+                                        .track_scroll(self.scroll.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .right_0()
+                                        .top_0()
+                                        .bottom_0()
+                                        .w(Tokens::SCROLLBAR)
+                                        .child(
+                                            Scrollbar::vertical(&self.scroll)
+                                                .scrollbar_show(ScrollbarShow::Always),
+                                        ),
+                                ),
                         )
                     }),
             )
@@ -363,7 +386,8 @@ fn columns(
         .gap(Tokens::GAP)
         .w_full()
         .h(Tokens::ROW)
-        .px(Tokens::GAP)
+        .pl(Tokens::GAP)
+        .pr(Tokens::GAP + Tokens::SCROLLBAR)
         .child(div().flex_1().min_w_0().truncate().child(name))
         .child(div().w(px(140.0)).flex_shrink_0().truncate().child(date))
         .child(div().w(px(112.0)).flex_shrink_0().truncate().child(kind))
