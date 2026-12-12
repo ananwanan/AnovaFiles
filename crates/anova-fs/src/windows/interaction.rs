@@ -93,12 +93,37 @@ impl Drop for Host {
         }
     }
 }
+fn is_delete(menu: &IContextMenu, offset: usize) -> bool {
+    let mut verb = [0u16; 128];
+    // SAFETY: GCS_VERBW writes at most the supplied number of UTF-16 units.
+    if unsafe {
+        menu.GetCommandString(
+            offset,
+            GCS_VERBW,
+            None,
+            windows::core::PSTR(verb.as_mut_ptr().cast()),
+            verb.len() as u32,
+        )
+    }
+    .is_err()
+    {
+        return false;
+    }
+    let end = verb.iter().position(|c| *c == 0).unwrap_or(verb.len());
+    String::from_utf16_lossy(&verb[..end]).eq_ignore_ascii_case("delete")
+}
+
+pub enum MenuOutcome {
+    Finished,
+    ConfirmRecycle,
+}
+
 pub fn menu(
     owner: isize,
     x: i32,
     y: i32,
     selection: SelectionSnapshot,
-) -> windows::core::Result<()> {
+) -> windows::core::Result<MenuOutcome> {
     // SAFETY: all COM objects, the popup and the subclass are scoped to this STA.
     // Only ClientToScreen and the OS owner relationship borrow the app HWND.
     unsafe {
@@ -142,21 +167,8 @@ pub fn menu(
         let _ = SetForegroundWindow(hwnd);
         if id > 0 {
             let offset = (id - 1) as usize;
-            let mut verb = [0u16; 128];
-            if menu
-                .GetCommandString(
-                    offset,
-                    GCS_VERBW,
-                    None,
-                    windows::core::PSTR(verb.as_mut_ptr().cast()),
-                    128,
-                )
-                .is_ok()
-            {
-                let end = verb.iter().position(|c| *c == 0).unwrap_or(128);
-                if String::from_utf16_lossy(&verb[..end]).eq_ignore_ascii_case("delete") {
-                    return Err(windows::core::Error::from(E_ABORT));
-                }
+            if is_delete(&menu, offset) {
+                return Ok(MenuOutcome::ConfirmRecycle);
             }
             menu.InvokeCommand(&CMINVOKECOMMANDINFO {
                 cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
@@ -166,7 +178,7 @@ pub fn menu(
                 ..Default::default()
             })?;
         }
-        Ok(())
+        Ok(MenuOutcome::Finished)
     }
 }
 
@@ -252,7 +264,14 @@ fn shell_binds_single_and_multiple_file_selections() -> io::Result<()> {
             let popup = Popup(CreatePopupMenu()?);
             menu.QueryContextMenu(popup.0, 0, 1, 0x7fff, CMF_NORMAL)
                 .ok()?;
-            assert!(GetMenuItemCount(Some(popup.0)) > 0);
+            let count = GetMenuItemCount(Some(popup.0));
+            assert!(
+                (0..count).any(|i| {
+                    let id = GetMenuItemID(popup.0, i);
+                    (1..=0x7fff).contains(&id) && is_delete(&menu, (id - 1) as usize)
+                }),
+                "Expected the canonical Delete verb for local files"
+            );
             let data: IDataObject = array.BindToHandler(None, &BHID_DataObject)?;
             data.QueryGetData(&FORMATETC {
                 cfFormat: 15,

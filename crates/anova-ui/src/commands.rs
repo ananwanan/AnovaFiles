@@ -281,6 +281,8 @@ impl Shell {
             return self.menu(point, window, cx);
         }
         let selection = self.selection.snapshot();
+        let menu_selection = selection.clone();
+        let count = self.selection.count();
         let origin = (self.id, self.generation);
         let scale = window.scale_factor();
         let (x, y) = (
@@ -293,7 +295,8 @@ impl Shell {
             .name("anova-menu".into())
             .spawn(move || {
                 let _ = tx.send_blocking(
-                    anova_fs::interaction::menu(owner, x, y, selection).map_err(|e| e.to_string()),
+                    anova_fs::interaction::menu(owner, x, y, menu_selection)
+                        .map_err(|e| e.to_string()),
                 );
             })
             .is_err()
@@ -306,11 +309,24 @@ impl Shell {
             let _ = cx.update(|w, cx| {
                 shell.update(cx, |this, cx| {
                     this.writes.native_busy = false;
-                    if (this.id, this.generation) == origin
-                        && !this.modal()
-                        && !matches!(result, Ok(Ok(())))
-                    {
-                        this.menu(point, w, cx)
+                    if (this.id, this.generation) != origin || this.modal() {
+                        return;
+                    }
+                    use anova_fs::interaction::MenuOutcome;
+                    match result {
+                        Ok(Ok(MenuOutcome::Finished)) => {}
+                        Ok(Ok(MenuOutcome::ConfirmRecycle)) => {
+                            if this.pending.is_some() || this.source.is_none() {
+                                this.writes.notice = "Wait for the folder to load".into();
+                                cx.notify();
+                                return;
+                            }
+                            this.writes.prompt =
+                                Some(Prompt::Delete(DeleteMode::Recycle, selection, count));
+                            this.writes.focus.focus(w);
+                            cx.notify();
+                        }
+                        _ => this.menu(point, w, cx),
                     }
                 })
             });
