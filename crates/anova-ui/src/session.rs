@@ -195,6 +195,9 @@ impl Shell {
                     self.address
                         .update(cx, |input, cx| input.set_value(value, window, cx));
                 }
+                if std::mem::take(&mut self.writes.refresh) {
+                    self.navigate(Navigation::Refresh, cx);
+                }
             }
             Event::Batch(batch) if !self.refreshing => {
                 for entry in batch {
@@ -204,6 +207,7 @@ impl Shell {
             Event::Batch(_) => {}
             Event::Failed(error) => {
                 self.pending = None;
+                self.writes.refresh = false;
                 self.enumerating = false;
                 self.load = LoadState::Failed(error.to_string());
             }

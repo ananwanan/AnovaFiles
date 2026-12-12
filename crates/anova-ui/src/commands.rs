@@ -15,6 +15,7 @@ pub struct Writes {
     worker: Option<Operations>,
     pending: VecDeque<(TaskId, &'static str, Cancel)>,
     pub clipboard: Option<ClipboardState>,
+    pub refresh: bool,
     pub select: Option<PathBuf>,
     notice: String,
     prompt: Option<Prompt>,
@@ -79,6 +80,7 @@ impl Writes {
             focus: cx.focus_handle(),
             pending: Default::default(),
             clipboard: None,
+            refresh: false,
             select: None,
             prompt: None,
             conflict: None,
@@ -102,6 +104,7 @@ fn progress(p: &TaskProgress) -> String {
             p.bytes,
             total
         ),
+        _ if p.total > 0 && p.items == p.total => format!("{} B", p.bytes),
         _ => format!("{} B · …", p.bytes),
     };
     format!(
@@ -110,6 +113,9 @@ fn progress(p: &TaskProgress) -> String {
     )
 }
 impl Shell {
+    pub fn modal(&self) -> bool {
+        self.writes.prompt.is_some() || self.writes.conflict.is_some()
+    }
     pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
         match self
             .writes
@@ -118,7 +124,12 @@ impl Shell {
             .ok_or_else(|| std::io::Error::other("Worker unavailable"))
             .and_then(|w| w.submit(op))
         {
-            Ok((id, cancel)) => self.writes.pending.push_back((id, label, cancel)),
+            Ok((id, cancel)) => {
+                if self.writes.pending.is_empty() {
+                    self.writes.notice = "Pending".into()
+                }
+                self.writes.pending.push_back((id, label, cancel))
+            }
             Err(e) => self.writes.notice = e.to_string(),
         }
         cx.notify()
@@ -134,8 +145,16 @@ impl Shell {
         };
         let label = *label;
         match event {
-            Message::Progress(p) => self.writes.notice = format!("Running · {}", progress(&p)),
+            Message::Progress(p) => {
+                self.writes.notice = if p.total == 0 {
+                    "Running…".into()
+                } else {
+                    format!("Running · {}", progress(&p))
+                }
+            }
             Message::Conflict(c) => {
+                self.writes.prompt = None;
+                self.writes.notice = "Waiting for a conflict decision".into();
                 self.writes.conflict = Some(c);
                 self.writes.all = false;
                 self.writes.focus.focus(window);
@@ -158,26 +177,38 @@ impl Shell {
                         .unwrap_or_else(|| progress(&r.progress))
                 );
                 if let Some(b) = r.clipboard {
-                    self.writes.clipboard = (!b.paths.is_empty()).then_some(b)
+                    let previous = self.writes.clipboard.take();
+                    self.writes.clipboard = (!b.paths.is_empty()).then_some(b);
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach();
                 }
-                if let Some(location) = self.history.current()
-                    && self.pending.is_none()
-                    && r.effects
-                        .iter()
-                        .any(|p| p.parent() == Some(location.0.as_path()))
+                if let Some(nav) = self.pending.as_ref() {
+                    self.writes.refresh |= self
+                        .history
+                        .target(nav)
+                        .is_some_and(|location| r.affected.contains(&location.0));
+                } else if self
+                    .history
+                    .current()
+                    .is_some_and(|location| r.affected.contains(&location.0))
                 {
                     self.writes.select = r.select;
                     self.navigate(Navigation::Refresh, cx)
                 }
                 cx.background_executor()
-                    .spawn(async move { drop((r.effects, r.errors)) })
+                    .spawn(async move { drop((r.effects, r.errors, r.affected)) })
                     .detach()
             }
         }
         cx.notify()
     }
     pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.writes.prompt = Some(Prompt::Menu(point));
+        let size = window.viewport_size();
+        self.writes.prompt = Some(Prompt::Menu(Point {
+            x: point.x.min(size.width - px(188.)).max(px(0.)),
+            y: point.y.min(size.height - px(325.)).max(px(0.)),
+        }));
         self.writes.focus.focus(window);
         cx.notify()
     }
@@ -245,7 +276,13 @@ impl Shell {
             }
             "Cancel" => {}
             "Recycle" | "Permanently delete" => {
-                if let Some(Prompt::Delete(mode, snapshot, _)) = prompt {
+                if let Some(Prompt::Delete(mode, snapshot, _)) = prompt
+                    && matches!(
+                        (label, mode),
+                        ("Recycle", DeleteMode::Recycle)
+                            | ("Permanently delete", DeleteMode::PermanentConfirmed)
+                    )
+                {
                     self.submit(label, FileOperation::Delete(snapshot, mode), cx)
                 }
             }
@@ -346,14 +383,29 @@ impl Shell {
             .border_1()
             .border_color(t.border)
             .w(px(540.))
+            .max_h(px(390.))
+            .overflow_y_scroll()
             .occlude();
         let buttons: &[&'static str];
         if let Some(c) = &self.writes.conflict {
+            let describe = |item: &ConflictItem| {
+                let time: chrono::DateTime<chrono::Local> = item.modified.into();
+                let kind = if item.directory {
+                    "Folder".to_string()
+                } else {
+                    format!("File · {} B", item.size)
+                };
+                format!("{kind} · {}", time.format("%Y-%m-%d %H:%M:%S"))
+            };
             card = card
                 .child("Destination already exists")
                 .child(format!("From  {}", c.source.display()))
+                .child(describe(&c.details[0]))
                 .child(format!("To  {}", c.target.display()))
-                .child(c.details.clone())
+                .child(describe(&c.details[1]))
+                .when(c.details.iter().all(|i| i.directory), |d| {
+                    d.child("Replace merges these folders.")
+                })
                 .child(command_button(
                     if self.writes.all {
                         "✓ Apply to all"
@@ -387,7 +439,15 @@ impl Shell {
                 }
                 Prompt::Delete(mode, _, count) => {
                     let permanent = *mode == DeleteMode::PermanentConfirmed;
-                    card=card.child(if permanent{format!("Permanently delete {count} selected items and their contents? This cannot be undone.")}else{format!("Move {count} selected items to the Recycle Bin?")});
+                    let noun = if *count == 1 { "item" } else { "items" };
+                    let message = if permanent {
+                        format!(
+                            "Permanently delete {count} selected {noun} and all contents? This cannot be undone."
+                        )
+                    } else {
+                        format!("Move {count} selected {noun} to the Recycle Bin?")
+                    };
+                    card = card.child(message);
                     buttons = if permanent {
                         &["Cancel", "Permanently delete"]
                     } else {

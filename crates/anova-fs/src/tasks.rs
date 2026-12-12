@@ -23,7 +23,7 @@ impl Cancel {
 pub struct Conflict {
     pub source: PathBuf,
     pub target: PathBuf,
-    pub details: String,
+    pub details: [ConflictItem; 2],
     pub reply: Sender<ConflictPolicy>,
 }
 pub enum Message {
@@ -64,6 +64,7 @@ impl Operations {
                         result: TaskResult {
                             state: TaskState::Running,
                             progress: Default::default(),
+                            affected: Default::default(),
                             effects: vec![],
                             errors: vec![],
                             select: None,
@@ -76,6 +77,11 @@ impl Operations {
                         task.result.errors.push(e)
                     }
                     let r = &mut task.result;
+                    r.affected.extend(
+                        r.effects
+                            .iter()
+                            .filter_map(|path| path.parent().map(PathBuf::from)),
+                    );
                     r.state = if task.cancel.requested() || stop.requested() {
                         TaskState::Cancelled
                     } else if r.errors.is_empty() && r.progress.skipped == 0 {
@@ -148,7 +154,7 @@ impl Task<'_> {
         &mut self,
         source: PathBuf,
         target: PathBuf,
-        details: String,
+        details: [ConflictItem; 2],
     ) -> io::Result<ConflictResolution> {
         let decision = if let Some(policy) = self.policy {
             policy

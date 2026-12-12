@@ -108,8 +108,11 @@ impl Render for Shell {
         let t = Tokens::new(self.theme);
         div()
             .id("anova")
-            .key_context("Anova")
+            .when(!self.modal(), |root| root.key_context("Anova"))
             .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                if this.modal() {
+                    return;
+                }
                 let navigation = match event.button {
                     MouseButton::Navigate(NavigationDirection::Back) => Navigation::Back,
                     MouseButton::Navigate(NavigationDirection::Forward) => Navigation::Forward,

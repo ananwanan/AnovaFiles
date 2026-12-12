@@ -74,9 +74,15 @@ pub struct TaskProgress {
     pub size: Option<u64>,
     pub skipped: usize,
 }
+pub struct ConflictItem {
+    pub directory: bool,
+    pub size: u64,
+    pub modified: std::time::SystemTime,
+}
 pub struct TaskResult {
     pub state: TaskState,
     pub progress: TaskProgress,
+    pub affected: BTreeSet<PathBuf>,
     pub effects: Vec<PathBuf>,
     pub errors: Vec<OperationError>,
     pub select: Option<PathBuf>,

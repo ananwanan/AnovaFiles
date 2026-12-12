@@ -96,6 +96,7 @@ pub fn classify(metadata: &Metadata) -> (EntryKind, bool) {
     };
     (kind, attributes & FILE_ATTRIBUTE_HIDDEN.0 != 0)
 }
+
 use ::windows::{
     Win32::{
         Foundation::HANDLE,
@@ -141,6 +142,9 @@ pub fn identity(p: &Path) -> io::Result<(u32, u64)> {
         .access_mode(0)
         .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
         .open(p)?;
+    handle_identity(&f)
+}
+pub fn handle_identity(f: &std::fs::File) -> io::Result<(u32, u64)> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the owned file outlives the call and info is writable.
     unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }?;

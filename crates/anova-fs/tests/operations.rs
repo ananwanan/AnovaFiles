@@ -384,3 +384,55 @@ fn cancel_large() {
     assert!(a.exists());
     assert_eq!(fs::read_dir(dest).unwrap().count(), 0)
 }
+#[test]
+fn merge_retains_sources_on_late_collision() {
+    let root = tempdir().unwrap();
+    let src = root.path().join("folder");
+    let out = root.path().join("out");
+    let dest = out.join("folder");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir_all(dest.join("z")).unwrap();
+    fs::write(src.join("a"), b"copy").unwrap();
+    fs::write(src.join("z"), b"conflict").unwrap();
+    let result = run(paste(&[&src], &out, true), Replace);
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(fs::read(src.join("a")).unwrap(), b"copy");
+    assert!(src.join("z").exists());
+    assert!(dest.join("z").is_dir());
+    assert!(result.clipboard.unwrap().paths.contains(&src));
+    fs::remove_dir(dest.join("z")).unwrap();
+    let result = run(paste(&[&src], &out, true), Replace);
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    assert!(!src.exists());
+    assert_eq!(fs::read(dest.join("z")).unwrap(), b"conflict");
+}
+
+#[test]
+fn closing_event_stream_stops_conflict_and_queued_writes() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("item");
+    fs::write(&a, []).unwrap();
+    let (mut worker, events) = Operations::spawn().unwrap();
+    worker.submit(paste(&[&a], p, false)).unwrap();
+    let conflict = loop {
+        if let Message::Conflict(c) = events.recv_blocking().unwrap().1 {
+            break c;
+        }
+    };
+    let (_, cancel) = worker
+        .submit(Create {
+            parent: p.into(),
+            name: "queued".into(),
+            directory: false,
+        })
+        .unwrap();
+    drop(events);
+    let start = Instant::now();
+    while !cancel.requested() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10))
+    }
+    assert!(cancel.requested());
+    assert!(conflict.reply.is_closed());
+    assert!(!p.join("queued").exists());
+}

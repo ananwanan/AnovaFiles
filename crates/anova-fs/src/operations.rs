@@ -59,6 +59,36 @@ fn guard(p: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+fn protect(path: &Path) -> io::Result<()> {
+    guard(path)?;
+    stamp(path)?;
+    let candidate = fs::canonicalize(path)?;
+    if candidate.file_name().is_none() {
+        return Err(invalid("Volume root"));
+    }
+    for key in [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "USERPROFILE",
+    ] {
+        if let Some(root) = std::env::var_os(key)
+            && let Ok(root) = fs::canonicalize(root)
+            && (root.starts_with(&candidate)
+                || (key == "SystemRoot" && candidate.starts_with(&root)))
+        {
+            return Err(invalid("Protected system or profile path"));
+        }
+    }
+    Ok(())
+}
+struct Removal {
+    src: PathBuf,
+    source: Stamp,
+    dest: PathBuf,
+    copied: Stamp,
+}
 fn writable(p: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(p)?;
     if !m.is_dir() && m.permissions().readonly() {
@@ -155,9 +185,9 @@ impl Task<'_> {
                 self.result.select = Some(path)
             }
             Rename(src, name) => {
+                name_ok(&name).map_err(|e| context("Rename", &src, e))?;
                 let dest = src.with_file_name(&name);
-                name_ok(&name)
-                    .and_then(|_| guard(&src))
+                protect(&src)
                     .and_then(|_| stamp(&src))
                     .and_then(|_| windows::rename(&src, &dest, false))
                     .map_err(|e| context("Rename", &src, e))?;
@@ -175,7 +205,7 @@ impl Task<'_> {
                     if self.check().is_err() {
                         break;
                     }
-                    let r = guard(&p).and_then(|_| self.erase(&p, mode));
+                    let r = protect(&p).and_then(|_| self.erase(&p, mode));
                     self.record(&p, "Delete", r);
                 }
                 return Ok(());
@@ -189,7 +219,7 @@ impl Task<'_> {
                         break;
                     }
                     let skipped = self.result.progress.skipped;
-                    let r = guard(p).and_then(|_| {
+                    let r = (if moving { protect(p) } else { guard(p) }).and_then(|_| {
                         let dest =
                             parent.join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
                         guard(&dest)?;
@@ -203,8 +233,8 @@ impl Task<'_> {
                         } else if board.paths.len() == 1 {
                             self.result.progress.size = Some(s.len)
                         }
-                        let mut tree = vec![];
                         if s.dir {
+                            let mut tree = vec![];
                             self.walk(p, 0, &mut tree)?;
                             if board.paths.len() == 1 {
                                 self.result.progress.size = Some(
@@ -215,7 +245,12 @@ impl Task<'_> {
                                 );
                             }
                         }
-                        self.transfer(p, &dest, moving, 0)
+                        let mut removals = Vec::new();
+                        self.transfer(p, &dest, moving, 0, &mut removals)?;
+                        if moving && self.result.progress.skipped == skipped {
+                            self.finish_move(removals)?
+                        }
+                        Ok(())
                     });
                     if moving && r.is_ok() && skipped == self.result.progress.skipped {
                         moved.push(p.clone())
@@ -278,6 +313,7 @@ impl Task<'_> {
                     fs::remove_dir(&item)?
                 } else {
                     unchanged(&item, &s)?;
+                    writable(&item)?;
                     fs::remove_file(&item)?
                 }
                 self.result.effects.push(item)
@@ -287,12 +323,41 @@ impl Task<'_> {
     }
 }
 impl Task<'_> {
+    // Cross-volume moves and merges retain the entire source until all
+    // copies in this selection root have succeeded and been revalidated.
+    fn finish_move(&mut self, removals: Vec<Removal>) -> io::Result<()> {
+        for item in &removals {
+            self.check()?;
+            unchanged(&item.src, &item.source)?;
+            unchanged(&item.dest, &item.copied)?;
+            writable(&item.src)?;
+        }
+        for item in removals {
+            self.check()?;
+            guard(&item.src)?;
+            guard(&item.dest)?;
+            unchanged(&item.dest, &item.copied)?;
+            if item.source.dir {
+                if stamp(&item.src)?.id != item.source.id {
+                    return Err(invalid("Source directory changed"));
+                }
+                fs::remove_dir(&item.src)?;
+            } else {
+                unchanged(&item.src, &item.source)?;
+                writable(&item.src)?;
+                fs::remove_file(&item.src)?;
+            }
+            self.result.effects.push(item.src);
+        }
+        Ok(())
+    }
     fn transfer(
         &mut self,
         src: &Path,
         target: &Path,
         moving: bool,
         depth: usize,
+        removals: &mut Vec<Removal>,
     ) -> io::Result<()> {
         self.check()?;
         if depth > 256 {
@@ -307,23 +372,12 @@ impl Task<'_> {
             if moving && s.id == t.id {
                 return Err(invalid("Same source and destination"));
             }
-            let describe = |m: &Stamp| {
-                format!(
-                    "{} · {} B · {}",
-                    if m.dir { "Folder" } else { "File" },
-                    m.len,
-                    m.modified
-                        .duration_since(SystemTime::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                )
+            let describe = |m: &Stamp| ConflictItem {
+                directory: m.dir,
+                size: m.len,
+                modified: m.modified,
             };
-            let details = format!(
-                "Source {} / Target {} (Unix seconds). Replace merges folders.",
-                describe(&s),
-                describe(t)
-            );
-            let decision = self.resolve(src.into(), dest.clone(), details)?;
+            let decision = self.resolve(src.into(), dest.clone(), [describe(&s), describe(t)])?;
             self.check()?;
             unchanged(src, &s)?;
             unchanged(target, t)?;
@@ -343,7 +397,7 @@ impl Task<'_> {
                 ConflictResolution::Cancel => return Err(invalid("Cancelled")),
             }
         }
-        if moving && old.is_none() {
+        if moving && depth == 0 && old.is_none() {
             self.check()?;
             unchanged(src, &s)?;
             match windows::rename(src, &dest, false) {
@@ -359,7 +413,6 @@ impl Task<'_> {
             }
         }
         if s.dir {
-            let before = self.result.progress.skipped;
             if old.is_none() {
                 fs::create_dir(&dest)?;
                 self.result.effects.push(dest.clone())
@@ -375,15 +428,8 @@ impl Task<'_> {
                     &dest.join(child.file_name()),
                     moving,
                     depth + 1,
+                    removals,
                 )?;
-            }
-            if moving && before == self.result.progress.skipped {
-                self.check()?;
-                if stamp(src)?.id != s.id {
-                    return Err(invalid("Source directory changed"));
-                }
-                fs::remove_dir(src)?;
-                self.result.effects.push(src.into())
             }
         } else {
             if moving {
@@ -393,13 +439,18 @@ impl Task<'_> {
                 writable(&dest)?
             }
             self.copy_file(src, &dest, &s, old.as_ref())?;
-            if moving {
-                self.check()?;
-                unchanged(src, &s)?;
-                writable(src)?;
-                fs::remove_file(src)?;
-                self.result.effects.push(src.into())
+        }
+        if moving {
+            let copied = stamp(&dest)?;
+            if !s.dir && copied.len != s.len {
+                return Err(invalid("Destination size changed"));
             }
+            removals.push(Removal {
+                src: src.to_owned(),
+                source: s,
+                dest,
+                copied,
+            });
         }
         Ok(())
     }
@@ -426,7 +477,11 @@ impl Task<'_> {
             .create_new(true)
             .share_mode(0)
             .open(&temp)?;
+        let staged = windows::handle_identity(&output);
         let result = (|| {
+            if let Err(error) = &staged {
+                return Err(io::Error::other(error.to_string()));
+            }
             let mut buf = vec![0u8; 1024 * 1024];
             loop {
                 self.check()?;
@@ -444,6 +499,9 @@ impl Task<'_> {
             }
             drop(output);
             guard(dest)?;
+            if Some(&stamp(&temp)?.id) != staged.as_ref().ok() {
+                return Err(invalid("Staging file changed"));
+            }
             self.check()?;
             unchanged(src, s)?;
             if let Some(previous) = old {
@@ -454,7 +512,13 @@ impl Task<'_> {
             Ok(())
         })();
         if result.is_err()
-            && let Err(e) = fs::remove_file(&temp)
+            && let Err(e) = (|| {
+                guard(&temp)?;
+                if Some(&stamp(&temp)?.id) != staged.as_ref().ok() {
+                    return Err(invalid("Staging identity lost"));
+                }
+                fs::remove_file(&temp)
+            })()
         {
             self.result.effects.push(temp.clone());
             self.result
