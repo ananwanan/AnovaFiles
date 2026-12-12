@@ -1,8 +1,8 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. M2 adds
-local file operations to the virtualized browser. See the [M2 report](docs/milestones/M2-REPORT.md)
-for acceptance evidence and limits.
+AnovaFiles is a native Windows file manager built with Rust and GPUI. M3 adds tabs,
+side-by-side folders and local session recovery to the M2 browser.
+See the [M3 plan](docs/milestones/M3.md) and [validation report](docs/milestones/M3-REPORT.md).
 
 ## Windows setup
 
@@ -72,6 +72,29 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
   visible items with **Ctrl+A**, and clear selection with **Esc**.
 - Press **Ctrl+Shift+T** to switch themes.
 
+## Tabs and split view
+
+- **Ctrl+T** opens the current folder in a new tab. **Ctrl+W**, the close
+  button or a middle click closes a tab. The last tab stays open.
+- **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle in either direction. **Ctrl+1**
+  through **Ctrl+8** jump by position. **Ctrl+9** goes to the last tab.
+  The strip follows the active tab and displays arrows when it overflows.
+- Right-click a tab for Duplicate, Left, Right, Close and Reopen.
+  **Ctrl+Shift+R** reopens the most recently closed tab. The window keeps
+  ten recent layouts and accepts up to 100 open tabs.
+- **Ctrl+Shift+S** toggles Split. Drag the divider to resize. Single keeps
+  the left pane. Click a pane or use **Ctrl+F6** to switch. The highlighted
+  pane drives the toolbar, locations and status. Compact lists show name
+  and size. Use single view for all column headings.
+- Select files and use **Ctrl+Shift+C** to copy or **Ctrl+Shift+M** to
+  move directly to the other folder. The window clipboard stays intact.
+  Tasks continue when tabs close. Conflict prompts show the original paths.
+- The app restores open tabs, view settings, theme and up to 32 locations
+  per pane from `%LOCALAPPDATA%\AnovaFiles\session.json`. The file contains
+  private paths and filters. To reset, close the app and move the file aside.
+  Unsupported or invalid files disable saving for that run. Use Ctrl+L
+  to leave a folder that is no longer accessible.
+
 ## Working with files
 
 Focus the list with **F6**. Use the toolbar or right-click a row for common commands.
@@ -92,7 +115,7 @@ changes remain on disk after a partial failure or cancellation. Close again
 after cancellation finishes if the window was busy.
 
 Use local Windows x64 paths. Unsupported links, reparse points and unsupported
-recycle targets report errors. Tab lifecycle and alternate layouts remain future work.
+recycle targets report errors.
 
 See the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
 [engineering instructions](AGENTS.md).
