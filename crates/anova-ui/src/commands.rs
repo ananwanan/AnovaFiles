@@ -13,7 +13,7 @@ enum Prompt {
 }
 pub struct Writes {
     worker: Option<Operations>,
-    pending: VecDeque<(TaskId, &'static str, Cancel)>,
+    pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
 
     notice: String,
@@ -41,7 +41,7 @@ impl Writes {
                 if this.writes.pending.is_empty() {
                     return true;
                 }
-                for (_, _, token) in &this.writes.pending {
+                for (_, _, token, _) in &this.writes.pending {
                     token.request()
                 }
                 this.writes.notice = "Cancelling tasks. Close again after completion.".into();
@@ -111,6 +111,9 @@ fn progress(p: &TaskProgress) -> String {
     )
 }
 impl Shell {
+    pub fn conflict(&self) -> bool {
+        self.writes.conflict.is_some()
+    }
     pub fn modal(&self) -> bool {
         self.writes.prompt.is_some() || self.writes.conflict.is_some()
     }
@@ -126,7 +129,8 @@ impl Shell {
                 if self.writes.pending.is_empty() {
                     self.writes.notice = "Pending".into()
                 }
-                self.writes.pending.push_back((id, label, cancel))
+                let pane = self.id;
+                self.writes.pending.push_back((id, label, cancel, pane))
             }
             Err(e) => self.writes.notice = e.to_string(),
         }
@@ -138,10 +142,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, label, _)) = self.writes.pending.iter().find(|j| j.0 == id) else {
+        let Some((_, label, _, origin)) = self.writes.pending.iter().find(|j| j.0 == id) else {
             return;
         };
         let label = *label;
+        let origin = *origin;
         match event {
             Message::Progress(p) => {
                 self.writes.notice = if p.total == 0 {
@@ -181,18 +186,32 @@ impl Shell {
                         .spawn(async move { drop(previous) })
                         .detach();
                 }
-                if let Some(nav) = self.pending.as_ref() {
-                    self.refresh |= self
-                        .history
-                        .target(nav)
-                        .is_some_and(|location| r.affected.contains(&location.0));
-                } else if self
-                    .history
-                    .current()
-                    .is_some_and(|location| r.affected.contains(&location.0))
-                {
-                    self.select = r.select;
-                    self.navigate(Navigation::Refresh, cx)
+                for (index, tab) in self.workspace.tabs.iter_mut().enumerate() {
+                    for (side, p) in tab.panes.iter_mut().enumerate() {
+                        let here = p
+                            .history
+                            .current()
+                            .is_some_and(|l| r.affected.contains(&l.0));
+                        let target = p
+                            .pending
+                            .as_ref()
+                            .and_then(|n| p.history.target(n))
+                            .is_some_and(|l| r.affected.contains(&l.0));
+                        if !here && !target {
+                            continue;
+                        }
+                        if here
+                            && p.id == origin
+                            && let Some(path) = &r.select
+                        {
+                            p.select = Some(path.clone())
+                        }
+                        if index != self.workspace.active || p.pending.is_some() {
+                            p.refresh = true
+                        } else {
+                            p.navigate(Navigation::Refresh, &mut self.lanes[side], cx)
+                        }
+                    }
                 }
                 cx.background_executor()
                     .spawn(async move { drop((r.effects, r.errors, r.affected)) })
@@ -267,7 +286,7 @@ impl Shell {
         self.files_focus.focus(window);
         match label {
             "Cancel task" => {
-                if let Some((_, _, c)) = self.writes.pending.front() {
+                if let Some((_, _, c, _)) = self.writes.pending.front() {
                     c.request();
                     self.writes.notice = "Cancelling…".into()
                 }
@@ -318,6 +337,29 @@ impl Shell {
                 })
             }
             _ if self.selection.count() == 0 => self.writes.notice = "Select files first".into(),
+            "Copy across" | "Move across" => {
+                let tab = self.workspace.current();
+                if let Some(other) = tab.panes.get(1 - tab.side)
+                    && other.pending.is_none()
+                    && !matches!(other.load, LoadState::Failed(_))
+                    && let Some(dest) = other.history.current()
+                    && self.history.current() != Some(dest)
+                    && self.pending.is_none()
+                {
+                    let mode = if label == "Copy across" {
+                        ClipboardMode::Copy
+                    } else {
+                        ClipboardMode::Cut
+                    };
+                    self.submit(
+                        label,
+                        FileOperation::Transfer(self.selection.snapshot(), mode, dest.0.clone()),
+                        cx,
+                    )
+                } else {
+                    self.writes.notice = "Choose two different, accessible folders first".into()
+                }
+            }
             "Copy" | "Cut" => self.submit(
                 label,
                 FileOperation::Clipboard(
@@ -357,7 +399,7 @@ impl Shell {
             .when(active.is_some() || !self.writes.notice.is_empty(), |d| {
                 d.h(Tokens::TOOL).flex_shrink_0()
             })
-            .when_some(active, |d, (id, label, _)| {
+            .when_some(active, |d, (id, label, _, _)| {
                 d.child(format!(
                     "#{} {label} · {} queued",
                     id.0,

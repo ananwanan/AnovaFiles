@@ -142,7 +142,12 @@ impl Shell {
     }
 }
 
-pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> impl IntoElement {
+pub(crate) fn command_bar(
+    t: Tokens,
+    hidden: bool,
+    dual: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -154,6 +159,12 @@ pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> i
         .border_b_1()
         .border_color(t.border)
         .children(crate::commands::TOOLS.map(|label| crate::commands::command_button(label, t, cx)))
+        .when(dual, |d| {
+            d.children(
+                ["Copy across", "Move across"]
+                    .map(|label| crate::commands::command_button(label, t, cx)),
+            )
+        })
         .child(div().flex_1())
         .child(
             button(

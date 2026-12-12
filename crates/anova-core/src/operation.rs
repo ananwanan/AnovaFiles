@@ -50,6 +50,7 @@ pub enum FileOperation {
     },
     Rename(PathBuf, String),
     Clipboard(SelectionSnapshot, ClipboardMode),
+    Transfer(SelectionSnapshot, ClipboardMode, PathBuf),
     Paste(ClipboardState, PathBuf),
     Delete(SelectionSnapshot, DeleteMode),
     Open(PathBuf),

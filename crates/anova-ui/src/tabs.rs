@@ -82,7 +82,9 @@ impl Shell {
                 p.navigate(nav, &mut self.lanes[side], cx)
             }
         }
-        self.files_focus.focus(w);
+        if !self.conflict() {
+            self.files_focus.focus(w);
+        }
         cx.notify()
     }
     fn activate(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -95,7 +97,9 @@ impl Shell {
             self.workspace.active = i;
             self.resume(w, cx)
         } else {
-            self.files_focus.focus(w);
+            if !self.conflict() {
+                self.files_focus.focus(w);
+            }
             cx.notify()
         }
     }
@@ -119,7 +123,7 @@ impl Shell {
         cx.notify()
     }
     pub fn tab_action(&mut self, action: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if self.modal() {
+        if self.modal() && !self.conflict() {
             return;
         }
         let n = self.workspace.tabs.len();

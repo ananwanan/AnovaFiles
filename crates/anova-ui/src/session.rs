@@ -274,6 +274,9 @@ impl crate::Pane {
             Event::Opened => {
                 let navigation_kind = self.pending.take();
                 if let Some(navigation) = navigation_kind.clone() {
+                    if self.history.target(&navigation) != self.history.current() {
+                        self.select = None
+                    }
                     self.history.commit(navigation);
                 }
                 if !self.refreshing {
@@ -303,7 +306,11 @@ impl crate::Pane {
             Event::Batch(_) => {}
             Event::Failed(error) => {
                 self.pending = None;
-                self.refresh = false;
+                if std::mem::take(&mut self.refresh) && self.history.current().is_some() {
+                    self.navigate(Navigation::Refresh, lane, cx);
+                    self.listing_notice = Some(error.to_string());
+                    return;
+                }
                 self.enumerating = false;
                 self.load = LoadState::Failed(error.to_string());
             }

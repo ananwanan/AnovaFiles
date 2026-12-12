@@ -21,6 +21,8 @@ use theme::{ThemeMode, Tokens};
 actions!(
     anova,
     [
+        CopyAcross,
+        MoveAcross,
         SplitPane,
         OtherPane,
         AddTab,
@@ -67,6 +69,12 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-tab", NextTab, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
+        KeyBinding::new("escape", DismissPrompt, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-shift-c", CopyAcross, Some("FileList")),
+        KeyBinding::new("ctrl-shift-m", MoveAcross, Some("FileList")),
         KeyBinding::new("ctrl-shift-s", SplitPane, Some("Anova")),
         KeyBinding::new("ctrl-f6", OtherPane, Some("Anova")),
         KeyBinding::new("ctrl-t", AddTab, Some("Anova")),
@@ -186,7 +194,11 @@ impl Render for Shell {
                     s.dragging = false
                 }
             }))
-            .key_context(if self.modal() {
+            .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
+            .on_action(cx.listener(|s, _: &MoveAcross, w, cx| s.command("Move across", w, cx)))
+            .key_context(if self.conflict() {
+                "ConflictPrompt"
+            } else if self.modal() {
                 "OperationPrompt"
             } else {
                 "Anova"
@@ -257,7 +269,7 @@ impl Render for Shell {
             .when(!dual, |d| {
                 d.child(self.navigation(self.theme, false, t, cx))
             })
-            .child(chrome::command_bar(t, self.options.show_hidden, cx))
+            .child(chrome::command_bar(t, self.options.show_hidden, dual, cx))
             .child(
                 div()
                     .flex()

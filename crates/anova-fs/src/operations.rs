@@ -210,6 +210,15 @@ impl Task<'_> {
                 }
                 return Ok(());
             }
+            Transfer(snapshot, mode, parent) => {
+                let board = ClipboardState {
+                    mode,
+                    paths: Arc::new(snapshot.paths()),
+                };
+                let outcome = self.execute(Paste(board, parent));
+                self.result.clipboard = None;
+                return outcome;
+            }
             Paste(board, parent) => {
                 let moving = board.mode == ClipboardMode::Cut;
                 self.result.progress.total = board.paths.len();
