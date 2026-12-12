@@ -115,14 +115,13 @@ impl Worker {
                     #[cfg(windows)]
                     watch.poll(&output);
                 }) {
-                    #[cfg(windows)]
-                    watch.prepare(
-                        request.pane,
-                        request.id,
-                        &request.work,
-                        request.cancelled.clone(),
+                    process(
+                        &fs,
+                        request,
+                        &output,
+                        #[cfg(windows)]
+                        &mut watch,
                     );
-                    process(&fs, request, &output);
                 }
             })?;
         Ok((
@@ -193,18 +192,27 @@ impl Mailbox {
     }
 }
 
-fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
+fn process(
+    fs: &impl Filesystem,
+    request: Request,
+    output: &Sender<Update>,
+    #[cfg(windows)] watch: &mut crate::windows::watch::Monitor,
+) {
     let Request {
         pane,
         id,
         work,
         cancelled,
     } = request;
+    #[cfg(windows)]
+    let token = cancelled.clone();
     let cancelled = || cancelled.load(Ordering::Relaxed) || output.is_closed();
     let send = |event| !cancelled() && output.send_blocking(Update { pane, id, event }).is_ok();
     if cancelled() {
         return;
     }
+    #[cfg(windows)]
+    watch.retarget(pane, id, token);
     let (location, options) = match work {
         Work::Project(entries, options) => {
             if let Some(view) = options.project(&entries, cancelled) {
@@ -214,6 +222,10 @@ fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
         }
         Work::Open(location, options) => (location, options),
     };
+    // Arm before read_dir captures its first batch. A failed navigation
+    // retains the previous directory and its signal.
+    #[cfg(windows)]
+    let candidate = watch.candidate(&location.0);
     let listing = match fs.open(&location) {
         Ok(listing) => listing,
         Err(error) => {
@@ -221,6 +233,10 @@ fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
             return;
         }
     };
+    #[cfg(windows)]
+    {
+        *watch = candidate;
+    }
     if !send(Event::Opened) {
         return;
     }

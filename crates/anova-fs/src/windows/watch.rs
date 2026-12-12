@@ -1,5 +1,5 @@
 use super::wide;
-use crate::{Event, Update, Work};
+use crate::{Event, Update};
 use anova_core::{PaneId, RequestId};
 use std::{
     sync::{
@@ -29,33 +29,46 @@ impl Drop for Signal {
 #[derive(Default)]
 pub(crate) struct Monitor {
     signal: Option<Signal>,
+    health: Option<(std::path::PathBuf, Instant)>,
     owner: Option<(PaneId, RequestId, Arc<AtomicBool>)>,
     error: Option<String>,
     dirty: Option<Instant>,
 }
 impl Monitor {
-    pub fn prepare(&mut self, pane: PaneId, id: RequestId, work: &Work, cancel: Arc<AtomicBool>) {
+    pub fn retarget(&mut self, pane: PaneId, id: RequestId, cancel: Arc<AtomicBool>) {
+        if self.owner.as_ref().is_some_and(|o| o.0 != pane) {
+            *self = Self::default()
+        }
         self.owner = Some((pane, id, cancel));
-        if let Work::Open(location, _) = work {
-            self.signal = None;
-            self.dirty = None;
-            self.error = None;
-            let name = wide(&location.0);
-            // SAFETY: the terminated buffer lives through the call. No subtree traversal.
-            match unsafe {
-                FindFirstChangeNotificationW(
-                    PCWSTR(name.as_ptr()),
-                    false,
-                    FILE_NOTIFY_CHANGE_FILE_NAME
-                        | FILE_NOTIFY_CHANGE_DIR_NAME
-                        | FILE_NOTIFY_CHANGE_ATTRIBUTES
-                        | FILE_NOTIFY_CHANGE_SIZE
-                        | FILE_NOTIFY_CHANGE_LAST_WRITE,
-                )
-            } {
-                Ok(h) => self.signal = Some(Signal(h)),
-                Err(e) => self.error = Some(e.to_string()),
-            }
+    }
+    pub fn candidate(&self, path: &std::path::Path) -> Self {
+        let mut next = Self {
+            owner: self.owner.clone(),
+            ..Default::default()
+        };
+        next.open(path);
+        next
+    }
+    fn open(&mut self, path: &std::path::Path) {
+        self.health = Some((path.into(), Instant::now()));
+        self.signal = None;
+        self.dirty = None;
+        self.error = None;
+        let name = wide(path);
+        // SAFETY: the terminated buffer lives through the call. No subtree traversal.
+        match unsafe {
+            FindFirstChangeNotificationW(
+                PCWSTR(name.as_ptr()),
+                false,
+                FILE_NOTIFY_CHANGE_FILE_NAME
+                    | FILE_NOTIFY_CHANGE_DIR_NAME
+                    | FILE_NOTIFY_CHANGE_ATTRIBUTES
+                    | FILE_NOTIFY_CHANGE_SIZE
+                    | FILE_NOTIFY_CHANGE_LAST_WRITE,
+            )
+        } {
+            Ok(h) => self.signal = Some(Signal(h)),
+            Err(e) => self.error = Some(e.to_string()),
         }
     }
     pub fn poll(&mut self, out: &async_channel::Sender<Update>) {
@@ -80,7 +93,26 @@ impl Monitor {
             }
             return;
         }
-        let Some(signal) = &self.signal else { return };
+        if let Some((path, last)) = &mut self.health
+            && last.elapsed().as_secs() >= 5
+        {
+            *last = Instant::now();
+            if let Err(e) = std::fs::symlink_metadata(path) {
+                self.signal = None;
+                self.health = None;
+                self.error = Some(e.to_string());
+                if !send(Event::Changed) {
+                    self.dirty = Some(Instant::now())
+                }
+                return;
+            }
+        }
+        let Some(signal) = &self.signal else {
+            if self.dirty.is_some() && send(Event::Changed) {
+                self.dirty = None;
+            }
+            return;
+        };
         // SAFETY: same thread as creation and destruction. A signal invalidates the
         // entire snapshot, including when Windows has discarded individual records.
         unsafe {
