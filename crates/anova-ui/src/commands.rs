@@ -13,6 +13,8 @@ enum Prompt {
 }
 pub struct Writes {
     worker: Option<Operations>,
+    owner: Option<isize>,
+    native_busy: bool,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
 
@@ -69,6 +71,8 @@ impl Writes {
         };
         Self {
             worker,
+            owner,
+            native_busy: false,
             notice,
             input,
             focus: cx.focus_handle(),
@@ -223,6 +227,58 @@ impl Shell {
             }
         }
         cx.notify()
+    }
+    pub fn native_menu(
+        &mut self,
+        point: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owner) = self.writes.owner else {
+            return self.menu(point, window, cx);
+        };
+        if self.writes.native_busy || self.selection.count() == 0 {
+            return;
+        }
+        if self.selection.count() > 2048 {
+            return self.menu(point, window, cx);
+        }
+        let selection = self.selection.snapshot();
+        let origin = (self.id, self.generation);
+        let scale = window.scale_factor();
+        let (x, y) = (
+            (f32::from(point.x) * scale).round() as i32,
+            (f32::from(point.y) * scale).round() as i32,
+        );
+        self.writes.native_busy = true;
+        let (tx, rx) = async_channel::bounded(1);
+        if std::thread::Builder::new()
+            .name("anova-menu".into())
+            .spawn(move || {
+                let _ = tx.send_blocking(
+                    anova_fs::interaction::menu(owner, x, y, selection).map_err(|e| e.to_string()),
+                );
+            })
+            .is_err()
+        {
+            self.writes.native_busy = false;
+            return self.menu(point, window, cx);
+        }
+        cx.spawn_in(window, async move |shell, cx| {
+            let result = rx.recv().await;
+            let _ = cx.update(|w, cx| {
+                shell.update(cx, |this, cx| {
+                    this.writes.native_busy = false;
+                    if (this.id, this.generation) == origin
+                        && !this.modal()
+                        && !matches!(result, Ok(Ok(())))
+                    {
+                        this.menu(point, w, cx)
+                    }
+                })
+            });
+        })
+        .detach();
     }
     pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let size = window.viewport_size();

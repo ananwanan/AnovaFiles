@@ -2,9 +2,9 @@
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
-pub use windows::artwork;
-#[cfg(windows)]
 pub use windows::clipboard::sequence;
+#[cfg(windows)]
+pub use windows::{artwork, interaction};
 mod worker;
 
 pub use worker::*;

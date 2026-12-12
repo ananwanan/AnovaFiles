@@ -63,6 +63,10 @@ impl crate::Pane {
             .min_h_0()
             .track_focus(&self.files_focus)
             .when(!shell.modal(), |list| list.key_context("FileList"))
+            .on_action(cx.listener(|this, _: &crate::ShellMenu, w, cx| {
+                let size = w.viewport_size();
+                this.native_menu(gpui::point(size.width / 2., size.height / 2.), w, cx)
+            }))
             .on_action(cx.listener(|this, _: &crate::CopyFiles, window, cx| {
                 this.command("Copy", window, cx)
             }))
@@ -312,7 +316,11 @@ impl crate::Pane {
                 if !this.selection.contains(&right) {
                     this.selection.select(right.clone(), false)
                 }
-                this.menu(event.position, window, cx);
+                if event.modifiers.shift {
+                    this.menu(event.position, window, cx)
+                } else {
+                    this.native_menu(event.position, window, cx)
+                };
             }),
         )
         .when(selected, |row| row.bg(t.selection))
