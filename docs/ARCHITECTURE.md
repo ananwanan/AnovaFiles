@@ -216,8 +216,8 @@ between enumeration and operation. Clipboard access can fail under contention.
 
 Classic menus use an owned temporary popup HWND on a separate STA, screen
 coordinates converted from GPUI pixels and a scoped subclass for IContextMenu2
-and IContextMenu3 messages. Native Delete falls back to app commands when
-identified by its canonical verb. Selection above 2,048 uses app commands.
+and IContextMenu3 messages. The canonical Delete verb opens the app's Recycle Bin
+confirmation with the selection captured when the menu opened. Selection above 2,048 uses app commands.
 Shell extensions are arbitrary in-process code. They have no isolation,
 cancellation deadline or general M2 safety guarantees.
 

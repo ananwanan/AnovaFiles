@@ -108,3 +108,14 @@ the [loaded pair](../validation/m4/m4-gui-loaded.png), WS was 131,313,664.
 [150%](../validation/m4/150.png) and [200%](../validation/m4/200.png) for
 the M3 split copy/move, divider, theme, filter, restart and conflict sequence.
 Restored 125% and verified the Cargo launch at scale 1.25.
+
+## Native Delete regression
+
+**PASS** on Windows Release at 125%. Right-click a disposable file and
+choose Delete in the classic Shell menu. The [recycle confirmation](../validation/m4/delete-confirm.png)
+appeared directly. Escape preserved both files. After repeating with a
+multiple selection and cancelling, confirming a single selection moved
+only the chosen file to the Recycle Bin. The Shell namespace confirmed its
+original folder. The binding test checks the canonical Delete verb for
+both one and two files. Workspace tests, formatting, Clippy, check and
+both builds passed locally.
