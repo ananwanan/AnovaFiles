@@ -17,24 +17,25 @@ No other OS was tested. Main 519f794 was verified before coding.
 | 0 M3 baseline, enumeration, retention and selection investigation | PASS | Measurements below and M3-REPORT. Overlapping runs are not a controlled comparison. |
 | 1 Visible nonrecursive watches, coalescing, create, write burst, rename, remove and cancellation | PASS | native_changes_follow_the_visible_generation, two-lane tests and [live refresh](../validation/m4/m4-gui-live.png) |
 | 1 Generation checks, selection reconciliation, operation refresh, split and session | PASS | Worker and projection tests, four-scale transfers and external changes in the Shell trial |
-| 1 Forced overflow, disappearance while watching, network disconnect and exact scroll/focus under sustained writes | NOT RUN | No event buffer in this adapter. On an isolated share, churn names while scrolled and selected, disconnect then reconnect, verify rescan or notice and F5 recovery. |
+| 1 Path loss, saturation, SMB disconnect, scroll and focus | PASS | [Recovery](#recovery-trials). No record buffer to overflow. |
 | 2 Shell directory, association, executable, drive icons and DPI | PASS | native_icons, four-scale captures and [loaded window](../validation/m4/m4-gui-smoke.png) |
 | 2 Visible scheduling, bounded LRU, deduplication, placeholders, handle release | PASS | Resource trials, code inspection and corrupt PNG icon fallback. Process handles are not a per-provider leak proof. |
-| 2 Shortcut-specific and custom association change tests | NOT RUN | Compare a custom .lnk and changed association against Explorer after F5. |
+| 2 Shortcut and association refresh | PASS | [Shell trials](#shell-trials) |
 | 3 Explorer copy and cut both directions | PASS | [Shell results](../validation/m4/result-shell4.txt). Used Explorer's folder and item COM verbs and AnovaFiles keyboard shortcuts. Checked contents and source presence. First Explorer keyboard automation did not paste reliably. |
 | 3 Unicode, malformed payloads, lock, stale replacement, cancellation and partial task results | PASS | drop_list_round_trip including an unpaired surrogate and every truncated prefix, [contention](../validation/m4/result-board.txt), clipboard_partial_and_collisions |
-| 3 Million-path system clipboard and replacement during a running partial cut | NOT RUN | Repeat with isolated paths below and above 64 MiB. Replace the clipboard while the conflict is open and confirm it survives. |
+| 3 Million paths and clipboard replacement during partial cut | PASS | [Clipboard trials](#clipboard-trials) |
 | 4 Classic single/multi menu binding, message routing and keyboard invocation | PASS | shell_binds_single_and_multiple_file_selections populated both menus and queried CF_HDROP. [Shift+F10](../validation/m4/m4-gui-classic.png) is cropped to the app bounds. |
-| 4 Pointer coordinates at every DPI, third-party owner drawing, fallback after handler failure | NOT RUN | Compare pointer positions and submenus with Explorer. Shift+right-click opens app commands. The modern Explorer menu is outside scope. |
+| 4 Pointer menus, submenu, stale selection fallback and owner-draw dispatch | PASS | [Shell trials](#shell-trials) |
+| 4 Third-party owner-drawn item | BLOCKED | No sampled extension exposed MFT_OWNERDRAW. |
 | 5 Explorer bidirectional drag, copy, move and source retention | PASS | [Default](../validation/m4/result-drag.txt) moved out and copied in. [Ctrl out and Shift in](../validation/m4/result-dragmod.txt) copied out and moved in. Each direction checked both endpoints. |
 | 5 Pane copy, Shift move, tab copy, conflict and Escape | PASS | [Internal](../validation/m4/result-internal.txt), [cancellation](../validation/m4/result-cancel.txt), [conflict](../validation/m4/m4-gui-dropconflict.png) |
-| 5 External Escape during a modal drag, virtual files and alternate providers | NOT RUN | Drag a disposable file out and cancel before release. Only native file lists are supported. |
+| 5 External Escape, virtual descriptor rejection and alternate source | PASS | [Drag trials](#drag-trials) |
 | 6 Virtual grid, thumbnail, corrupt image, icon fallback, per-pane persistence and session recovery | PASS | [Grid](../validation/m4/m4-gui-grid.png), session JSON check and native_roundtrip_and_interrupted_stage. Old v1 files default to Details. |
-| 6 Oversized image, blocked decoder and repeated in-place thumbnail replacement | NOT RUN | In an isolated VM replace an image while scrolling, test huge dimensions and stall a provider. Verify fallback, invalidation and UI input. |
+| 6 Oversized BMP, delayed provider and repeated replacements | PASS | [Image trials](#image-trials) |
 | 7 Recycle safety, COM scope, cancellation and shutdown | PASS | All 16 operation tests including opt-in recycle, cross-volume, locks, ACLs, links, conflict and cancellation. Recycle checks non-following metadata after IFileOperation. No permanent fallback. |
 | 7 Directory and tab stress, immutable selection scope | PASS | Resource data below, snapshot_excludes_later_arrivals. No metadata or durability guarantees beyond M2. |
 | 7 Local commands | PASS | [Exit codes](../validation/m4/m4gates.txt). 33 default tests passed, nine ignored. Release relink initially hit Windows error 5 while the GUI held the executable. Closed the test instance and reran successfully. Existing proc-macro-error2 warning remains. |
-| 7 Hosted PR head | NOT RUN | At report commit time. Use the [current PR checks](https://github.com/ananwanan/AnovaFiles/pulls?q=head%3Afeat%2Fm4) as the authority. |
+| 7 Hosted PR and merged main | PASS | [PR](https://github.com/ananwanan/AnovaFiles/actions/runs/48997259630) and [main](https://github.com/ananwanan/AnovaFiles/actions/runs/48998633444) |
 | 7 Stretch frame target | FAIL | p95 exceeded 16.67 ms at three sizes. This is not a functional release threshold. |
 
 The first outbound drag trial on a worker failed to release capture and
@@ -119,3 +120,121 @@ only the chosen file to the Recycle Bin. The Shell namespace confirmed its
 original folder. The binding test checks the canonical Delete verb for
 both one and two files. Workspace tests, formatting, Clippy, check and
 both builds passed locally.
+
+## December 13 follow-up
+
+**Open.** Third-party owner drawing remains unverified. M5 has not started.
+Verified origin/main 026e8d817e071972f007116706783f3d3b115a7797fcaf8cf56ac5bffad4bdf2.
+The changes add tests and evidence only. [CI at 667aa90](https://github.com/ananwanan/AnovaFiles/actions/runs/49000051395)
+predates the owner-draw test. Check the [branch workflow](https://github.com/ananwanan/AnovaFiles/actions/workflows/windows.yml?query=branch%3Atest%2Fm4-closure)
+for later commits. [Local checks](../validation/m4/closure/closure-final.txt)
+at 24372b9 passed all six commands. Workspace tests passed 35, failed 0,
+ignored 11. Two ignored tests ran separately. The proc-macro-error2 warning remains.
+
+[Raw evidence](../validation/m4/closure/) uses the m4-gui- prefix for
+screenshots. December 12 Release trials (churn, pointer menus, partial cut,
+Explorer Escape, large board and BMP) were recovered from local artifacts
+before the Shell Delete change. No binary hash was recorded. December 13
+GUI tests used a fresh Release build of merged production code at 125%.
+Use disposable folders, an isolated Windows session, private LOCALAPPDATA
+and ANOVA_RESOURCE_TRACE=1.
+
+~~~powershell
+cargo test -p anova-fs --locked watcher_recovers_after_directory_loss
+cargo test -p anova-fs --locked full_channel_retries_invalidation
+cargo test -p anova-fs --release --locked --lib million_path_clipboard -- --ignored --nocapture
+cargo test -p anova-fs --release --locked --lib native_owner_draw -- --ignored
+~~~
+
+### Recovery trials
+
+* Rename the watched folder away. The worker signaled Changed, failed
+  refresh, reopened the recreated directory with one file and detected
+  the next write. Passed locally and with TEMP and TMP on loopback UNC.
+  The saturation test fills the only output slot before a real change,
+  then verifies delivery after draining. FindFirstChangeNotificationW
+  invalidates the whole listing.
+* Map a fresh fixture subfolder on localhost D$ to a free drive without
+  persistence. Open it with a.txt and write b.txt locally. Disconnect
+  only this mapping with the watch active. The listing showed a notice
+  within eight seconds. Add c.txt offline, reconnect, press F5 and
+  add d.txt locally. Captures smb1 through smb4 show 2, 2 with notice,
+  3 and 4 entries. The last update was automatic. This covers mapping
+  loss, not physical packet loss.
+* Create a.txt and item001.txt through item100.txt. Select item024 with
+  25 Down presses. Over four seconds create, rename and remove 3,186
+  transient files, then add zzz.txt. Trace reached 102 items. The RGB
+  crop (260,350) to (550,940) of stable1 and stable2 is identical.
+  Ctrl+C still yielded item024, Down then Ctrl+C yielded item025.
+  Alt+Up and Alt+Left restored the path. See result-churn.txt.
+
+### Clipboard trials
+
+* The child process checks for a noninteractive window station. One
+  million synthetic absolute paths (32,000,022 bytes) round-tripped
+  with Cut and full set equality. Release samples took 3.13 and 8.68
+  seconds from publish through comparison, excluding construction.
+  The 70,000,022-byte case failed before replacement with unchanged
+  sequence. A named station attempt failed with access denied. The
+  final test uses an unnamed station.
+* result-largeboard.txt records 10,001 GUI paths and a preserved text
+  sentinel after oversize Ctrl+A, Ctrl+C. For result-owner.txt, cut
+  a.txt and b.txt into a folder already containing a.txt. Replace the
+  clipboard with text during conflict and select Skip. The replacement
+  survived, both a.txt files remained and b.txt moved. See changedowner.
+
+### Shell trials
+
+* Right-click four selected items at window-relative (298,290) times
+  scale. Compare pointer-100, -125, -150 and -200 with m4more.log.
+  The menu follows the horizontal anchor. At 200% the Shell shifts it
+  up to fit. Captures are window crops. At 125% hover 7-Zip to expand
+  seven entries (submenu). Move a selected file away immediately
+  before Shift+F10 to reproduce closureFallback.
+* The controlled IContextMenu3 test uses an MF_OWNERDRAW popup and
+  the production subclass. It requires actual WM_INITMENUPOPUP,
+  WM_MEASUREITEM and a successful GDI fill during WM_DRAWITEM.
+  GetMenuItemInfoW with MIIM_FTYPE found no MFT_OWNERDRAW in the
+  30-entry text menu, five sampled submenus or the seven additional
+  selections in menu-types.txt. To close this check use an isolated
+  image with a known owner-drawn third-party handler, confirm the flag,
+  inspect sizing and painting, expand its submenu and dismiss with Escape.
+* Create a GUID extension under HKCU Software/Classes and set only
+  DefaultIcon to shell32.dll,3 then shell32.dll,31. Notify
+  SHCNE_ASSOCCHANGED, wait two seconds and press F5 each time. Compare
+  assoc3 and assoc31 with the Shell references ref3 and ref31. The
+  file changed from folder to recycle icon while the .lnk with explicit
+  index 3 retained the folder icon. Temporary keys were removed.
+
+### Image trials
+
+* Overwrite b.png in Grid with solid 160-square PNGs every two seconds.
+  Pixel (875,368) in closureRed, Blue, Lime and Magenta matched each
+  color. Hold c.png exclusively with one invalid byte. Down selected
+  the first tile and a generic icon appeared with pending=0
+  (closureLocked). Release and copy the magenta file over it. Pixel
+  (1285,368) became magenta (closureRestored). The 8192-square one-bit
+  BMP drained to zero pending with 106,400 bitmap bytes and responsive
+  input (result-largeimage.txt).
+* Serve 125.png as a.png from a disposable read-only WSL2 FUSE mount.
+  Sleep 12 seconds on offset-zero reads. Open the UNC mount in Grid.
+  F6, Down and Escape changed selection while pending=1 (net1, net2).
+  After release, pending=0 and the thumbnail appeared (net3). Stop
+  the fixture server, wait eight seconds and press F5 (net4, net5).
+  Remount with b.txt added and refresh (net6, two entries). Live
+  notifications were unsupported there even before disconnection.
+  This stalled provider I/O. Permanent decoder deadlock was not tested.
+
+### Drag trials
+
+* Drag a.txt to an empty Explorer fixture folder. Press Escape over
+  the target before releasing. result-extcancel.txt records the
+  source present and destination absent.
+* Use a separate STA WinForms DataObject and DoDragDrop with Copy.
+  Offer FileGroupDescriptorW for virtual.txt plus FileContents without
+  FileDrop. The modal call returned None in 1,936 ms with zero files.
+  Repeat with FileDrop for a real a.txt. It returned Copy in 1,918 ms
+  with one correct file and intact source. Intervals include deliberate
+  pointer motion. Earlier attempts exited prematurely or lacked a working
+  positive control. Only the paired run with the source activated and
+  pointer movement on an independent thread is counted.

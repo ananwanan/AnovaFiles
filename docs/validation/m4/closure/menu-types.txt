@@ -1,0 +1,14 @@
+count=31
+type=exe
+count=31
+type=mp3
+count=38
+type=png
+count=29
+type=zip
+count=29
+type=pdf
+count=33
+type=lnk
+count=34
+type=dir
