@@ -14,6 +14,17 @@ use crate::{
 };
 
 impl crate::Pane {
+    pub fn columns(&self) -> usize {
+        if self.options.grid { 3 } else { 1 }
+    }
+    pub fn row_height(&self) -> gpui::Pixels {
+        if self.options.grid {
+            px(110.)
+        } else {
+            Tokens::ROW
+        }
+    }
+
     pub(crate) fn file_browser(
         &self,
         shell: &Shell,
@@ -23,22 +34,26 @@ impl crate::Pane {
     ) -> impl IntoElement + use<> {
         let id = self.id;
         let compact = shell.workspace.current().panes.len() == 2;
-        let count = self.view.entries.len();
+        let cols = self.columns();
+        let count = self.view.entries.len().div_ceil(cols);
         let scale = window.scale_factor();
         let render_rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
             let Some(pane) = this.workspace.current().panes.iter().find(|p| p.id == id) else {
                 return vec![];
             };
             range
-                .filter_map(|index| {
-                    Some(pane.file_row(
-                        this,
-                        compact,
-                        pane.view.entries.get(index)?.clone(),
-                        t,
-                        scale,
-                        cx,
-                    ))
+                .map(|row| {
+                    let cells = (row * cols..(row + 1) * cols).filter_map(|index| {
+                        Some(pane.file_row(
+                            this,
+                            compact,
+                            pane.view.entries.get(index)?.clone(),
+                            t,
+                            scale,
+                            cx,
+                        ))
+                    });
+                    div().flex().w_full().h(pane.row_height()).children(cells)
                 })
                 .collect::<Vec<_>>()
         });
@@ -133,6 +148,21 @@ impl crate::Pane {
                             .text_size(Tokens::HEADING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(heading),
+                    )
+                    .child(
+                        button(
+                            "view-mode",
+                            if self.options.grid { "Details" } else { "Grid" },
+                            t,
+                        )
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            if s.id != id {
+                                s.other(w, cx)
+                            }
+                            s.options.grid = !s.options.grid;
+                            s.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            cx.notify()
+                        })),
                     ),
             )
             .child(
@@ -197,7 +227,7 @@ impl crate::Pane {
                                         .flex_1()
                                         .min_h_0()
                                         // GPUI converts wheel lines using the list's line height.
-                                        .line_height(Tokens::ROW)
+                                        .line_height(self.row_height())
                                         .track_scroll(self.scroll.clone()),
                                 )
                                 .child(
@@ -287,74 +317,88 @@ impl crate::Pane {
         } else {
             "▤"
         };
-        columns(
-            compact,
+        let grid = self.options.grid;
+        let visual = shell.icons.get(
+            &entry.id.0,
+            scale,
+            if grid { 72. } else { 16. },
+            grid && entry.kind == anova_core::EntryKind::File,
+            Some(&self.artwork),
+            icon,
+        );
+        let label = div()
+            .truncate()
+            .child(entry.name.to_string_lossy().into_owned());
+        let cell = if grid {
             div()
                 .flex()
-                .min_w_0()
+                .flex_col()
                 .items_center()
-                .gap(Tokens::GAP)
-                .child(div().text_color(t.accent).child(shell.icons.get(
-                    &entry.id.0,
-                    scale,
-                    16.,
-                    false,
-                    0,
-                    icon,
-                )))
-                .child(
-                    div()
-                        .truncate()
-                        .child(entry.name.to_string_lossy().into_owned()),
-                ),
-            date,
-            entry.kind.label(),
-            size,
-        )
-        .id(ElementId::Path(Arc::from(entry.id.0.as_path())))
-        .cursor_pointer()
-        .on_drag(
-            crate::commands::Drag(if selected {
-                self.selection.snapshot()
-            } else {
-                let mut single = anova_core::SelectionState::default();
-                single.select(entry.clone(), false);
-                single.snapshot()
-            }),
-            |_, _, _, cx| cx.new(|_| crate::commands::DragLabel),
-        )
-        .border_b_1()
-        .border_color(t.border)
-        .when(cut, |row| row.opacity(0.5))
-        .on_mouse_down(
-            gpui::MouseButton::Right,
-            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                if !this.selection.contains(&right) {
-                    this.selection.select(right.clone(), false)
-                }
-                if event.modifiers.shift {
-                    this.menu(event.position, window, cx)
+                .justify_center()
+                .w(gpui::relative(1. / 3.))
+                .h(self.row_height())
+                .gap_1()
+                .child(visual)
+                .child(label.w_full().text_center())
+        } else {
+            columns(
+                compact,
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(Tokens::GAP)
+                    .child(div().text_color(t.accent).child(visual))
+                    .child(label),
+                date,
+                entry.kind.label(),
+                size,
+            )
+        };
+        cell.id(ElementId::Path(Arc::from(entry.id.0.as_path())))
+            .cursor_pointer()
+            .on_drag(
+                crate::commands::Drag(if selected {
+                    self.selection.snapshot()
                 } else {
-                    this.native_menu(event.position, window, cx)
-                };
-            }),
-        )
-        .when(selected, |row| row.bg(t.selection))
-        .when(!selected, |row| row.hover(|style| style.bg(t.hover)))
-        .on_click(
-            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                this.files_focus.focus(window);
-                let Some(index) = this.view.index(&entry) else {
-                    return;
-                };
-                let modifiers = event.modifiers();
-                this.select(index, modifiers.shift, modifiers.control);
-                if event.click_count() == 2 && !modifiers.shift && !modifiers.control {
-                    this.open_entry(&entry, cx);
-                }
-                cx.notify();
-            }),
-        )
+                    let mut single = anova_core::SelectionState::default();
+                    single.select(entry.clone(), false);
+                    single.snapshot()
+                }),
+                |_, _, _, cx| cx.new(|_| crate::commands::DragLabel),
+            )
+            .border_b_1()
+            .border_color(t.border)
+            .when(cut, |row| row.opacity(0.5))
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    if !this.selection.contains(&right) {
+                        this.selection.select(right.clone(), false)
+                    }
+                    if event.modifiers.shift {
+                        this.menu(event.position, window, cx)
+                    } else {
+                        this.native_menu(event.position, window, cx)
+                    };
+                }),
+            )
+            .when(selected, |row| row.bg(t.selection))
+            .when(!selected, |row| row.hover(|style| style.bg(t.hover)))
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    this.files_focus.focus(window);
+                    let Some(index) = this.view.index(&entry) else {
+                        return;
+                    };
+                    let modifiers = event.modifiers();
+                    this.select(index, modifiers.shift, modifiers.control);
+                    if event.click_count() == 2 && !modifiers.shift && !modifiers.control {
+                        this.open_entry(&entry, cx);
+                    }
+                    cx.notify();
+                }),
+            )
     }
 }
 impl Shell {
@@ -393,7 +437,8 @@ impl Shell {
                 index.saturating_add_signed(step).min(last)
             });
         self.select(index, extend, false);
-        self.scroll.scroll_to_item(index, ScrollStrategy::Center);
+        self.scroll
+            .scroll_to_item(index / self.columns(), ScrollStrategy::Center);
         cx.notify();
     }
 

@@ -29,6 +29,7 @@ pub struct ViewOptions {
     pub sort: SortState,
     pub query: String,
     pub show_hidden: bool,
+    pub grid: bool,
 }
 
 #[derive(Default)]

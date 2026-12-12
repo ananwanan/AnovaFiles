@@ -11,10 +11,11 @@ impl Pane {
     }
     pub fn suspend(&mut self, cx: &mut Context<Shell>) {
         self.generation.advance();
+        self.artwork = Default::default();
         if self.source.is_some() {
             self.restore_row = Some(
-                (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / f32::from(Tokens::ROW))
-                    as usize,
+                (-f32::from(self.scroll.0.borrow().base_handle.offset().y)
+                    / f32::from(self.row_height())) as usize,
             );
         }
         let retired = evict(&mut self.view, &mut self.source, &mut self.selection);

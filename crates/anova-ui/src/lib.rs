@@ -175,6 +175,7 @@ struct Pane {
     refreshing: bool,
     projecting: bool,
     generation: RequestId,
+    artwork: std::sync::Arc<()>,
 
     address: Entity<InputState>,
     search: Entity<InputState>,

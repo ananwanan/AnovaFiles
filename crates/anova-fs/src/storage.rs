@@ -30,6 +30,8 @@ struct Browser {
     column: u8,
     descending: bool,
     hidden: bool,
+    #[serde(default)]
+    grid: bool,
     query: String,
 }
 const COLUMNS: [SortColumn; 4] = [
@@ -67,6 +69,7 @@ impl Disk {
                                 column: p.options.sort.column as u8,
                                 descending: p.options.sort.descending,
                                 hidden: p.options.show_hidden,
+                                grid: p.options.grid,
                                 query: p.options.query,
                             }
                         })
@@ -110,6 +113,7 @@ impl Disk {
                     options: ViewOptions {
                         query: b.query,
                         show_hidden: b.hidden,
+                        grid: b.grid,
                         sort: SortState {
                             column: *COLUMNS.get(b.column as usize).ok_or_else(invalid)?,
                             descending: b.descending,
@@ -226,6 +230,7 @@ mod tests {
         pane.options.sort.column = SortColumn::Kind;
         pane.options.query = "中文".into();
         pane.options.show_hidden = true;
+        pane.options.grid = true;
         Session {
             tabs: vec![
                 SavedTab {
