@@ -161,3 +161,21 @@ pub fn menu(
         Ok(())
     }
 }
+
+pub fn export(owner: isize, selection: SelectionSnapshot) -> windows::core::Result<()> {
+    use windows::Win32::System::Ole::*;
+    // SAFETY: this thread owns the OLE apartment and data object throughout
+    // the modal loop. The Shell target owns any move. Never delete on return.
+    unsafe {
+        OleInitialize(None)?;
+        let _ole = Ole;
+        let data: IDataObject = items(selection)?.BindToHandler(None, &BHID_DataObject)?;
+        SHDoDragDrop(
+            Some(HWND(owner as _)),
+            &data,
+            None,
+            DROPEFFECT_COPY | DROPEFFECT_MOVE,
+        )?;
+        Ok(())
+    }
+}

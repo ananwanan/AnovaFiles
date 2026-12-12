@@ -245,6 +245,7 @@ impl Shell {
                 .take(count)
                 .map(|tab| {
                     let id = tab.id;
+                    let target = tab.panes[tab.side].id;
                     let name = tab.panes[tab.side]
                         .history
                         .current()
@@ -257,6 +258,12 @@ impl Shell {
                         .unwrap_or_else(|| "Local Files".into());
                     div()
                         .id(("tab", id.0 as usize))
+                        .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
+                            s.transfer_drop(target, drag, w, cx)
+                        }))
+                        .on_drop(cx.listener(move |s, paths: &gpui::ExternalPaths, _, cx| {
+                            s.import(target, paths, cx)
+                        }))
                         .flex()
                         .items_center()
                         .w(px(140.))

@@ -56,6 +56,12 @@ impl crate::Pane {
             .unwrap_or_else(|| "Local Files".into());
         div()
             .id(("file-browser", id.0 as usize))
+            .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
+                s.transfer_drop(id, drag, w, cx)
+            }))
+            .on_drop(
+                cx.listener(move |s, paths: &gpui::ExternalPaths, _, cx| s.import(id, paths, cx)),
+            )
             .flex()
             .flex_col()
             .flex_1()
@@ -307,6 +313,16 @@ impl crate::Pane {
         )
         .id(ElementId::Path(Arc::from(entry.id.0.as_path())))
         .cursor_pointer()
+        .on_drag(
+            crate::commands::Drag(if selected {
+                self.selection.snapshot()
+            } else {
+                let mut single = anova_core::SelectionState::default();
+                single.select(entry.clone(), false);
+                single.snapshot()
+            }),
+            |_, _, _, cx| cx.new(|_| crate::commands::DragLabel),
+        )
         .border_b_1()
         .border_color(t.border)
         .when(cut, |row| row.opacity(0.5))

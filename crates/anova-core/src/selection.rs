@@ -74,6 +74,7 @@ impl SelectionState {
     }
 }
 
+#[derive(Clone)]
 pub struct SelectionSnapshot(Arc<HashSet<Arc<FileEntry>>>);
 impl SelectionState {
     pub fn snapshot(&self) -> SelectionSnapshot {

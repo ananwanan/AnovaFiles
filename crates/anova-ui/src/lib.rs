@@ -198,6 +198,15 @@ impl Render for Shell {
         let dual = self.workspace.current().panes.len() == 2;
         div()
             .id("anova")
+            .on_drag_move(
+                cx.listener(|s, event: &gpui::DragMoveEvent<commands::Drag>, w, cx| {
+                    if !event.bounds.contains(&event.event.position) {
+                        let source = event.drag(cx).0.clone();
+                        cx.stop_active_drag(w);
+                        s.export(source, w, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|s, _: &SplitPane, w, cx| s.split(w, cx)))
             .on_action(cx.listener(|s, _: &OtherPane, w, cx| s.other(w, cx)))
             .on_mouse_up(

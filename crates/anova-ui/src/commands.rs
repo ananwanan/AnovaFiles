@@ -591,3 +591,96 @@ impl Shell {
         )
     }
 }
+
+pub struct Drag(pub SelectionSnapshot);
+pub struct DragLabel;
+impl gpui::Render for DragLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(gpui::rgb(0x204265))
+            .text_color(gpui::white())
+            .p_2()
+            .child("Copy · Shift to move")
+    }
+}
+impl Shell {
+    fn drop_folder(&self, id: PaneId) -> Option<PathBuf> {
+        if self.modal() {
+            return None;
+        }
+        self.workspace
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .find(|p| p.id == id && p.pending.is_none())?
+            .history
+            .current()
+            .map(|l| l.0.clone())
+    }
+    pub fn transfer_drop(&mut self, id: PaneId, drag: &Drag, w: &Window, cx: &mut Context<Self>) {
+        let keys = w.modifiers();
+        if keys.alt || keys.control && keys.shift {
+            return;
+        }
+        if let Some(dest) = self.drop_folder(id) {
+            let mode = if keys.shift {
+                ClipboardMode::Cut
+            } else {
+                ClipboardMode::Copy
+            };
+            self.submit(
+                "Drop",
+                FileOperation::Transfer(drag.0.clone(), mode, dest),
+                cx,
+            )
+        }
+    }
+    pub fn import(&mut self, id: PaneId, paths: &gpui::ExternalPaths, cx: &mut Context<Self>) {
+        if let Some(dest) = self.drop_folder(id) {
+            let files = paths.paths();
+            if files.is_empty() || files.len() > 4096 || files.iter().any(|p| !p.is_absolute()) {
+                self.writes.notice = "Unsupported drop. Use file paste instead.".into();
+                cx.notify();
+                return;
+            }
+            let board = ClipboardState {
+                mode: ClipboardMode::Copy,
+                paths: std::sync::Arc::new(files.iter().cloned().collect()),
+            };
+            self.submit("Import", FileOperation::Paste(board, dest), cx)
+        }
+    }
+    pub fn export(&mut self, selection: SelectionSnapshot, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.writes.owner else {
+            return;
+        };
+        if self.writes.native_busy || self.modal() {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.writes.native_busy = true;
+        if std::thread::Builder::new()
+            .name("anova-export".into())
+            .spawn(move || {
+                let _ = tx.send_blocking(anova_fs::interaction::export(owner, selection).is_ok());
+            })
+            .is_err()
+        {
+            self.writes.native_busy = false;
+            return;
+        }
+        cx.spawn_in(w, async move |shell, cx| {
+            let done = rx.recv().await;
+            let _ = cx.update(|_, cx| {
+                shell.update(cx, |this, cx| {
+                    this.writes.native_busy = false;
+                    if done != Ok(true) {
+                        this.writes.notice = "Shell drag failed".into()
+                    }
+                    cx.notify()
+                })
+            });
+        })
+        .detach();
+    }
+}
