@@ -1,0 +1,3 @@
+pane copy=True original=True
+pane move=True original=False
+tab copy=True original=True

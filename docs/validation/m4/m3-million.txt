@@ -1,0 +1,8 @@
+
+running 1 test
+test paired_directory_stress has been running for over 60 seconds
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 248.62s
+
+Real 1000001: first batch 59.20ms, last batch 245.66s, sorted completion 248.41s

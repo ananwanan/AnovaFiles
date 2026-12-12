@@ -8,7 +8,7 @@ M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPO
 | M1 | Local browsing | Drives, directory navigation, history, editable address, virtualized details view, batched enumeration, stable selection, sort/filter, recoverable errors |
 | M2 | Basic file operations | Create, rename, copy, cut/paste, move, recycle/delete with confirmations, conflict policy, cancellable worker tasks and temporary-fixture tests |
 | M3 | Tabs and dual panes | Independent navigation/selection, tab lifecycle, split panes, cross-pane operations, session persistence |
-| M4 | Native Windows integration | Shell icons, thumbnails, context menus, clipboard, drag/drop, recycle bin; COM and DPI tests |
+| M4 | Native Windows integration, [Live updates and Shell integration](milestones/M4.md) | [M4 evidence](milestones/M4-REPORT.md), COM, DPI and Windows CI |
 | M5 | Full task engine | Progress aggregation, queue, cancellation, supported pause/resume, retry, partial failures, operation history |
 | M6 | Preview | Text, code, images, PDF and supported media with bounded async loading |
 | M7 | Search | Cancellable recursive search, optional Everything, portable fallback and indexing |
@@ -33,3 +33,5 @@ and [M2 report](milestones/M2-REPORT.md). M3 implementation and evidence are tra
 and [M3 report](milestones/M3-REPORT.md). M3 requires verified safe operations,
 native Windows interaction at all four scales, stress regression evidence and
 passing local and hosted validation.
+
+M4 remains under validation. See the linked report and the PR head checks.

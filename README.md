@@ -1,8 +1,9 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. M3 adds tabs,
-side-by-side folders and local session recovery to the M2 browser.
-See the [M3 plan](docs/milestones/M3.md) and [validation report](docs/milestones/M3-REPORT.md).
+AnovaFiles is a native Windows file manager built with Rust and GPUI. The M4 branch adds
+live directory updates, Shell images, classic menus, Windows clipboard
+transfers and drag and drop. See the [M4 plan](docs/milestones/M4.md)
+and [validation report](docs/milestones/M4-REPORT.md) for remaining checks.
 
 ## Windows setup
 
@@ -88,7 +89,7 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
   pane drives the toolbar, locations and status. Compact lists show name
   and size. Use single view for all column headings.
 - Select files and use **Ctrl+Shift+C** to copy or **Ctrl+Shift+M** to
-  move directly to the other folder. The window clipboard stays intact.
+  move directly to the other folder. The system clipboard stays intact.
   Tasks continue when tabs close. Conflict prompts show the original paths.
 - The app restores open tabs, view settings, theme and up to 32 locations
   per pane from `%LOCALAPPDATA%\AnovaFiles\session.json`. The file contains
@@ -98,13 +99,24 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 
 ## Working with files
 
-Focus the list with **F6**. Use the toolbar or right-click a row for common commands.
+Focus the list with **F6**. Use the toolbar or **Shift+right-click** for app
+commands. Right-click or press **Shift+F10** for the classic Shell menu.
+Shell extensions run inside the process and may hang, crash or invoke their
+own operations. Use app commands for AnovaFiles confirmations and conflicts.
+
+Choose **Grid** or **Details** above the listing in each pane. Visible
+folders refresh automatically. Use **F5** if a provider stops notifying.
+Drag selected items onto a pane or tab to copy. Hold **Shift** to move.
+Drag outside the window to use Explorer's native effects. Hold **Ctrl**
+to request a copy. External programs control transfers dropped into them.
+AnovaFiles accepts filesystem paths, not virtual mail attachments.
+Clipboard paths are visible to other applications and clipboard managers.
 
 | Command | Behavior |
 | --- | --- |
 | **Ctrl+N** | Enter a single name, then choose Create file or Create folder. Enter creates a file. |
 | **F2** | Rename one selected item. |
-| **Ctrl+C**, **Ctrl+X**, **Ctrl+V** | Copy or cut, navigate, then paste. The clipboard is private to this window. |
+| **Ctrl+C**, **Ctrl+X**, **Ctrl+V** | Copy or cut, navigate, then paste. Uses Windows file paths shared with Explorer. |
 | **Delete** | Confirm sending the selection to the Windows Recycle Bin. |
 | **Shift+Delete** | Review the permanent deletion warning. Only the explicit confirmation deletes. |
 | **Enter** or double-click | Enter a folder or open a regular file with its associated application. |

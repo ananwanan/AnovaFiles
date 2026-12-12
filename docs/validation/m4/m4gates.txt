@@ -1,0 +1,8 @@
+cargo fmt --all -- --check exit=0
+cargo check --workspace --locked exit=0
+cargo clippy --workspace --all-targets --locked -- -D warnings exit=0
+cargo test --workspace --locked exit=0
+cargo build --workspace --locked exit=0
+cargo build --workspace --release --locked exit=101
+cargo run -p anova-app --release --locked exit=0
+cargo build --workspace --release --locked exit=0
