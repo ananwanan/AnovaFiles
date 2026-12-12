@@ -4,7 +4,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
     sync::Arc,
     time::SystemTime,
 };
@@ -37,7 +37,8 @@ fn name_ok(name: &str) -> io::Result<()> {
     Ok(())
 }
 fn guard(p: &Path) -> io::Result<()> {
-    if !p.is_absolute()
+    if !matches!(p.components().next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_)|Prefix::UNC(..)|Prefix::VerbatimUNC(..)))
+        || !p.is_absolute()
         || p.file_name().is_none()
         || p.components()
             .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
@@ -50,6 +51,21 @@ fn guard(p: &Path) -> io::Result<()> {
         })
     {
         return Err(invalid("Unsafe operation path"));
+    }
+    for ancestor in p.ancestors().skip(1) {
+        if fs::symlink_metadata(ancestor)?.file_attributes() & 1024 != 0 {
+            return Err(invalid("Operation through reparse point refused"));
+        }
+    }
+    Ok(())
+}
+fn writable(p: &Path) -> io::Result<()> {
+    let m = fs::symlink_metadata(p)?;
+    if !m.is_dir() && m.permissions().readonly() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Refusing to remove a read-only file",
+        ));
     }
     Ok(())
 }
@@ -187,6 +203,18 @@ impl Task<'_> {
                         } else if board.paths.len() == 1 {
                             self.result.progress.size = Some(s.len)
                         }
+                        let mut tree = vec![];
+                        if s.dir {
+                            self.walk(p, 0, &mut tree)?;
+                            if board.paths.len() == 1 {
+                                self.result.progress.size = Some(
+                                    tree.iter()
+                                        .filter(|(_, s)| !s.dir)
+                                        .map(|(_, s)| s.len)
+                                        .sum(),
+                                );
+                            }
+                        }
                         self.transfer(p, &dest, moving, 0)
                     });
                     if moving && r.is_ok() && skipped == self.result.progress.skipped {
@@ -229,6 +257,10 @@ impl Task<'_> {
         let mut list = vec![];
         self.walk(p, 0, &mut list)?;
         self.check()?;
+        for (path, _) in &list {
+            self.check()?;
+            writable(path)?
+        }
         if mode == DeleteMode::Recycle {
             if let Some((_, s)) = list.last() {
                 unchanged(p, s)?
@@ -238,6 +270,7 @@ impl Task<'_> {
         } else {
             for (item, s) in list {
                 self.check()?;
+                guard(&item)?;
                 if s.dir {
                     if stamp(&item)?.id != s.id {
                         return Err(invalid("Directory replaced"));
@@ -311,14 +344,14 @@ impl Task<'_> {
             }
         }
         if moving && old.is_none() {
-            if s.dir {
-                self.walk(src, 0, &mut vec![])?
-            }
             self.check()?;
             unchanged(src, &s)?;
             match windows::rename(src, &dest, false) {
                 Ok(()) => {
                     self.result.effects.extend([src.into(), dest]);
+                    if depth == 0 {
+                        self.result.progress.size = None;
+                    }
                     return Ok(());
                 }
                 Err(e) if e.raw_os_error() == Some(17) => {}
@@ -353,10 +386,17 @@ impl Task<'_> {
                 self.result.effects.push(src.into())
             }
         } else {
+            if moving {
+                writable(src)?
+            }
+            if old.is_some() {
+                writable(&dest)?
+            }
             self.copy_file(src, &dest, &s, old.as_ref())?;
             if moving {
                 self.check()?;
                 unchanged(src, &s)?;
+                writable(src)?;
                 fs::remove_file(src)?;
                 self.result.effects.push(src.into())
             }
@@ -381,7 +421,11 @@ impl Task<'_> {
                 .unwrap_or_default()
                 .as_nanos()
         ));
-        let mut output = File::create_new(&temp)?;
+        let mut output = File::options()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&temp)?;
         let result = (|| {
             let mut buf = vec![0u8; 1024 * 1024];
             loop {
@@ -399,6 +443,7 @@ impl Task<'_> {
                 return Err(io::Error::other("Length mismatch"));
             }
             drop(output);
+            guard(dest)?;
             self.check()?;
             unchanged(src, s)?;
             if let Some(previous) = old {
