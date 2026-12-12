@@ -45,6 +45,8 @@ impl Shell {
         let pane = Self::pane(anova_core::PaneId(1), load, window, cx);
         pane.files_focus.focus(window);
         Self {
+            closed: Default::default(),
+            tab_menu: None,
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
@@ -250,11 +252,14 @@ impl crate::Pane {
         match event {
             Event::Bookmarks(_) => return,
             Event::Opened => {
-                if let Some(navigation) = self.pending.take() {
+                let navigation_kind = self.pending.take();
+                if let Some(navigation) = navigation_kind.clone() {
                     self.history.commit(navigation);
                 }
                 if !self.refreshing {
-                    self.selection.clear();
+                    if !matches!(navigation_kind, Some(Navigation::Refresh)) {
+                        self.selection.clear();
+                    }
                     self.source = None;
                     self.view = DirectoryView::default();
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);

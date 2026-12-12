@@ -8,33 +8,6 @@ use crate::{
 };
 
 impl Shell {
-    pub(crate) fn tab_bar(&self, t: Tokens) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .gap(Tokens::GAP)
-            .px(Tokens::GUTTER)
-            .h(px(44.0))
-            .flex_shrink_0()
-            .bg(t.panel)
-            .border_b_1()
-            .border_color(t.border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(Tokens::GAP)
-                    .h(Tokens::TOOL)
-                    .px(px(10.0))
-                    .rounded(Tokens::RADIUS)
-                    .bg(t.selection)
-                    .child(div().text_color(t.accent).child("⌂"))
-                    .child("Local Files")
-                    .child(disabled("×", t)),
-            )
-            .child(disabled("+", t))
-    }
-
     pub(crate) fn navigation(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let theme_label = match self.theme {
             ThemeMode::Dark => "Light mode",

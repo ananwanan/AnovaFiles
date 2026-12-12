@@ -2,6 +2,7 @@ mod chrome;
 mod commands;
 mod listing;
 mod session;
+mod tabs;
 mod theme;
 
 use anova_core::{
@@ -19,6 +20,20 @@ use theme::{ThemeMode, Tokens};
 actions!(
     anova,
     [
+        AddTab,
+        CloseTab,
+        NextTab,
+        PrevTab,
+        ReopenTab,
+        Tab1,
+        Tab2,
+        Tab3,
+        Tab4,
+        Tab5,
+        Tab6,
+        Tab7,
+        Tab8,
+        Tab9,
         ToggleTheme,
         FocusAddress,
         FocusSearch,
@@ -49,6 +64,20 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-t", AddTab, Some("Anova")),
+        KeyBinding::new("ctrl-w", CloseTab, Some("Anova")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Anova")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Anova")),
+        KeyBinding::new("ctrl-shift-r", ReopenTab, Some("Anova")),
+        KeyBinding::new("ctrl-1", Tab1, Some("Anova")),
+        KeyBinding::new("ctrl-2", Tab2, Some("Anova")),
+        KeyBinding::new("ctrl-3", Tab3, Some("Anova")),
+        KeyBinding::new("ctrl-4", Tab4, Some("Anova")),
+        KeyBinding::new("ctrl-5", Tab5, Some("Anova")),
+        KeyBinding::new("ctrl-6", Tab6, Some("Anova")),
+        KeyBinding::new("ctrl-7", Tab7, Some("Anova")),
+        KeyBinding::new("ctrl-8", Tab8, Some("Anova")),
+        KeyBinding::new("ctrl-9", Tab9, Some("Anova")),
         KeyBinding::new("escape", DismissPrompt, Some("OperationPrompt")),
         KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
         KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
@@ -81,6 +110,8 @@ pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 }
 
 struct Shell {
+    closed: std::collections::VecDeque<anova_core::SavedTab>,
+    tab_menu: Option<anova_core::TabId>,
     writes: commands::Writes,
     theme: ThemeMode,
     workspace: anova_core::Workspace<Pane>,
@@ -139,6 +170,22 @@ impl Render for Shell {
                 cx.stop_propagation();
                 this.command("Cancel", window, cx)
             }))
+            .on_action(cx.listener(|this, _: &AddTab, w, cx| this.tab_action("AddTab", w, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.tab_action("CloseTab", w, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, w, cx| this.tab_action("NextTab", w, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, w, cx| this.tab_action("PrevTab", w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ReopenTab, w, cx| this.tab_action("ReopenTab", w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Tab1, w, cx| this.tab_action("Tab1", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab2, w, cx| this.tab_action("Tab2", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab3, w, cx| this.tab_action("Tab3", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab4, w, cx| this.tab_action("Tab4", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab5, w, cx| this.tab_action("Tab5", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab6, w, cx| this.tab_action("Tab6", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab7, w, cx| this.tab_action("Tab7", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab8, w, cx| this.tab_action("Tab8", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab9, w, cx| this.tab_action("Tab9", w, cx)))
             .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
                 if this.modal() {
                     return;
@@ -181,7 +228,7 @@ impl Render for Shell {
             .bg(t.canvas)
             .text_color(t.text)
             .text_size(Tokens::TEXT)
-            .child(self.tab_bar(t))
+            .child(self.tab_bar(t, window, cx))
             .child(self.navigation(t, cx))
             .child(chrome::command_bar(t, self.options.show_hidden, cx))
             .child(
