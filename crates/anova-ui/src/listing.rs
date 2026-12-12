@@ -47,7 +47,7 @@ impl crate::Pane {
             })
             .unwrap_or_else(|| "Local Files".into());
         div()
-            .id("file-browser")
+            .id(("file-browser", id.0 as usize))
             .flex()
             .flex_col()
             .flex_1()

@@ -20,6 +20,7 @@ impl crate::Pane {
             ThemeMode::Light => "Dark mode",
         };
         div()
+            .id(("nav", self.id.0 as usize))
             .flex()
             .items_center()
             .gap(px(if compact { 1. } else { 8. }))

@@ -11,6 +11,12 @@ impl Pane {
     }
     pub fn suspend(&mut self, cx: &mut Context<Shell>) {
         self.generation.advance();
+        if self.source.is_some() {
+            self.restore_row = Some(
+                (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / f32::from(Tokens::ROW))
+                    as usize,
+            );
+        }
         let view = std::mem::take(&mut self.view);
         let source = self.source.take();
         let large = (self.selection.count() > 2048).then(|| std::mem::take(&mut self.selection));
@@ -73,6 +79,7 @@ impl Shell {
             .or_else(|| self.bookmarks.first());
         let tab = &mut self.workspace.tabs[self.workspace.active];
         for (side, p) in tab.panes.iter_mut().enumerate() {
+            p.refresh = false;
             let nav = p
                 .pending
                 .take()

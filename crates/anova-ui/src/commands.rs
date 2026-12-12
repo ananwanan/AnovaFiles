@@ -39,6 +39,9 @@ impl Writes {
         window.on_window_should_close(cx, move |_, cx| {
             weak.update(cx, |this, cx| {
                 if this.writes.pending.is_empty() {
+                    if this.ready {
+                        this.persist()
+                    }
                     return true;
                 }
                 for (_, _, token, _) in &this.writes.pending {

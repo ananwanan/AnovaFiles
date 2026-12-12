@@ -12,6 +12,7 @@ pub fn inset(w: &Window) -> f32 {
 impl Shell {
     pub fn split(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let i = self.workspace.active;
+        self.tab_menu = None;
         if self.workspace.current().panes.len() == 1 {
             let p = self.make_pane(self.saved(), w, cx);
             self.workspace.tabs[i].panes.push(p);

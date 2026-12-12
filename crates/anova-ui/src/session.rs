@@ -183,6 +183,7 @@ impl Shell {
             address,
             search,
             files_focus,
+            restore_row: None,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -249,6 +250,9 @@ impl crate::Pane {
                 Work::Open(location, self.options.clone()),
             );
             cx.notify();
+        } else {
+            self.load = LoadState::Failed("Browser worker unavailable".into());
+            cx.notify()
         }
     }
 
@@ -338,10 +342,16 @@ impl crate::Pane {
                 }
                 if !self.refreshing {
                     if !matches!(navigation_kind, Some(Navigation::Refresh)) {
-                        self.selection.clear();
+                        self.restore_row = None;
+                        let selection = std::mem::take(&mut self.selection);
+                        cx.background_executor()
+                            .spawn(async move { drop(selection) })
+                            .detach();
                     }
-                    self.source = None;
-                    self.view = DirectoryView::default();
+                    let previous = (self.source.take(), std::mem::take(&mut self.view));
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach();
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
                 if let Some(location) = self.history.current()
@@ -378,7 +388,11 @@ impl crate::Pane {
                 options,
             } => {
                 self.enumerating = false;
-                self.source = Some(entries);
+                if let Some(previous) = self.source.replace(entries) {
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach()
+                }
                 self.load = if let Some(error) = warnings.first {
                     LoadState::Partial {
                         count: warnings.count,
@@ -388,20 +402,29 @@ impl crate::Pane {
                     LoadState::Ready
                 };
                 if options == self.options {
-                    self.install_view(view);
+                    self.install_view(view, cx);
                 } else {
+                    cx.background_executor()
+                        .spawn(async move { drop(view) })
+                        .detach();
                     self.project(lane, cx);
                 }
             }
             Event::Projected(view) => {
                 self.projecting = false;
-                self.install_view(view);
+                self.install_view(view, cx);
             }
         }
         cx.notify();
     }
 
-    fn install_view(&mut self, view: DirectoryView) {
+    fn install_view(&mut self, view: DirectoryView, cx: &mut Context<Shell>) {
+        if let Some(row) = self.restore_row.take() {
+            self.scroll.scroll_to_item_strict(
+                row.min(view.entries.len().saturating_sub(1)),
+                ScrollStrategy::Top,
+            )
+        }
         self.selection.retain(|entry| {
             view.index(entry)
                 .and_then(|index| view.entries.get(index))
@@ -421,7 +444,10 @@ impl crate::Pane {
             self.selection.select(entry.clone(), false);
             self.scroll.scroll_to_item(*index, ScrollStrategy::Top);
         }
-        self.view = view;
+        let old = std::mem::replace(&mut self.view, view);
+        cx.background_executor()
+            .spawn(async move { drop(old) })
+            .detach();
     }
 }
 
