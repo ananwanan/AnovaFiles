@@ -285,13 +285,29 @@ fn real_directory_stress() -> io::Result<()> {
         fs::write(root.path().join(format!("{index:07}.txt")), [])?;
     }
     eprintln!("Fixture: {count} files in {:.2?}", fixture_start.elapsed());
+    measure_directory(root.path(), count)
+}
+
+#[test]
+#[ignore = "read an existing isolated GUI stress fixture"]
+fn paired_directory_stress() -> io::Result<()> {
+    let path = std::env::var_os("ANOVA_STRESS_FIXTURE").ok_or(ErrorKind::InvalidInput)?;
+    let count: usize = std::env::var("ANOVA_STRESS_ENTRIES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .ok_or(ErrorKind::InvalidInput)?;
+    // GUI trials include an empty child used to start each navigation.
+    measure_directory(Path::new(&path), count + 1)
+}
+
+fn measure_directory(root: &Path, count: usize) -> io::Result<()> {
     let (mut worker, updates) = Worker::spawn()?;
     let _ = updates.recv_blocking().unwrap();
     let mut id = RequestId::default();
     let started = Instant::now();
     worker.submit(
         id.advance(),
-        Work::Open(Location(root.path().into()), ViewOptions::default()),
+        Work::Open(Location(root.into()), ViewOptions::default()),
     );
     let mut first = None;
     let mut scanned = None;

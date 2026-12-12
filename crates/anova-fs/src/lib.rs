@@ -103,3 +103,9 @@ mod tests {
         Ok(())
     }
 }
+#[cfg(windows)]
+mod operations;
+#[cfg(windows)]
+mod tasks;
+#[cfg(windows)]
+pub use tasks::*;

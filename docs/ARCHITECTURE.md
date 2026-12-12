@@ -68,3 +68,51 @@ On documented Windows SSD hardware, aim for warm startup <=300 ms, idle memory <
 ## Security and privacy
 
 Local-first, no mandatory telemetry or network. Avoid logging sensitive paths unless opt-in diagnostics justify it. Treat filenames, archives, thumbnails and remote data as untrusted. Guard against traversal, recursive links, TOCTOU races, device names, collisions, oversized inputs and unexpected deletion. Preserve recoverability and test failure paths using temporary fixtures rather than user data.
+
+## M2 file operations
+
+The selection set uses shared ownership. Taking a snapshot costs one reference
+increment. The operation worker builds a deterministic ordered collection of
+native paths. A later selection edit can incur copy-on-write cost. The internal
+clipboard owns those paths, so changing the current projection or location
+cannot retarget the clipboard. Cut items remain dim until successfully moved.
+
+The write dispatcher accepts eight waiting jobs and runs one at a time. Each
+job has a TaskId and cancellation token independent of navigation. A bounded
+16-event channel carries progress, conflicts and terminal results. Progress
+samples are best-effort at 80 ms intervals after the initial update. A full
+event channel applies backpressure to the worker for terminal and conflict
+events. The UI never waits for disk or a conflict reply. Close requests cancel
+pending work and defer closing until the user closes again after termination.
+
+A task reports processed selection roots, copied bytes, skips, path effects
+and contextual I/O failures. Size is known for a single preflighted transfer.
+The worker collects affected parents before publishing the result. GPUI refreshes
+an affected current location or schedules a refresh after a pending open. Only
+the browser consumes navigation generations. Create and rename request selection
+by the resulting native path if visible.
+
+### Mutation policy
+
+- Validate single names and reject rooted input, traversal, devices, trailing
+  dots or spaces, unsupported prefixes and unsafe ancestors. New items use
+  exclusive creation. Rename uses MoveFileExW without replacement.
+- Reject links and reparse points during preflight. Check destination ancestors
+  against the source directory ID. Limit depth to 256. Explicit Replace merges
+  folders, refuses mixed types and cannot replace the source itself. Keep both
+  finds a numbered name. The final move still refuses an unexpected collision.
+- Record file ID, volume serial, type, length and modification time. Recheck
+  after a conflict and before replacement. These checks reduce race exposure.
+  They cannot lock an entire tree against a hostile concurrent writer.
+- Stream regular file data in 1 MiB chunks into an exclusive sibling file.
+  Flush, compare lengths, recheck identities and commit by rename. Verify staging
+  ownership before cleanup and surface cleanup failure. A same-volume move
+  first tries a non-replacing rename. Cross-volume moves and merges verify
+  the complete selected root before removing its sources in postorder.
+- Cancellation stops at cooperative boundaries. A blocking system call may
+  finish first. Previously committed changes survive cancellation or failure.
+  A multi-selection operation has no global transaction or undo guarantee.
+- A worker STA owns IFileOperation and IShellItem for recycling. Request
+  FOFX_RECYCLEONDELETE and refuse unsupported drives and Shell paths. There
+  is no automatic permanent-delete fallback. Permanent removal is a separate
+  confirmed command. ShellExecuteW receives the native path directly for Open.

@@ -1,0 +1,530 @@
+#![cfg(windows)]
+use anova_core::{ConflictResolution::*, FileOperation::*, *};
+use anova_fs::{Message, Operations, TaskEvent};
+use std::{
+    fs,
+    os::windows::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tempfile::tempdir;
+fn selected(paths: &[&Path]) -> SelectionSnapshot {
+    let mut state = SelectionState::default();
+    for p in paths {
+        state.select(
+            Arc::new(FileEntry {
+                id: EntryId(p.to_path_buf()),
+                name: p.file_name().unwrap_or_default().into(),
+                kind: EntryKind::File,
+                size: None,
+                modified: None,
+                hidden: false,
+            }),
+            true,
+        )
+    }
+    let snapshot = state.snapshot();
+    state.clear();
+    snapshot
+}
+fn paste(paths: &[&Path], dest: &Path, cut: bool) -> FileOperation {
+    Paste(
+        ClipboardState {
+            paths: Arc::new(selected(paths).paths()),
+            mode: if cut {
+                ClipboardMode::Cut
+            } else {
+                ClipboardMode::Copy
+            },
+        },
+        dest.into(),
+    )
+}
+fn run(op: FileOperation, choice: ConflictResolution) -> TaskResult {
+    let (mut w, out) = Operations::spawn().unwrap();
+    let (id, _) = w.submit(op).unwrap();
+    let mut conflicts = 0;
+    loop {
+        let TaskEvent(actual, event) = out.recv_blocking().unwrap();
+        assert_eq!(id, actual);
+        match event {
+            Message::Progress(_) => {}
+            Message::Conflict(c) => {
+                conflicts += 1;
+                assert_eq!(conflicts, 1);
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: choice,
+                        all: true,
+                    })
+                    .unwrap()
+            }
+            Message::Finished(r) => return r,
+        }
+    }
+}
+fn ok(op: FileOperation) {
+    let r = run(op, Cancel);
+    assert_eq!(r.state, TaskState::Completed, "{:?}", r.errors)
+}
+fn fail(op: FileOperation) {
+    let r = run(op, Cancel);
+    assert_eq!(r.state, TaskState::Failed, "{:?}", r.errors)
+}
+#[test]
+fn create_and_rename() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let create = |name: &str, directory| Create {
+        parent: p.into(),
+        name: name.into(),
+        directory,
+    };
+    for bad in [
+        "",
+        "..",
+        "CON.txt",
+        "com¹",
+        "nul ",
+        "aux.",
+        "bad?",
+        "x:y",
+        "child/file",
+        r"..\escape",
+        "foo.",
+    ] {
+        fail(create(bad, false))
+    }
+    ok(create("空", true));
+    ok(create("ä.txt", false));
+    fail(create("ä.txt", false));
+    ok(Rename(p.join("ä.txt"), "test".into()));
+    ok(Rename(p.join("test"), "TEST".into()));
+    assert!(
+        fs::read_dir(p)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name() == "TEST")
+    );
+    fail(Rename(p.join("TEST"), "空".into()));
+    let long = p.join("a".repeat(170)).join("b".repeat(130));
+    fs::create_dir_all(&long).unwrap();
+    ok(Create {
+        parent: long.clone(),
+        name: "😀".into(),
+        directory: false,
+    });
+    ok(paste(&[&long.join("😀")], p, false));
+}
+#[test]
+fn tree_and_move() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("目录");
+    let b = p.join("dest");
+    fs::create_dir_all(a.join("empty")).unwrap();
+    fs::create_dir(&b).unwrap();
+    let data = vec![99; 3_000_001];
+    fs::write(a.join("abc"), &data).unwrap();
+    fs::write(p.join("zero"), []).unwrap();
+    fail(paste(&[&a], &a.join("empty"), false));
+    fail(paste(&[&a], &a, true));
+    ok(paste(&[&a, &p.join("zero")], &b, false));
+    assert_eq!(fs::read(b.join("目录/abc")).unwrap(), data);
+    assert!(b.join("目录/empty").is_dir());
+    let dest = p.join("move");
+    fs::create_dir(&dest).unwrap();
+    ok(paste(&[&a], &dest, true));
+    assert!(!a.exists());
+    assert!(dest.join("目录/abc").exists());
+    ok(Delete(selected(&[&dest]), DeleteMode::PermanentConfirmed));
+    assert!(!dest.exists());
+    assert!(b.exists())
+}
+#[test]
+fn clipboard_partial_and_collisions() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let dest = p.join("dest");
+    fs::create_dir(&dest).unwrap();
+    let a = p.join("a.txt");
+    let b = p.join("b");
+    fs::write(&a, b"new").unwrap();
+    fs::write(&b, []).unwrap();
+    let copy = || paste(&[&a, &b], &dest, false);
+    ok(copy());
+    fs::write(dest.join("a.txt"), b"old").unwrap();
+    assert_eq!(run(copy(), Skip).progress.skipped, 2);
+    assert_eq!(run(copy(), Cancel).state, TaskState::Cancelled);
+    assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"old");
+    assert_eq!(run(copy(), Replace).state, TaskState::Completed);
+    assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"new");
+    assert_eq!(
+        run(paste(&[&a], p, false), KeepBoth).state,
+        TaskState::Completed
+    );
+    assert!(p.join("a (2).txt").exists());
+    let board = run(Clipboard(selected(&[&b, &a]), ClipboardMode::Cut), Cancel)
+        .clipboard
+        .unwrap();
+    fs::remove_file(&b).unwrap();
+    let r = run(Paste(board, dest), Replace);
+    assert_eq!(r.state, TaskState::Partial);
+    assert_eq!(r.clipboard.unwrap().paths.iter().collect::<Vec<_>>(), [&b]);
+    assert!(!a.exists())
+}
+#[test]
+fn external_change_and_close() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("item");
+    fs::write(&a, []).unwrap();
+    let dest = p.join("dest");
+    fs::create_dir(&dest).unwrap();
+    let other = dest.join("item");
+    fs::write(&other, []).unwrap();
+    for close in [false, true] {
+        let (mut w, out) = Operations::spawn().unwrap();
+        let op = || paste(&[&a], &dest, false);
+        w.submit(op()).unwrap();
+        let c = loop {
+            if let Message::Conflict(c) = out.recv_blocking().unwrap().1 {
+                break c;
+            }
+        };
+        if close {
+            for _ in 0..8 {
+                w.submit(op()).unwrap();
+            }
+            assert_eq!(
+                w.submit(op()).err().unwrap().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            drop(w);
+            let mut done = 0;
+            while let Ok(TaskEvent(_, message)) = out.recv_blocking() {
+                if let Message::Finished(r) = message {
+                    assert_eq!(r.state, TaskState::Cancelled);
+                    done += 1
+                }
+            }
+            assert_eq!(done, 9)
+        } else {
+            fs::write(&other, b"external").unwrap();
+            c.reply
+                .send_blocking(ConflictPolicy {
+                    resolution: Replace,
+                    all: false,
+                })
+                .unwrap();
+            loop {
+                if let Message::Finished(r) = out.recv_blocking().unwrap().1 {
+                    assert_eq!(r.state, TaskState::Failed);
+                    break;
+                }
+            }
+            assert_eq!(fs::read(&other).unwrap(), b"external")
+        }
+    }
+}
+#[test]
+fn locked_and_readonly() {
+    let root = tempdir().unwrap();
+    let a = root.path().join("file");
+    fs::write(&a, []).unwrap();
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&a)
+        .unwrap();
+    fail(Rename(a.clone(), "renamed".into()));
+    drop(lock);
+    let original = fs::metadata(&a).unwrap().permissions();
+    let mut perms = original.clone();
+    perms.set_readonly(true);
+    fs::set_permissions(&a, perms).unwrap();
+    fail(Delete(selected(&[&a]), DeleteMode::PermanentConfirmed));
+    fs::set_permissions(&a, original).unwrap()
+}
+#[test]
+fn deny_create() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let output = Command::new("whoami")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    let sid = text.trim().rsplit('"').nth(1).unwrap();
+    let acl = |args: [&str; 2]| {
+        assert!(
+            Command::new("icacls")
+                .arg(p)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    acl(["/deny", &format!("*{sid}:(WD)")]);
+    let r = run(
+        Create {
+            parent: p.into(),
+            name: "denied".into(),
+            directory: false,
+        },
+        Cancel,
+    );
+    acl(["/remove:d", &format!("*{sid}")]);
+    assert_eq!(
+        r.errors[0].source.kind(),
+        std::io::ErrorKind::PermissionDenied
+    )
+}
+fn links(symbolic: bool) {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let tree = p.join("tree");
+    fs::create_dir(&tree).unwrap();
+    let link = tree.join("link");
+    let target = p.join("target");
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("safe"), []).unwrap();
+    if symbolic {
+        std::os::windows::fs::symlink_dir(&target, &link).unwrap()
+    } else {
+        assert!(
+            Command::new("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(&link)
+                .arg(&target)
+                .status()
+                .unwrap()
+                .success()
+        )
+    }
+    fail(paste(&[&tree], &target, false));
+    fail(Delete(selected(&[&tree]), DeleteMode::PermanentConfirmed));
+    assert!(target.join("safe").exists())
+}
+#[test]
+fn junction() {
+    links(false)
+}
+#[test]
+#[ignore = "requires symlink permission"]
+fn symbolic() {
+    links(true)
+}
+#[test]
+#[ignore = "requires Shell and fixed local temp volume"]
+fn recycle() {
+    let root = tempdir().unwrap();
+    let a = root.path().join("anova-recycle-test.txt");
+    fs::write(&a, b"disposable").unwrap();
+    ok(Delete(selected(&[&a]), DeleteMode::Recycle));
+    assert!(!a.exists())
+}
+#[test]
+#[ignore = "requires ANOVA_SECOND_VOLUME on another drive"]
+fn cross_volume() {
+    let root = tempdir().unwrap();
+    let path = PathBuf::from(std::env::var_os("ANOVA_SECOND_VOLUME").unwrap());
+    let other = tempfile::tempdir_in(path).unwrap();
+    assert_ne!(
+        other.path().components().next(),
+        root.path().components().next()
+    );
+    let a = root.path().join("tree");
+    fs::create_dir(&a).unwrap();
+    fs::write(a.join("data"), b"verified").unwrap();
+    ok(paste(&[&a], other.path(), true));
+    assert!(!a.exists());
+    assert_eq!(
+        fs::read(other.path().join("tree/data")).unwrap(),
+        b"verified"
+    )
+}
+#[test]
+#[ignore = "large copy timing"]
+fn cancel_large() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("large");
+    let dest = p.join("dest");
+    fs::create_dir(&dest).unwrap();
+    fs::File::create(&a).unwrap().set_len(2 << 30).unwrap();
+    let (mut w, out) = Operations::spawn().unwrap();
+    let (_, token) = w.submit(paste(&[&a], &dest, false)).unwrap();
+    let mut start = None;
+    let mut events = 0;
+    loop {
+        match out.recv_blocking().unwrap().1 {
+            Message::Progress(p) if p.bytes > 0 => {
+                events += 1;
+                if events == 2 {
+                    start = Some(Instant::now());
+                    token.request();
+                    eprintln!("cancel requested at {} bytes", p.bytes)
+                }
+            }
+            Message::Finished(r) => {
+                assert_eq!(r.state, TaskState::Cancelled);
+                let elapsed = start.unwrap().elapsed();
+                eprintln!("cancel latency {elapsed:?}, {events} byte updates");
+                assert!(elapsed < Duration::from_secs(10));
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(a.exists());
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 0)
+}
+#[test]
+fn merge_retains_sources_on_late_collision() {
+    let root = tempdir().unwrap();
+    let src = root.path().join("folder");
+    let out = root.path().join("out");
+    let dest = out.join("folder");
+    fs::create_dir(&src).unwrap();
+    fs::create_dir_all(dest.join("z")).unwrap();
+    fs::write(src.join("a"), b"copy").unwrap();
+    fs::write(src.join("z"), b"conflict").unwrap();
+    let result = run(paste(&[&src], &out, true), Replace);
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(fs::read(src.join("a")).unwrap(), b"copy");
+    assert!(src.join("z").exists());
+    assert!(dest.join("z").is_dir());
+    assert!(result.clipboard.unwrap().paths.contains(&src));
+    fs::remove_dir(dest.join("z")).unwrap();
+    let result = run(paste(&[&src], &out, true), Replace);
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    assert!(!src.exists());
+    assert_eq!(fs::read(dest.join("z")).unwrap(), b"conflict");
+}
+
+#[test]
+fn closing_event_stream_stops_conflict_and_queued_writes() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("item");
+    fs::write(&a, []).unwrap();
+    let (mut worker, events) = Operations::spawn().unwrap();
+    worker.submit(paste(&[&a], p, false)).unwrap();
+    let conflict = loop {
+        if let Message::Conflict(c) = events.recv_blocking().unwrap().1 {
+            break c;
+        }
+    };
+    let (_, cancel) = worker
+        .submit(Create {
+            parent: p.into(),
+            name: "queued".into(),
+            directory: false,
+        })
+        .unwrap();
+    drop(events);
+    let start = Instant::now();
+    while !cancel.requested() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10))
+    }
+    assert!(cancel.requested());
+    assert!(conflict.reply.is_closed());
+    assert!(!p.join("queued").exists());
+}
+
+#[test]
+#[ignore = "sample process working set at each printed checkpoint"]
+fn queue_memory_and_navigation() {
+    let root = tempdir().unwrap();
+    let item = root.path().join("pending");
+    fs::write(&item, []).unwrap();
+    let (mut worker, events) = Operations::spawn().unwrap();
+    let (first, _) = worker.submit(paste(&[&item], root.path(), false)).unwrap();
+    let conflict = loop {
+        if let Message::Conflict(c) = events.recv_blocking().unwrap().1 {
+            break c;
+        }
+    };
+    let mut state = SelectionState::default();
+    for index in 0..100_000 {
+        let name = format!("synthetic-{index}");
+        state.select(
+            Arc::new(FileEntry {
+                id: EntryId(root.path().join(&name)),
+                name: name.into(),
+                kind: EntryKind::File,
+                size: None,
+                modified: None,
+                hidden: false,
+            }),
+            true,
+        )
+    }
+    let job = || Clipboard(state.snapshot(), ClipboardMode::Copy);
+    let checkpoint = |phase: &str| {
+        eprintln!("queue checkpoint {phase}");
+        std::thread::sleep(Duration::from_secs(1))
+    };
+    checkpoint("empty");
+    let mut ids = vec![first];
+    for _ in 0..8 {
+        let (id, token) = worker.submit(job()).unwrap();
+        token.request();
+        ids.push(id)
+    }
+    checkpoint("full");
+    for _ in 0..10_000 {
+        assert_eq!(
+            worker.submit(job()).err().unwrap().kind(),
+            std::io::ErrorKind::WouldBlock
+        )
+    }
+    checkpoint("rejected");
+    let (mut browser, updates) = anova_fs::Worker::spawn().unwrap();
+    let other = tempdir().unwrap();
+    let mut request = RequestId::default();
+    browser.submit(
+        request.advance(),
+        anova_fs::Work::Open(Location(other.path().into()), ViewOptions::default()),
+    );
+    loop {
+        match updates.recv_blocking().unwrap().event {
+            anova_fs::Event::Complete { view, .. } => {
+                assert!(view.entries.is_empty());
+                break;
+            }
+            anova_fs::Event::Failed(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    conflict
+        .reply
+        .send_blocking(ConflictPolicy {
+            resolution: KeepBoth,
+            all: false,
+        })
+        .unwrap();
+    for expected in ids {
+        loop {
+            if let TaskEvent(id, Message::Finished(result)) = events.recv_blocking().unwrap() {
+                assert_eq!(id, expected);
+                assert_eq!(
+                    result.state,
+                    if id == first {
+                        TaskState::Completed
+                    } else {
+                        TaskState::Cancelled
+                    }
+                );
+                break;
+            }
+        }
+    }
+    assert!(root.path().join("pending (2)").is_file());
+    assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+}

@@ -1,8 +1,8 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. M1
-provides read-only browsing of local folders and drives with a virtualized
-details view. See the [M1 report](docs/milestones/M1-REPORT.md) for acceptance.
+AnovaFiles is a native Windows file manager built with Rust and GPUI. M2 adds
+local file operations to the virtualized browser. See the [M2 report](docs/milestones/M2-REPORT.md)
+for acceptance evidence and limits.
 
 ## Windows setup
 
@@ -72,8 +72,27 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
   visible items with **Ctrl+A**, and clear selection with **Esc**.
 - Press **Ctrl+Shift+T** to switch themes.
 
-File mutations, launching files, tab lifecycle, alternate layouts and network
-providers are outside M1. Windows x64 is the validation target.
+## Working with files
+
+Focus the list with **F6**. Use the toolbar or right-click a row for common commands.
+
+| Command | Behavior |
+| --- | --- |
+| **Ctrl+N** | Enter a single name, then choose Create file or Create folder. Enter creates a file. |
+| **F2** | Rename one selected item. |
+| **Ctrl+C**, **Ctrl+X**, **Ctrl+V** | Copy or cut, navigate, then paste. The clipboard is private to this window. |
+| **Delete** | Confirm sending the selection to the Windows Recycle Bin. |
+| **Shift+Delete** | Review the permanent deletion warning. Only the explicit confirmation deletes. |
+| **Enter** or double-click | Enter a folder or open a regular file with its associated application. |
+
+Conflicts offer Replace, Skip, Keep both and Cancel. Apply to all lasts for the
+current task. Replace merges existing directories. Decide carefully before
+replacing files. The task strip shows progress and a cancel control. Completed
+changes remain on disk after a partial failure or cancellation. Close again
+after cancellation finishes if the window was busy.
+
+Use local Windows x64 paths. Unsupported links, reparse points and unsupported
+recycle targets report errors. Tab lifecycle and alternate layouts remain future work.
 
 See the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
 [engineering instructions](AGENTS.md).

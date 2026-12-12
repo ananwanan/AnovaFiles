@@ -67,6 +67,7 @@ impl Shell {
             ),
         };
         Self {
+            writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             history: Default::default(),
             selection: Default::default(),
@@ -194,6 +195,9 @@ impl Shell {
                     self.address
                         .update(cx, |input, cx| input.set_value(value, window, cx));
                 }
+                if std::mem::take(&mut self.writes.refresh) {
+                    self.navigate(Navigation::Refresh, cx);
+                }
             }
             Event::Batch(batch) if !self.refreshing => {
                 for entry in batch {
@@ -203,6 +207,7 @@ impl Shell {
             Event::Batch(_) => {}
             Event::Failed(error) => {
                 self.pending = None;
+                self.writes.refresh = false;
                 self.enumerating = false;
                 self.load = LoadState::Failed(error.to_string());
             }
@@ -242,6 +247,20 @@ impl Shell {
                 .and_then(|index| view.entries.get(index))
                 .cloned()
         });
+        if let Some(path) = self.writes.select.take()
+            && let Some(index) = view.indexes.get(&anova_core::FileEntry {
+                id: anova_core::EntryId(path),
+                name: Default::default(),
+                kind: anova_core::EntryKind::Other,
+                size: None,
+                modified: None,
+                hidden: false,
+            })
+            && let Some(entry) = view.entries.get(*index)
+        {
+            self.selection.select(entry.clone(), false);
+            self.scroll.scroll_to_item(*index, ScrollStrategy::Top);
+        }
         self.view = view;
     }
 }
