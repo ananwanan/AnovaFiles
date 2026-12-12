@@ -41,6 +41,8 @@ impl Update {
 pub enum Event {
     Bookmarks(Vec<Result<Bookmark, FilesystemError>>),
     Opened,
+    Changed,
+    WatchFailed(String),
     Batch(Vec<Arc<FileEntry>>),
     Failed(FilesystemError),
     Complete {
@@ -107,7 +109,19 @@ impl Worker {
                 {
                     return;
                 }
-                while let Some(request) = inbox.take() {
+                #[cfg(windows)]
+                let mut watch = crate::windows::watch::Monitor::default();
+                while let Some(request) = inbox.take(|| {
+                    #[cfg(windows)]
+                    watch.poll(&output);
+                }) {
+                    #[cfg(windows)]
+                    watch.prepare(
+                        request.pane,
+                        request.id,
+                        &request.work,
+                        request.cancelled.clone(),
+                    );
                     process(&fs, request, &output);
                 }
             })?;
@@ -161,13 +175,21 @@ impl Drop for Worker {
 }
 
 impl Mailbox {
-    fn take(&self) -> Option<Request> {
-        let queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
-        let mut queue = self
-            .ready
-            .wait_while(queue, |queue| !queue.closed && queue.pending.is_none())
-            .unwrap_or_else(|error| error.into_inner());
-        queue.pending.take()
+    fn take(&self, mut tick: impl FnMut()) -> Option<Request> {
+        loop {
+            let queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+            let (mut queue, _) = self
+                .ready
+                .wait_timeout_while(queue, std::time::Duration::from_millis(160), |queue| {
+                    !queue.closed && queue.pending.is_none()
+                })
+                .unwrap_or_else(|error| error.into_inner());
+            if queue.closed || queue.pending.is_some() {
+                return queue.pending.take();
+            }
+            drop(queue);
+            tick();
+        }
     }
 }
 

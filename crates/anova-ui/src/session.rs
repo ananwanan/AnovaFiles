@@ -345,6 +345,10 @@ impl crate::Pane {
     ) {
         match event {
             Event::Bookmarks(_) => return,
+            Event::Changed => self.navigate(Navigation::Refresh, lane, cx),
+            Event::WatchFailed(reason) => {
+                self.listing_notice = Some(format!("Live updates unavailable: {reason}. Press F5."))
+            }
             Event::Opened => {
                 let navigation_kind = self.pending.take();
                 if let Some(navigation) = navigation_kind.clone() {
