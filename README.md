@@ -75,7 +75,8 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 ## Tabs and split view
 
 - **Ctrl+T** opens the current folder in a new tab. **Ctrl+W**, the close
-  button or a middle click closes a tab. The last tab stays open.
+  button or a middle click closes a tab. Closing the last tab closes the window.
+  If tasks are pending, close again after cancellation finishes.
 - **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle in either direction. **Ctrl+1**
   through **Ctrl+8** jump by position. **Ctrl+9** goes to the last tab.
   The strip follows the active tab and displays arrows when it overflows.

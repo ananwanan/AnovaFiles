@@ -62,8 +62,7 @@ LOCALAPPDATA override. Each launch reported the requested scale. Restored
    Cancel and check existing content. A separate headless test closes the
    origin before replying Keep both and checks both file contents.
 
-At 125%, right-click Duplicate and Left, middle close, reopen, last-tab
-protection and 16 rapid switches against the million-entry directory passed.
+At 125%, right-click Duplicate and Left, middle close, reopen and 16 rapid switches against the million-entry directory passed.
 The M2 GUI sequence passed for new, rename, paste with Keep both, permanent
 cancel and confirmation, right-click and recycle cancellation. A missing
 saved folder recovered via Ctrl+L. Malformed and future-version files
@@ -78,6 +77,15 @@ The 2 GiB operation test requested cancellation at 321,912,832 bytes and
 received the terminal result after 30.30 ms. The two-lane test took 1.52 ms
 from the end of 1,000 replacements to a final empty listing. This includes
 delivery and polling. Neither sample bounds blocking OS calls.
+
+### Last-tab close follow-up
+
+**PASS** on Windows Release at 125%. Clicking the final tab close button,
+middle-clicking the tab and pressing Ctrl+W each exited with code zero and
+preserved the session. Ctrl+W with two tabs kept the window open. During
+a 4 GiB copy the first final-tab close cancelled the transfer, kept the
+source intact and left the target empty. A second click exited. Format,
+locked check, Clippy, workspace tests and both builds passed again.
 
 ## Resource trials
 

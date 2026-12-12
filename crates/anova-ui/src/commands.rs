@@ -37,21 +37,8 @@ impl Writes {
         .detach();
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
-            weak.update(cx, |this, cx| {
-                if this.writes.pending.is_empty() {
-                    if this.ready {
-                        this.persist()
-                    }
-                    return true;
-                }
-                for (_, _, token, _) in &this.writes.pending {
-                    token.request()
-                }
-                this.writes.notice = "Cancelling tasks. Close again after completion.".into();
-                cx.notify();
-                false
-            })
-            .unwrap_or(true)
+            weak.update(cx, |this, cx| this.prepare_close(cx))
+                .unwrap_or(true)
         });
         let mut notice = String::new();
         let worker = match Operations::spawn() {
@@ -114,6 +101,21 @@ fn progress(p: &TaskProgress) -> String {
     )
 }
 impl Shell {
+    pub(crate) fn prepare_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.writes.pending.is_empty() {
+            if self.ready {
+                self.persist()
+            }
+            return true;
+        }
+        for (_, _, token, _) in &self.writes.pending {
+            token.request()
+        }
+        self.writes.notice = "Cancelling tasks. Close again after completion.".into();
+        cx.notify();
+        false
+    }
+
     pub fn conflict(&self) -> bool {
         self.writes.conflict.is_some()
     }

@@ -117,7 +117,9 @@ impl Shell {
     fn close_tab(&mut self, id: TabId, w: &mut Window, cx: &mut Context<Self>) {
         self.tab_menu = None;
         if self.workspace.tabs.len() == 1 {
-            cx.notify();
+            if self.workspace.current().id == id && self.prepare_close(cx) {
+                w.remove_window();
+            }
             return;
         }
         let active = self.workspace.current().id == id;

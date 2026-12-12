@@ -127,7 +127,8 @@ snapshot and projection, selection and anchor, generation, pending transition,
 errors, scroll handle, editors and last focus. IDs come from a monotonic
 window allocator. Reordering changes presentation order only. Duplicate and
 reopen allocate new IDs, copy lightweight settings and start fresh selection.
-Closing the last tab is a no-op. The strip pages around the active tab.
+Closing the last tab uses the native window close policy. Pending tasks
+receive cancellation first. An idle window saves its session and exits. The strip pages around the active tab.
 
 The two window-owned browsing threads serve left and right respectively.
 Each accepts one pending replacement and publishes at most four queued events
