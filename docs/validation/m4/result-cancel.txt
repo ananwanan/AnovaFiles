@@ -1,0 +1,3 @@
+pane copy=True original=True
+Shift drag conflicting files remained intact
+Escape prevented drop

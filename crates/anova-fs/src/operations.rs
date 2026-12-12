@@ -162,7 +162,12 @@ impl Task<'_> {
                 let paths = Arc::new(snapshot.paths());
                 self.result.progress.total = paths.len();
                 self.result.progress.items = paths.len();
-                self.result.clipboard = Some(ClipboardState { paths, mode });
+                let board = ClipboardState { paths, mode };
+                if let Some(owner) = self.owner {
+                    windows::clipboard::publish(owner, &board, None)
+                        .map_err(|e| OperationError::new("Copy to clipboard", None, e))?;
+                }
+                self.result.clipboard = Some(board);
                 return Ok(());
             }
             Create {
@@ -218,6 +223,27 @@ impl Task<'_> {
                 let outcome = self.execute(Paste(board, parent));
                 self.result.clipboard = None;
                 return outcome;
+            }
+            PasteSystem(parent, version) => {
+                let owner = self.owner.ok_or_else(|| {
+                    OperationError::new(
+                        "Clipboard unavailable",
+                        None,
+                        io::ErrorKind::Unsupported.into(),
+                    )
+                })?;
+                let (board, version) = windows::clipboard::read(owner, version)
+                    .map_err(|e| OperationError::new("Read clipboard", None, e))?;
+                let count = board.paths.len();
+                self.execute(Paste(board, parent))?;
+                if let Some(left) = &self.result.clipboard
+                    && left.mode == ClipboardMode::Cut
+                    && left.paths.len() < count
+                {
+                    windows::clipboard::publish(owner, left, Some(version))
+                        .map_err(|e| OperationError::new("Update clipboard after move", None, e))?;
+                }
+                return Ok(());
             }
             Paste(board, parent) => {
                 let moving = board.mode == ClipboardMode::Cut;

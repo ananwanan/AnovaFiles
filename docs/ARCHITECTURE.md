@@ -23,8 +23,8 @@ underlying path. History commits after directory open succeeds, preserving the
 previous listing on failure. Path identity is lexical and case-sensitive.
 
 The Windows module supplies known folders, drive roots, and hidden and reparse
-attributes. The adapter reads each directory entry without following the entry
-for metadata. Opening a link to a directory requires explicit navigation.
+attributes. The adapter uses non-following DirEntry metadata, cached at enumeration on Windows.
+A removed path can briefly remain in a snapshot. Mutation preflight checks live objects. Opening a link to a directory requires explicit navigation.
 Metadata races are reported as partial failures. Available size totals cover
 visible regular files with size metadata.
 
@@ -73,8 +73,7 @@ Local-first, no mandatory telemetry or network. Avoid logging sensitive paths un
 
 The selection set uses shared ownership. Taking a snapshot costs one reference
 increment. The operation worker builds a deterministic ordered collection of
-native paths. A later selection edit can incur copy-on-write cost. The internal
-clipboard owns those paths, so changing the current projection or location
+native paths. A later selection edit can incur copy-on-write cost. The operation snapshot owns those paths, so changing the current projection or location
 cannot retarget the clipboard. Cut items remain dim until successfully moved.
 
 The write dispatcher accepts eight waiting jobs and runs one at a time. Each
@@ -120,7 +119,7 @@ by the resulting native path if visible.
 ## M3 workspace and lifecycle
 
 The window owns the theme, places, session writer, operation worker and task
-strip, prompts and private clipboard. Its workspace owns an ordered list of
+strip, prompts and clipboard display state. Its workspace owns an ordered list of
 tabs with a stable ID, active side and divider ratio. Each tab has one or two
 panes. Each pane owns its current location and history, options, directory
 snapshot and projection, selection and anchor, generation, pending transition,
@@ -165,8 +164,7 @@ source PaneId. Task-scoped conflict replies survive tab switches and closure.
 Completion checks affected parents against current and pending paths across
 all tabs. Visible matches refresh, pending opens defer refresh, and hidden
 panes reload on activation. Only a surviving origin at the relevant location
-receives a create or rename selection. Matching remains lexical. Aliases
-and external changes may require F5.
+receives a create or rename selection. Matching remains lexical. Aliases and unavailable notification providers may require F5.
 
 The Windows store reads %LOCALAPPDATA%\AnovaFiles\session.json on its own
 thread. JSON v1 stores light, active and ordered tabs with side, ratio and
@@ -185,3 +183,61 @@ file is ignored. Normal shutdown drains the writer after the GPUI loop.
 A crash can lose the latest edits. Concurrent processes use last-writer-wins.
 No operations, prompts, clipboard, selections, full snapshots, closed tabs or
 editor undo data are serialized. The file is local and unencrypted.
+
+## M4 platform ownership
+
+GPUI 0.2.2 implements HasWindowHandle in src/window.rs. The Windows backend
+exposes the HWND, calls OleInitialize in platform/windows/platform.rs and
+registers an OLE target when constructing WindowsWindow. The app reads the
+borrowed Win32 handle through raw-window-handle 0.6.2. The backend hardcodes
+copy and converts paths through String. On the same STA, installation
+replaces that registration once with a window-local IDropTarget. GPUI still
+revokes the active registration before DestroyWindow. Failed registration
+leaves Paste available. Recheck this contract before changing GPUI.
+
+Painted pane and tab bounds supply physical client coordinates and native
+destination paths. Drop copies a bounded CF_HDROP block, releases its medium,
+then a single consumer decodes UTF-16 off-thread. A one-slot queue limits
+handoffs. The serial M2 engine owns conflicts and source removal. Shift
+requests move, Ctrl requests copy, unsupported combinations decline.
+An accepted move returns NONE and offers Performed DropEffect NONE to avoid
+source deletion while the job is outstanding. See [Shell transfer scenarios](https://learn.microsoft.com/en-us/windows/win32/shell/datascenarios).
+The advisory SetData can fail on a read-only source. Drag acceptance does
+not guarantee task completion. Outbound path parsing runs on a temporary STA.
+Owned PIDLs reach the window thread via a bounded channel. A one-shot timer
+starts SHDoDragDrop outside GPUI dispatch. No second deletion follows it.
+
+Clipboard jobs use a sequence check while open and 64 MiB bounded Unicode
+DROPFILES plus Preferred DropEffect. The worker releases the clipboard before
+filesystem work. A cut republishes only unresolved paths if ownership still
+matches, or clears a completed cut. No virtual descriptors or delayed file
+rendering. Treat source paths as untrusted. Names can still be replaced
+between enumeration and operation. Clipboard access can fail under contention.
+
+Classic menus use an owned temporary popup HWND on a separate STA, screen
+coordinates converted from GPUI pixels and a scoped subclass for IContextMenu2
+and IContextMenu3 messages. Native Delete falls back to app commands when
+identified by its canonical verb. Selection above 2,048 uses app commands.
+Shell extensions are arbitrary in-process code. They have no isolation,
+cancellation deadline or general M2 safety guarantees.
+
+The existing browsing lanes arm nonrecursive FindFirstChangeNotificationW
+before enumeration. A signal invalidates the whole view, so individual
+records, rename pairs and overflow buffers are unnecessary. Idle lanes check
+at 160 ms intervals, wait for a quiet interval or two seconds of churn and
+probe directory availability every five seconds. An operation refresh replaces
+the old signal. Late notices use the same pane and generation checks as
+batches. Full rescans can still be expensive under sustained writes.
+
+The virtual list maps each row to one detail or three grid tiles. A dedicated
+worker serves IShellItemImageFactory requests (96 queued, eight results).
+Visible paths, size, mode and a weak snapshot identity deduplicate requests.
+Retiring a pane invalidates pending results. The LRU holds at most 192
+entries of up to 256 x 256 x 4 bytes each (48 MiB of cached pixel data).
+Eviction releases the GPUI image. The bound excludes provider allocations,
+in-flight results and GPU overhead. Native calls already in progress cannot
+be preempted. The optional grid field defaults to false in session v1.
+
+Completed Ctrl+A shares the projection index by Arc. Copy-on-write editing,
+refresh intersection and selecting during enumeration can still take linear
+time. A queued operation retains the old set even when later rows arrive.

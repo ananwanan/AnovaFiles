@@ -41,6 +41,8 @@ impl Update {
 pub enum Event {
     Bookmarks(Vec<Result<Bookmark, FilesystemError>>),
     Opened,
+    Changed,
+    WatchFailed(String),
     Batch(Vec<Arc<FileEntry>>),
     Failed(FilesystemError),
     Complete {
@@ -107,8 +109,19 @@ impl Worker {
                 {
                     return;
                 }
-                while let Some(request) = inbox.take() {
-                    process(&fs, request, &output);
+                #[cfg(windows)]
+                let mut watch = crate::windows::watch::Monitor::default();
+                while let Some(request) = inbox.take(|| {
+                    #[cfg(windows)]
+                    watch.poll(&output);
+                }) {
+                    process(
+                        &fs,
+                        request,
+                        &output,
+                        #[cfg(windows)]
+                        &mut watch,
+                    );
                 }
             })?;
         Ok((
@@ -161,28 +174,45 @@ impl Drop for Worker {
 }
 
 impl Mailbox {
-    fn take(&self) -> Option<Request> {
-        let queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
-        let mut queue = self
-            .ready
-            .wait_while(queue, |queue| !queue.closed && queue.pending.is_none())
-            .unwrap_or_else(|error| error.into_inner());
-        queue.pending.take()
+    fn take(&self, mut tick: impl FnMut()) -> Option<Request> {
+        loop {
+            let queue = self.queue.lock().unwrap_or_else(|error| error.into_inner());
+            let (mut queue, _) = self
+                .ready
+                .wait_timeout_while(queue, std::time::Duration::from_millis(160), |queue| {
+                    !queue.closed && queue.pending.is_none()
+                })
+                .unwrap_or_else(|error| error.into_inner());
+            if queue.closed || queue.pending.is_some() {
+                return queue.pending.take();
+            }
+            drop(queue);
+            tick();
+        }
     }
 }
 
-fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
+fn process(
+    fs: &impl Filesystem,
+    request: Request,
+    output: &Sender<Update>,
+    #[cfg(windows)] watch: &mut crate::windows::watch::Monitor,
+) {
     let Request {
         pane,
         id,
         work,
         cancelled,
     } = request;
+    #[cfg(windows)]
+    let token = cancelled.clone();
     let cancelled = || cancelled.load(Ordering::Relaxed) || output.is_closed();
     let send = |event| !cancelled() && output.send_blocking(Update { pane, id, event }).is_ok();
     if cancelled() {
         return;
     }
+    #[cfg(windows)]
+    watch.retarget(pane, id, token);
     let (location, options) = match work {
         Work::Project(entries, options) => {
             if let Some(view) = options.project(&entries, cancelled) {
@@ -192,6 +222,10 @@ fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
         }
         Work::Open(location, options) => (location, options),
     };
+    // Arm before read_dir captures its first batch. A failed navigation
+    // retains the previous directory and its signal.
+    #[cfg(windows)]
+    let candidate = watch.candidate(&location.0);
     let listing = match fs.open(&location) {
         Ok(listing) => listing,
         Err(error) => {
@@ -199,6 +233,10 @@ fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
             return;
         }
     };
+    #[cfg(windows)]
+    {
+        *watch = candidate;
+    }
     if !send(Event::Opened) {
         return;
     }

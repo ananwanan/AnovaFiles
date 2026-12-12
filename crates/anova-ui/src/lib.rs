@@ -1,5 +1,6 @@
 mod chrome;
 mod commands;
+mod icons;
 mod listing;
 mod panes;
 mod session;
@@ -21,6 +22,7 @@ use theme::{ThemeMode, Tokens};
 actions!(
     anova,
     [
+        ShellMenu,
         CopyAcross,
         MoveAcross,
         SplitPane,
@@ -92,6 +94,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-8", Tab8, Some("Anova")),
         KeyBinding::new("ctrl-9", Tab9, Some("Anova")),
         KeyBinding::new("escape", DismissPrompt, Some("OperationPrompt")),
+        KeyBinding::new("shift-f10", ShellMenu, Some("FileList")),
         KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
         KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
         KeyBinding::new("ctrl-v", PasteFiles, Some("FileList")),
@@ -139,6 +142,7 @@ struct Shell {
     workspace: anova_core::Workspace<Pane>,
     bookmarks: Vec<Bookmark>,
     places_notice: Option<String>,
+    icons: icons::Icons,
     lanes: [Option<Worker>; 2],
     _updates: Vec<Task<()>>,
 }
@@ -171,6 +175,7 @@ struct Pane {
     refreshing: bool,
     projecting: bool,
     generation: RequestId,
+    artwork: std::sync::Arc<()>,
 
     address: Entity<InputState>,
     search: Entity<InputState>,
@@ -189,11 +194,22 @@ impl Render for Shell {
                 .child("Opening session...")
                 .into_any_element();
         }
+        self.writes.zones.clear();
         self.persist();
+        self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);
         let dual = self.workspace.current().panes.len() == 2;
         div()
             .id("anova")
+            .on_drag_move(
+                cx.listener(|s, event: &gpui::DragMoveEvent<commands::Drag>, w, cx| {
+                    if !event.bounds.contains(&event.event.position) {
+                        let source = event.drag(cx).0.clone();
+                        cx.stop_active_drag(w);
+                        s.export(source, w, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|s, _: &SplitPane, w, cx| s.split(w, cx)))
             .on_action(cx.listener(|s, _: &OtherPane, w, cx| s.other(w, cx)))
             .on_mouse_up(
@@ -293,7 +309,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .when(!dual, |d| {
-                        d.child(self.sidebar(t, cx))
+                        d.child(self.sidebar(t, window.scale_factor(), cx))
                             .child(self.file_browser(self, t, window, cx))
                     })
                     .when(dual, |d| d.children(self.pair(t, window, cx))),

@@ -13,8 +13,12 @@ enum Prompt {
 }
 pub struct Writes {
     worker: Option<Operations>,
+    owner: Option<isize>,
+    pub zones: anova_fs::drops::Zones,
+    native_busy: bool,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
+    pub clipboard_version: u32,
 
     notice: String,
     prompt: Option<Prompt>,
@@ -41,7 +45,41 @@ impl Writes {
                 .unwrap_or(true)
         });
         let mut notice = String::new();
-        let worker = match Operations::spawn() {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let owner = window.window_handle().ok().and_then(|h| match h.as_raw() {
+            RawWindowHandle::Win32(v) => Some(v.hwnd.get()),
+            _ => None,
+        });
+        let zones = anova_fs::drops::Zones::default();
+        if let Some(hwnd) = owner {
+            match anova_fs::drops::install(hwnd, zones.clone()) {
+                Ok(incoming) => cx
+                    .spawn_in(window, async move |shell, cx| {
+                        while let Ok(job) = incoming.recv().await {
+                            let result = cx
+                                .background_executor()
+                                .spawn(async move { job.decode() })
+                                .await;
+                            if !matches!(
+                                cx.update(|_, cx| shell.update(cx, |s, cx| match result {
+                                    Ok((board, dest)) =>
+                                        s.submit("Drop", FileOperation::Paste(board, dest), cx),
+                                    Err(e) => {
+                                        s.writes.notice = format!("Rejected file drop: {e}");
+                                        cx.notify()
+                                    }
+                                })),
+                                Ok(Ok(()))
+                            ) {
+                                break;
+                            }
+                        }
+                    })
+                    .detach(),
+                Err(e) => notice = format!("Drop unavailable: {e}. Use Paste."),
+            }
+        }
+        let worker = match Operations::with_owner(owner) {
             Ok((worker, events)) => {
                 cx.spawn_in(window, async move |shell, cx| {
                     while let Ok(event) = events.recv().await {
@@ -64,11 +102,15 @@ impl Writes {
         };
         Self {
             worker,
+            zones,
+            owner,
+            native_busy: false,
             notice,
             input,
             focus: cx.focus_handle(),
             pending: Default::default(),
             clipboard: None,
+            clipboard_version: 0,
 
             prompt: None,
             conflict: None,
@@ -102,6 +144,9 @@ fn progress(p: &TaskProgress) -> String {
 }
 impl Shell {
     pub(crate) fn prepare_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.writes.native_busy {
+            return false;
+        }
         if self.writes.pending.is_empty() {
             if self.ready {
                 self.persist()
@@ -185,6 +230,7 @@ impl Shell {
                         .unwrap_or_else(|| progress(&r.progress))
                 );
                 if let Some(b) = r.clipboard.take() {
+                    self.writes.clipboard_version = anova_fs::sequence();
                     let previous = self.writes.clipboard.take();
                     self.writes.clipboard = (!b.paths.is_empty()).then_some(b);
                     cx.background_executor()
@@ -218,6 +264,58 @@ impl Shell {
             }
         }
         cx.notify()
+    }
+    pub fn native_menu(
+        &mut self,
+        point: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owner) = self.writes.owner else {
+            return self.menu(point, window, cx);
+        };
+        if self.writes.native_busy || self.selection.count() == 0 {
+            return;
+        }
+        if self.selection.count() > 2048 {
+            return self.menu(point, window, cx);
+        }
+        let selection = self.selection.snapshot();
+        let origin = (self.id, self.generation);
+        let scale = window.scale_factor();
+        let (x, y) = (
+            (f32::from(point.x) * scale).round() as i32,
+            (f32::from(point.y) * scale).round() as i32,
+        );
+        self.writes.native_busy = true;
+        let (tx, rx) = async_channel::bounded(1);
+        if std::thread::Builder::new()
+            .name("anova-menu".into())
+            .spawn(move || {
+                let _ = tx.send_blocking(
+                    anova_fs::interaction::menu(owner, x, y, selection).map_err(|e| e.to_string()),
+                );
+            })
+            .is_err()
+        {
+            self.writes.native_busy = false;
+            return self.menu(point, window, cx);
+        }
+        cx.spawn_in(window, async move |shell, cx| {
+            let result = rx.recv().await;
+            let _ = cx.update(|w, cx| {
+                shell.update(cx, |this, cx| {
+                    this.writes.native_busy = false;
+                    if (this.id, this.generation) == origin
+                        && !this.modal()
+                        && !matches!(result, Ok(Ok(())))
+                    {
+                        this.menu(point, w, cx)
+                    }
+                })
+            });
+        })
+        .detach();
     }
     pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let size = window.viewport_size();
@@ -316,9 +414,12 @@ impl Shell {
                     .any(|j| matches!(j.1, "Cut" | "Copy" | "Paste"))
                 {
                     self.writes.notice = "Wait for clipboard task".into()
-                } else if let (Some(b), Some(l)) = (&self.writes.clipboard, self.history.current())
-                {
-                    self.submit(label, FileOperation::Paste(b.clone(), l.0.clone()), cx)
+                } else if let Some(l) = self.history.current() {
+                    self.submit(
+                        label,
+                        FileOperation::PasteSystem(l.0.clone(), anova_fs::sequence()),
+                        cx,
+                    )
                 } else {
                     self.writes.notice = "Clipboard empty".into()
                 }
@@ -525,5 +626,111 @@ impl Shell {
                     ),
                 ),
         )
+    }
+}
+
+pub struct Drag(pub SelectionSnapshot);
+pub struct DragLabel;
+impl gpui::Render for DragLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(gpui::rgb(0x204265))
+            .text_color(gpui::white())
+            .p_2()
+            .child("Copy · Shift to move")
+    }
+}
+impl Shell {
+    fn drop_folder(&self, id: PaneId) -> Option<PathBuf> {
+        if self.modal() {
+            return None;
+        }
+        self.workspace
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .find(|p| p.id == id && p.pending.is_none())?
+            .history
+            .current()
+            .map(|l| l.0.clone())
+    }
+    pub fn transfer_drop(&mut self, id: PaneId, drag: &Drag, w: &Window, cx: &mut Context<Self>) {
+        let keys = w.modifiers();
+        if keys.alt || keys.control && keys.shift {
+            return;
+        }
+        if let Some(dest) = self.drop_folder(id) {
+            let mode = if keys.shift {
+                ClipboardMode::Cut
+            } else {
+                ClipboardMode::Copy
+            };
+            self.submit(
+                "Drop",
+                FileOperation::Transfer(drag.0.clone(), mode, dest),
+                cx,
+            )
+        }
+    }
+    pub fn drop_zone(&self, id: PaneId) -> impl IntoElement + use<> {
+        let folder = self.drop_folder(id);
+        let zones = self.writes.zones.clone();
+        gpui::canvas(
+            move |bounds, w, _| {
+                if let Some(folder) = folder {
+                    let scale = w.scale_factor();
+                    zones.add(
+                        [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
+                            .map(|p| (f32::from(p) * scale).round() as i32),
+                        folder,
+                    );
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+    pub fn export(&mut self, selection: SelectionSnapshot, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.writes.owner else {
+            return;
+        };
+        if self.writes.native_busy || self.modal() {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.writes.native_busy = true;
+        if std::thread::Builder::new()
+            .name("anova-export".into())
+            .spawn(move || {
+                let _ = tx.send_blocking(anova_fs::interaction::prepare_drag(selection).ok());
+            })
+            .is_err()
+        {
+            self.writes.native_busy = false;
+            return;
+        }
+        cx.spawn_in(w, async move |shell, cx| {
+            let (finish, complete) = async_channel::bounded(1);
+            let success = match rx.recv().await {
+                Ok(Some(ids)) => {
+                    anova_fs::interaction::schedule_drag(owner, ids, finish)
+                        && complete.recv().await == Ok(true)
+                }
+                _ => false,
+            };
+            let _ = cx.update(|_, cx| {
+                shell.update(cx, |this, cx| {
+                    this.writes.native_busy = false;
+                    if !success {
+                        this.writes.notice = "Shell drag failed".into()
+                    }
+                    cx.notify()
+                })
+            });
+        })
+        .detach();
     }
 }

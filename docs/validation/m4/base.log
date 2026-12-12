@@ -1,0 +1,39 @@
+    Finished `release` profile [optimized] target(s) in 0.40s
+     Running tests\local.rs (target\release\build\anova-fs/dfa202b8b964db56\out\local-dfa202b8b964db56.exe)
+
+running 1 test
+Real 1001: first batch 11.14ms, last batch 23.65ms, sorted completion 23.88ms
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.03s
+
+    Finished `release` profile [optimized] target(s) in 0.32s
+     Running tests\local.rs (target\release\build\anova-fs/dfa202b8b964db56\out\local-dfa202b8b964db56.exe)
+
+running 1 test
+Real 10001: first batch 25.97ms, last batch 334.38ms, sorted completion 337.52ms
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.35s
+
+    Finished `release` profile [optimized] target(s) in 0.28s
+     Running tests\local.rs (target\release\build\anova-fs/dfa202b8b964db56\out\local-dfa202b8b964db56.exe)
+
+running 1 test
+Real 100001: first batch 23.95ms, last batch 9.83s, sorted completion 9.88s
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 9.90s
+
+   Compiling anova-core v0.1.0 (D:\code\AnovaFiles\crates\anova-core)
+   Compiling windows v0.61.3
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 40.79s
+     Running tests\local.rs (target\release\build\anova-fs/03c6b280627d1674\out\local-03c6b280627d1674.exe)
+
+running 1 test
+test paired_directory_stress has been running for over 60 seconds
+Real 1000001: first batch 55.82ms, last batch 237.67s, sorted completion 238.01s
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 238.17s

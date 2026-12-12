@@ -106,6 +106,7 @@ impl Shell {
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
+            icons: crate::icons::Icons::new(window, cx),
             lanes,
             _updates: tasks,
             bookmarks: Vec::new(),
@@ -191,6 +192,7 @@ impl Shell {
             refreshing: false,
             projecting: false,
             generation: Default::default(),
+            artwork: Default::default(),
 
             address,
             search,
@@ -345,7 +347,12 @@ impl crate::Pane {
     ) {
         match event {
             Event::Bookmarks(_) => return,
+            Event::Changed => self.navigate(Navigation::Refresh, lane, cx),
+            Event::WatchFailed(reason) => {
+                self.listing_notice = Some(format!("Live updates unavailable: {reason}. Press F5."))
+            }
             Event::Opened => {
+                self.artwork = Default::default();
                 let navigation_kind = self.pending.take();
                 if let Some(navigation) = navigation_kind.clone() {
                     if self.history.target(&navigation) != self.history.current() {
@@ -455,7 +462,8 @@ impl crate::Pane {
             && let Some(entry) = view.entries.get(*index)
         {
             self.selection.select(entry.clone(), false);
-            self.scroll.scroll_to_item(*index, ScrollStrategy::Top);
+            self.scroll
+                .scroll_to_item(*index / self.columns(), ScrollStrategy::Top);
         }
         let old = std::mem::replace(&mut self.view, view);
         cx.background_executor()

@@ -46,6 +46,9 @@ impl Drop for Operations {
 }
 impl Operations {
     pub fn spawn() -> io::Result<(Self, Receiver<TaskEvent>)> {
+        Self::with_owner(None)
+    }
+    pub fn with_owner(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
         let (queue, rx) = bounded(8);
         let (events, out) = bounded(16);
         let closed = Cancel::default();
@@ -55,6 +58,7 @@ impl Operations {
             .spawn(move || {
                 while let Ok(Job(id, cancel, op)) = rx.recv_blocking() {
                     let mut task = Task {
+                        owner,
                         id,
                         cancel,
                         stop: stop.clone(),
@@ -125,6 +129,7 @@ impl Operations {
     }
 }
 pub(crate) struct Task<'a> {
+    pub owner: Option<isize>,
     id: TaskId,
     cancel: Cancel,
     stop: Cancel,

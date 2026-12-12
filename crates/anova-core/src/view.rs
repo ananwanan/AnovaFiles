@@ -29,6 +29,7 @@ pub struct ViewOptions {
     pub sort: SortState,
     pub query: String,
     pub show_hidden: bool,
+    pub grid: bool,
 }
 
 #[derive(Default)]
@@ -38,7 +39,7 @@ pub struct DirectoryView {
     pub sized_files: usize,
     pub files: usize,
     pub total: usize,
-    pub indexes: HashMap<Arc<FileEntry>, usize>,
+    pub indexes: Arc<HashMap<Arc<FileEntry>, usize>>,
 }
 
 impl DirectoryView {
@@ -95,7 +96,7 @@ impl ViewOptions {
                 .then_with(|| a.id.cmp(&b.id))
         });
         view.entries.reserve(candidates.len());
-        view.indexes.reserve(candidates.len());
+        Arc::make_mut(&mut view.indexes).reserve(candidates.len());
         for (_, entry) in candidates {
             if cancelled() {
                 return None;
@@ -113,7 +114,7 @@ impl DirectoryView {
             self.bytes = self.bytes.saturating_add(bytes);
             self.sized_files += 1;
         }
-        self.indexes.insert(entry.clone(), self.entries.len());
+        Arc::make_mut(&mut self.indexes).insert(entry.clone(), self.entries.len());
         self.entries.push(entry);
     }
 }
@@ -136,6 +137,18 @@ mod tests {
         })
     }
 
+    #[test]
+    fn snapshot_excludes_later_arrivals() {
+        let mut view = DirectoryView::default();
+        view.push(fixture(1));
+        let mut selection = crate::SelectionState::default();
+        selection.select_projection(&view);
+        let snapshot = selection.snapshot();
+        view.push(fixture(2));
+        assert!(!selection.contains(&fixture(2)));
+        selection.select(fixture(3), true);
+        assert_eq!(snapshot.paths(), [fixture(1).id.0.clone()].into());
+    }
     #[test]
     fn cancelled_projection_does_not_publish() {
         let entries: Vec<_> = (0..512).map(fixture).collect();

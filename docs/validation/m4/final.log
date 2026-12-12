@@ -1,0 +1,48 @@
+   Compiling windows v0.61.3
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 24.14s
+     Running tests\local.rs (target\release\build\anova-fs/06eb382bd9233e02\out\local-06eb382bd9233e02.exe)
+
+running 1 test
+Real 1001: first batch 483.00µs, last batch 803.70µs, sorted completion 1.11ms
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.01s
+
+    Finished `release` profile [optimized] target(s) in 0.45s
+     Running tests\local.rs (target\release\build\anova-fs/06eb382bd9233e02\out\local-06eb382bd9233e02.exe)
+
+running 1 test
+Real 10001: first batch 1.16ms, last batch 15.43ms, sorted completion 20.02ms
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.04s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 4.59s
+     Running tests\local.rs (target\release\build\anova-fs/06eb382bd9233e02\out\local-06eb382bd9233e02.exe)
+
+running 1 test
+Real 100001: first batch 555.90µs, last batch 81.01ms, sorted completion 115.50ms
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.14s
+
+    Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 7.26s
+     Running tests\local.rs (target\release\build\anova-fs/06eb382bd9233e02\out\local-06eb382bd9233e02.exe)
+
+running 1 test
+Real 1000001: first batch 623.30µs, last batch 748.70ms, sorted completion 1.18s
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 1.36s
+
+    Finished `release` profile [optimized] target(s) in 0.26s
+     Running tests\local.rs (target\release\build\anova-fs/06eb382bd9233e02\out\local-06eb382bd9233e02.exe)
+
+running 1 test
+Real 1000001: first batch 798.40µs, last batch 746.37ms, sorted completion 1.14s
+test paired_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 1.30s

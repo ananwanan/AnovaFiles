@@ -1,0 +1,6 @@
+AnovaFiles CF_HDROP copy PASS
+AnovaFiles to Explorer copy PASS
+Explorer to AnovaFiles copy PASS
+Explorer to AnovaFiles cut PASS
+AnovaFiles to Explorer cut PASS
+Grid persistence PASS

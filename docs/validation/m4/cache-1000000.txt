@@ -1,0 +1,2 @@
+ready=[Some(1000001)] cache=192 bitmap_bytes=307200 pending=1
+ready=[Some(1000001)] cache=192 bitmap_bytes=307200 pending=0

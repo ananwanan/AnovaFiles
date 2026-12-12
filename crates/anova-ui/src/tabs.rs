@@ -11,10 +11,11 @@ impl Pane {
     }
     pub fn suspend(&mut self, cx: &mut Context<Shell>) {
         self.generation.advance();
+        self.artwork = Default::default();
         if self.source.is_some() {
             self.restore_row = Some(
-                (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / f32::from(Tokens::ROW))
-                    as usize,
+                (-f32::from(self.scroll.0.borrow().base_handle.offset().y)
+                    / f32::from(self.row_height())) as usize,
             );
         }
         let retired = evict(&mut self.view, &mut self.source, &mut self.selection);
@@ -245,6 +246,7 @@ impl Shell {
                 .take(count)
                 .map(|tab| {
                     let id = tab.id;
+                    let target = tab.panes[tab.side].id;
                     let name = tab.panes[tab.side]
                         .history
                         .current()
@@ -257,6 +259,11 @@ impl Shell {
                         .unwrap_or_else(|| "Local Files".into());
                     div()
                         .id(("tab", id.0 as usize))
+                        .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
+                            s.transfer_drop(target, drag, w, cx)
+                        }))
+                        .relative()
+                        .child(self.drop_zone(target))
                         .flex()
                         .items_center()
                         .w(px(140.))

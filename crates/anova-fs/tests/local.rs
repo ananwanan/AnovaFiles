@@ -372,3 +372,41 @@ fn two_bounded_lanes_do_not_cross_cancel_or_reuse_closed_ids() -> io::Result<()>
     assert!(ea.is_closed() && eb.is_closed());
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn native_changes_follow_the_visible_generation() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut lane, events) = Worker::lane(false)?;
+    let mut generation = RequestId::default();
+    let pane = anova_core::PaneId(42);
+    let path = dir.path().join("資料");
+    let renamed = dir.path().join("renamed");
+    for step in 0..4 {
+        let id = generation.advance();
+        lane.schedule(
+            pane,
+            id,
+            Work::Open(Location(dir.path().into()), Default::default()),
+        );
+        while !matches!(next(&events).event, Event::Complete { .. }) {}
+        match step {
+            0 => fs::write(&path, [])?,
+            1 => {
+                for n in 0..32 {
+                    fs::write(&path, [n])?
+                }
+            }
+            2 => fs::rename(&path, &renamed)?,
+            _ => fs::remove_file(&renamed)?,
+        }
+        let update = next(&events);
+        assert!(update.matches(pane, id));
+        assert!(matches!(update.event, Event::Changed));
+    }
+    lane.cancel();
+    fs::write(path, [])?;
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(events.is_empty());
+    Ok(())
+}

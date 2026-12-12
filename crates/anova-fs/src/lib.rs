@@ -1,6 +1,10 @@
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows;
+#[cfg(windows)]
+pub use windows::clipboard::sequence;
+#[cfg(windows)]
+pub use windows::{artwork, drops, interaction};
 mod worker;
 
 pub use worker::*;
@@ -72,7 +76,9 @@ pub fn address_path(path: PathBuf) -> Result<Location, FilesystemError> {
 
 fn read_entry(entry: fs::DirEntry) -> Result<FileEntry, FilesystemError> {
     let path = entry.path();
-    let metadata = fs::symlink_metadata(&path).map_err(|source| {
+    // Windows DirEntry retains non-following metadata from enumeration.
+    // Operations independently validate live objects before mutation.
+    let metadata = entry.metadata().map_err(|source| {
         FilesystemError::new("Read entry metadata", Some(path.clone()), source)
     })?;
     let (kind, hidden) = classify(&path, &metadata);
@@ -91,13 +97,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reports_entry_removed_between_iteration_and_metadata() -> std::io::Result<()> {
+    fn removed_entry_is_a_snapshot_or_reports_not_found() -> std::io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("vanishing file");
         fs::write(&path, [])?;
         let entry = fs::read_dir(directory.path())?.next().unwrap()?;
         fs::remove_file(&path)?;
-        let error = read_entry(entry).unwrap_err();
+        let error = match read_entry(entry) {
+            Ok(snapshot) if cfg!(windows) => {
+                assert_eq!(snapshot.id.0, path);
+                assert_eq!(snapshot.size, Some(0));
+                return Ok(());
+            }
+            Ok(_) => panic!("Expected fresh metadata on this platform"),
+            Err(e) => e,
+        };
         assert_eq!(error.path, Some(path));
         assert_eq!(error.source.kind(), std::io::ErrorKind::NotFound);
         Ok(())
