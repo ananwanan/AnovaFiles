@@ -14,6 +14,7 @@ enum Prompt {
 pub struct Writes {
     worker: Option<Operations>,
     owner: Option<isize>,
+    pub zones: anova_fs::drops::Zones,
     native_busy: bool,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
@@ -49,6 +50,35 @@ impl Writes {
             RawWindowHandle::Win32(v) => Some(v.hwnd.get()),
             _ => None,
         });
+        let zones = anova_fs::drops::Zones::default();
+        if let Some(hwnd) = owner {
+            match anova_fs::drops::install(hwnd, zones.clone()) {
+                Ok(incoming) => cx
+                    .spawn_in(window, async move |shell, cx| {
+                        while let Ok(job) = incoming.recv().await {
+                            let result = cx
+                                .background_executor()
+                                .spawn(async move { job.decode() })
+                                .await;
+                            if !matches!(
+                                cx.update(|_, cx| shell.update(cx, |s, cx| match result {
+                                    Ok((board, dest)) =>
+                                        s.submit("Drop", FileOperation::Paste(board, dest), cx),
+                                    Err(e) => {
+                                        s.writes.notice = format!("Rejected file drop: {e}");
+                                        cx.notify()
+                                    }
+                                })),
+                                Ok(Ok(()))
+                            ) {
+                                break;
+                            }
+                        }
+                    })
+                    .detach(),
+                Err(e) => notice = format!("Drop unavailable: {e}. Use Paste."),
+            }
+        }
         let worker = match Operations::with_owner(owner) {
             Ok((worker, events)) => {
                 cx.spawn_in(window, async move |shell, cx| {
@@ -72,6 +102,7 @@ impl Writes {
         };
         Self {
             worker,
+            zones,
             owner,
             native_busy: false,
             notice,
@@ -641,20 +672,26 @@ impl Shell {
             )
         }
     }
-    pub fn import(&mut self, id: PaneId, paths: &gpui::ExternalPaths, cx: &mut Context<Self>) {
-        if let Some(dest) = self.drop_folder(id) {
-            let files = paths.paths();
-            if files.is_empty() || files.len() > 4096 || files.iter().any(|p| !p.is_absolute()) {
-                self.writes.notice = "Unsupported drop. Use file paste instead.".into();
-                cx.notify();
-                return;
-            }
-            let board = ClipboardState {
-                mode: ClipboardMode::Copy,
-                paths: std::sync::Arc::new(files.iter().cloned().collect()),
-            };
-            self.submit("Import", FileOperation::Paste(board, dest), cx)
-        }
+    pub fn drop_zone(&self, id: PaneId) -> impl IntoElement + use<> {
+        let folder = self.drop_folder(id);
+        let zones = self.writes.zones.clone();
+        gpui::canvas(
+            move |bounds, w, _| {
+                if let Some(folder) = folder {
+                    let scale = w.scale_factor();
+                    zones.add(
+                        [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
+                            .map(|p| (f32::from(p) * scale).round() as i32),
+                        folder,
+                    );
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
     pub fn export(&mut self, selection: SelectionSnapshot, w: &mut Window, cx: &mut Context<Self>) {
         let Some(owner) = self.writes.owner else {
@@ -668,7 +705,7 @@ impl Shell {
         if std::thread::Builder::new()
             .name("anova-export".into())
             .spawn(move || {
-                let _ = tx.send_blocking(anova_fs::interaction::export(owner, selection).is_ok());
+                let _ = tx.send_blocking(anova_fs::interaction::prepare_drag(selection).ok());
             })
             .is_err()
         {
@@ -676,11 +713,18 @@ impl Shell {
             return;
         }
         cx.spawn_in(w, async move |shell, cx| {
-            let done = rx.recv().await;
+            let (finish, complete) = async_channel::bounded(1);
+            let success = match rx.recv().await {
+                Ok(Some(ids)) => {
+                    anova_fs::interaction::schedule_drag(owner, ids, finish)
+                        && complete.recv().await == Ok(true)
+                }
+                _ => false,
+            };
             let _ = cx.update(|_, cx| {
                 shell.update(cx, |this, cx| {
                     this.writes.native_busy = false;
-                    if done != Ok(true) {
+                    if !success {
                         this.writes.notice = "Shell drag failed".into()
                     }
                     cx.notify()

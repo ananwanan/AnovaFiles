@@ -262,9 +262,8 @@ impl Shell {
                         .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
                             s.transfer_drop(target, drag, w, cx)
                         }))
-                        .on_drop(cx.listener(move |s, paths: &gpui::ExternalPaths, _, cx| {
-                            s.import(target, paths, cx)
-                        }))
+                        .relative()
+                        .child(self.drop_zone(target))
                         .flex()
                         .items_center()
                         .w(px(140.))

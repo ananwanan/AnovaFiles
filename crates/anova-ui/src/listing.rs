@@ -74,9 +74,8 @@ impl crate::Pane {
             .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
                 s.transfer_drop(id, drag, w, cx)
             }))
-            .on_drop(
-                cx.listener(move |s, paths: &gpui::ExternalPaths, _, cx| s.import(id, paths, cx)),
-            )
+            .relative()
+            .child(shell.drop_zone(id))
             .flex()
             .flex_col()
             .flex_1()
@@ -119,8 +118,10 @@ impl crate::Pane {
                 cx.listener(|this, _: &ExtendPrevious, _, cx| this.move_selection(-1, true, cx)),
             )
             .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_selection(1, true, cx)))
-            .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
-                this.selection.clear();
+            .on_action(cx.listener(|this, _: &ClearSelection, window, cx| {
+                if !cx.stop_active_drag(window) {
+                    this.selection.clear();
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {

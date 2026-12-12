@@ -194,6 +194,7 @@ impl Render for Shell {
                 .child("Opening session...")
                 .into_any_element();
         }
+        self.writes.zones.clear();
         self.persist();
         self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);

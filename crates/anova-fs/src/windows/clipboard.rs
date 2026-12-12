@@ -63,8 +63,12 @@ impl Block {
 fn get(_: &Open, format: u32) -> io::Result<Vec<u8>> {
     // SAFETY: only used with global-memory formats while the clipboard is open.
     // Copy before unlocking and never free the clipboard owner's allocation.
+    unsafe { copy_memory(HGLOBAL(GetClipboardData(format)?.0)) }
+}
+pub(super) fn copy_memory(h: HGLOBAL) -> io::Result<Vec<u8>> {
+    // SAFETY: callers own the medium or keep the clipboard open. GlobalSize
+    // bounds the copy and GlobalLock keeps movable storage pinned.
     unsafe {
-        let h = HGLOBAL(GetClipboardData(format)?.0);
         let len = GlobalSize(h);
         if !(1..=LIMIT).contains(&len) {
             return Err(io::ErrorKind::InvalidData.into());
@@ -131,6 +135,32 @@ pub(super) fn decode(data: &[u8], mode: ClipboardMode) -> io::Result<ClipboardSt
     }
     Err(bad.into())
 }
+pub(super) fn performed(object: &IDataObject, effect: u32) -> io::Result<()> {
+    let block = Block::new(&effect.to_le_bytes())?;
+    // SAFETY: synchronous SetData with fRelease=false borrows the unlocked
+    // storage. Providers which retain the effect must copy it.
+    unsafe {
+        let id = RegisterClipboardFormatW(CFSTR_PERFORMEDDROPEFFECT);
+        if id == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let format = FORMATETC {
+            cfFormat: id as u16,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..Default::default()
+        };
+        let medium = STGMEDIUM {
+            tymed: format.tymed,
+            u: STGMEDIUM_0 { hGlobal: block.0 },
+            ..Default::default()
+        };
+        object.SetData(&format, &medium, false)?;
+    }
+    Ok(())
+}
+
 fn preferred() -> io::Result<u32> {
     // SAFETY: static terminated string.
     let format = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };

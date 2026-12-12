@@ -4,7 +4,7 @@ mod windows;
 #[cfg(windows)]
 pub use windows::clipboard::sequence;
 #[cfg(windows)]
-pub use windows::{artwork, interaction};
+pub use windows::{artwork, drops, interaction};
 mod worker;
 
 pub use worker::*;
