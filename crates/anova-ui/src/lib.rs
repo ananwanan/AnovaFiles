@@ -1,5 +1,6 @@
 mod chrome;
 mod commands;
+mod icons;
 mod listing;
 mod panes;
 mod session;
@@ -139,6 +140,7 @@ struct Shell {
     workspace: anova_core::Workspace<Pane>,
     bookmarks: Vec<Bookmark>,
     places_notice: Option<String>,
+    icons: icons::Icons,
     lanes: [Option<Worker>; 2],
     _updates: Vec<Task<()>>,
 }
@@ -293,7 +295,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .when(!dual, |d| {
-                        d.child(self.sidebar(t, cx))
+                        d.child(self.sidebar(t, window.scale_factor(), cx))
                             .child(self.file_browser(self, t, window, cx))
                     })
                     .when(dual, |d| d.children(self.pair(t, window, cx))),

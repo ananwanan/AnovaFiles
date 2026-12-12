@@ -103,9 +103,12 @@ version = "0.1.0"
 dependencies = [
  "anova-core",
  "anova-fs",
+ "async-channel 2.5.0",
  "chrono",
  "gpui",
  "gpui-component",
+ "image",
+ "raw-window-handle",
 ]
 
 [[package]]

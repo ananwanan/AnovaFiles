@@ -19,6 +19,7 @@ use ::windows::Win32::{
 };
 use anova_core::{Bookmark, EntryKind, FilesystemError, Location};
 
+pub mod artwork;
 pub(crate) mod watch;
 pub fn bookmarks() -> Vec<Result<Bookmark, FilesystemError>> {
     let mut result: Vec<_> = [

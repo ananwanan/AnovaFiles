@@ -101,7 +101,12 @@ impl crate::Pane {
     }
 }
 impl Shell {
-    pub(crate) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn sidebar(
+        &self,
+        t: Tokens,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         div()
             .id("locations")
             .flex()
@@ -131,7 +136,16 @@ impl Shell {
                     .cursor_pointer()
                     .when(active, |row| row.bg(t.selection))
                     .when(!active, |row| row.hover(|style| style.bg(t.hover)))
-                    .child(div().w(px(18.0)).text_color(t.accent).child(icon))
+                    .child(
+                        div().w(px(18.0)).text_color(t.accent).child(self.icons.get(
+                            &bookmark.location.0,
+                            scale,
+                            16.,
+                            false,
+                            0,
+                            icon,
+                        )),
+                    )
                     .child(bookmark.label.clone())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.navigate(Navigation::Open(location.clone()), cx);

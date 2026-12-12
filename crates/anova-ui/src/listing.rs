@@ -24,13 +24,21 @@ impl crate::Pane {
         let id = self.id;
         let compact = shell.workspace.current().panes.len() == 2;
         let count = self.view.entries.len();
+        let scale = window.scale_factor();
         let render_rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
             let Some(pane) = this.workspace.current().panes.iter().find(|p| p.id == id) else {
                 return vec![];
             };
             range
                 .filter_map(|index| {
-                    Some(pane.file_row(this, compact, pane.view.entries.get(index)?.clone(), t, cx))
+                    Some(pane.file_row(
+                        this,
+                        compact,
+                        pane.view.entries.get(index)?.clone(),
+                        t,
+                        scale,
+                        cx,
+                    ))
                 })
                 .collect::<Vec<_>>()
         });
@@ -246,6 +254,7 @@ impl crate::Pane {
         compact: bool,
         entry: Arc<FileEntry>,
         t: Tokens,
+        scale: f32,
         cx: &mut Context<Shell>,
     ) -> Stateful<Div> {
         let selected = self.selection.contains(&entry);
@@ -275,7 +284,14 @@ impl crate::Pane {
                 .min_w_0()
                 .items_center()
                 .gap(Tokens::GAP)
-                .child(div().text_color(t.accent).child(icon))
+                .child(div().text_color(t.accent).child(shell.icons.get(
+                    &entry.id.0,
+                    scale,
+                    16.,
+                    false,
+                    0,
+                    icon,
+                )))
                 .child(
                     div()
                         .truncate()

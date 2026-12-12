@@ -53,7 +53,7 @@ impl Shell {
         let left = (width * tab.ratio).max(300.).min(width - 300.);
         let mut children = vec![];
         if inset(w) > 0. {
-            children.push(self.sidebar(t, cx).into_any_element());
+            children.push(self.sidebar(t, w.scale_factor(), cx).into_any_element());
         }
         for (side, p) in tab.panes.iter().enumerate() {
             if side == 1 {

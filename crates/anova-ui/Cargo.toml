@@ -13,3 +13,6 @@ gpui.workspace = true
 gpui-component.workspace = true
 anova-fs.workspace = true
 chrono.workspace = true
+async-channel.workspace = true
+image = {version="=0.25.10",default-features=false}
+raw-window-handle = "=0.6.2"

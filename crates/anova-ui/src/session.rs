@@ -106,6 +106,7 @@ impl Shell {
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
+            icons: crate::icons::Icons::new(window, cx),
             lanes,
             _updates: tasks,
             bookmarks: Vec::new(),
