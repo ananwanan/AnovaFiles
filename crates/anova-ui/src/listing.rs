@@ -125,7 +125,11 @@ impl crate::Pane {
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 let pane = this.workspace.focused_mut();
-                pane.selection.select_all(&pane.view.entries);
+                if pane.enumerating {
+                    pane.selection.select_all(&pane.view.entries)
+                } else {
+                    pane.selection.select_projection(&pane.view)
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
@@ -144,6 +148,8 @@ impl crate::Pane {
                     .flex_shrink_0()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .truncate()
                             .text_size(Tokens::HEADING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -300,7 +306,9 @@ impl crate::Pane {
         let selected = self.selection.contains(&entry);
         let right = entry.clone();
         let cut = shell.writes.clipboard.as_ref().is_some_and(|b| {
-            b.mode == anova_core::ClipboardMode::Cut && b.paths.contains(&entry.id.0)
+            b.mode == anova_core::ClipboardMode::Cut
+                && shell.writes.clipboard_version == anova_fs::sequence()
+                && b.paths.contains(&entry.id.0)
         });
         let date = entry.modified.map_or_else(
             || "—".into(),

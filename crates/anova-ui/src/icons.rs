@@ -11,6 +11,7 @@ use std::{
 struct Key(PathBuf, i32, bool, usize);
 type Cached = (Option<Arc<RenderImage>>, Option<std::sync::Weak<()>>);
 pub struct Icons {
+    samples: Option<async_channel::Sender<String>>,
     requests: async_channel::Sender<(Key, Option<std::sync::Weak<()>>)>,
     pending: RefCell<HashSet<Key>>,
     cache: RefCell<VecDeque<(Key, Cached)>>,
@@ -73,10 +74,47 @@ impl Icons {
             }
         })
         .detach();
+        let samples = std::env::var_os("ANOVA_RESOURCE_TRACE").and_then(|_| {
+            let (tx, rx) = async_channel::bounded::<String>(4);
+            std::thread::Builder::new()
+                .name("anova-samples".into())
+                .spawn(move || {
+                    while let Ok(sample) = rx.recv_blocking() {
+                        eprintln!("{sample}")
+                    }
+                })
+                .ok()
+                .map(|_| tx)
+        });
         Self {
+            samples,
             requests,
             pending: Default::default(),
             cache: Default::default(),
+        }
+    }
+    pub fn sample(&self, panes: &[crate::Pane]) {
+        if let Some(tx) = &self.samples {
+            let counts = panes
+                .iter()
+                .map(|p| {
+                    if p.enumerating || p.projecting {
+                        None
+                    } else {
+                        p.source.as_ref().map(|v| v.len())
+                    }
+                })
+                .collect::<Vec<_>>();
+            let cache = self.cache.borrow();
+            let bytes: usize = cache
+                .iter()
+                .filter_map(|(_, (image, _))| image.as_ref()?.as_bytes(0).map(<[u8]>::len))
+                .sum();
+            let _ = tx.try_send(format!(
+                "ready={counts:?} cache={} bitmap_bytes={bytes} pending={}",
+                cache.len(),
+                self.pending.borrow().len()
+            ));
         }
     }
     pub fn get(

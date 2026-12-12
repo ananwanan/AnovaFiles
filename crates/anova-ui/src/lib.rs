@@ -195,6 +195,7 @@ impl Render for Shell {
                 .into_any_element();
         }
         self.persist();
+        self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);
         let dual = self.workspace.current().panes.len() == 2;
         div()

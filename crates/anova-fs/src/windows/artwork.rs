@@ -77,8 +77,8 @@ pub fn extract(path: &Path, edge: i32, thumbnail: bool) -> io::Result<Bitmap> {
         if rows != h {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if bgra.chunks_exact(4).all(|p| p[3] == 0) {
-            for p in bgra.chunks_exact_mut(4) {
+        if bgra.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+            for p in bgra.as_chunks_mut::<4>().0 {
                 p[3] = 255
             }
         }

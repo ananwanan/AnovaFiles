@@ -203,7 +203,13 @@ pub fn shell(p: &Path, recycle: bool) -> io::Result<()> {
         op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_ALLOWUNDO | FOF_NO_UI | FOFX_EARLYFAILURE)?;
         op.DeleteItem(&item, None)?;
         op.PerformOperations()?;
-        if op.GetAnyOperationsAborted()?.as_bool() || p.try_exists()? {
+        if op.GetAnyOperationsAborted()?.as_bool()
+            || match std::fs::symlink_metadata(p) {
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e),
+            }
+        {
             return Err(io::Error::other("Shell could not recycle item"));
         }
     }

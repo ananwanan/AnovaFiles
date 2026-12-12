@@ -104,7 +104,7 @@ pub(super) fn decode(data: &[u8], mode: ClipboardMode) -> io::Result<ClipboardSt
     }
     let mut paths = BTreeSet::new();
     let mut buf = vec![];
-    for pair in data.get(start..).ok_or(bad)?.chunks_exact(2) {
+    for pair in data.get(start..).ok_or(bad)?.as_chunks::<2>().0 {
         let unit = u16::from_le_bytes([pair[0], pair[1]]);
         if unit != 0 {
             buf.push(unit);

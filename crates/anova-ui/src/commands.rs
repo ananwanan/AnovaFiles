@@ -17,6 +17,7 @@ pub struct Writes {
     native_busy: bool,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
+    pub clipboard_version: u32,
 
     notice: String,
     prompt: Option<Prompt>,
@@ -78,6 +79,7 @@ impl Writes {
             focus: cx.focus_handle(),
             pending: Default::default(),
             clipboard: None,
+            clipboard_version: 0,
 
             prompt: None,
             conflict: None,
@@ -111,6 +113,9 @@ fn progress(p: &TaskProgress) -> String {
 }
 impl Shell {
     pub(crate) fn prepare_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.writes.native_busy {
+            return false;
+        }
         if self.writes.pending.is_empty() {
             if self.ready {
                 self.persist()
@@ -194,6 +199,7 @@ impl Shell {
                         .unwrap_or_else(|| progress(&r.progress))
                 );
                 if let Some(b) = r.clipboard.take() {
+                    self.writes.clipboard_version = anova_fs::sequence();
                     let previous = self.writes.clipboard.take();
                     self.writes.clipboard = (!b.paths.is_empty()).then_some(b);
                     cx.background_executor()

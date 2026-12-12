@@ -1,10 +1,10 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use crate::FileEntry;
 
 #[derive(Default)]
 pub struct SelectionState {
-    selected: Arc<HashSet<Arc<FileEntry>>>,
+    selected: Arc<HashMap<Arc<FileEntry>, usize>>,
     pub anchor: Option<Arc<FileEntry>>,
     pub cursor: Option<Arc<FileEntry>>,
 }
@@ -25,7 +25,7 @@ impl std::hash::Hash for FileEntry {
 
 impl SelectionState {
     pub fn contains(&self, entry: &Arc<FileEntry>) -> bool {
-        self.selected.contains(entry)
+        self.selected.contains_key(entry)
     }
 
     pub fn count(&self) -> usize {
@@ -40,8 +40,8 @@ impl SelectionState {
         if !toggle {
             self.selected = Default::default();
         }
-        if !toggle || !Arc::make_mut(&mut self.selected).remove(&entry) {
-            Arc::make_mut(&mut self.selected).insert(entry.clone());
+        if !toggle || Arc::make_mut(&mut self.selected).remove(&entry).is_none() {
+            Arc::make_mut(&mut self.selected).insert(entry.clone(), 0);
         }
         self.anchor = Some(entry.clone());
         self.cursor = Some(entry);
@@ -51,13 +51,18 @@ impl SelectionState {
         if !extend {
             self.selected = Default::default();
         }
-        Arc::make_mut(&mut self.selected).extend(entries.iter().cloned());
+        Arc::make_mut(&mut self.selected).extend(entries.iter().cloned().map(|e| (e, 0)));
         self.anchor.get_or_insert_with(|| end.clone());
         self.cursor = Some(end);
     }
 
+    pub fn select_projection(&mut self, view: &crate::DirectoryView) {
+        self.selected = view.indexes.clone();
+        self.anchor = view.entries.first().cloned();
+        self.cursor = self.anchor.clone();
+    }
     pub fn select_all(&mut self, entries: &[Arc<FileEntry>]) {
-        self.selected = Arc::new(entries.iter().cloned().collect());
+        self.selected = Arc::new(entries.iter().cloned().map(|e| (e, 0)).collect());
         self.anchor = entries.first().cloned();
         self.cursor = self.anchor.clone();
     }
@@ -65,9 +70,10 @@ impl SelectionState {
     pub fn retain(&mut self, mut get: impl FnMut(&Arc<FileEntry>) -> Option<Arc<FileEntry>>) {
         self.selected = self
             .selected
-            .iter()
+            .keys()
             .filter_map(&mut get)
-            .collect::<HashSet<_>>()
+            .map(|e| (e, 0))
+            .collect::<HashMap<_, _>>()
             .into();
         self.anchor = self.anchor.as_ref().and_then(&mut get);
         self.cursor = self.cursor.as_ref().and_then(get);
@@ -75,14 +81,14 @@ impl SelectionState {
 }
 
 #[derive(Clone)]
-pub struct SelectionSnapshot(Arc<HashSet<Arc<FileEntry>>>);
+pub struct SelectionSnapshot(Arc<HashMap<Arc<FileEntry>, usize>>);
 impl SelectionState {
     pub fn snapshot(&self) -> SelectionSnapshot {
         SelectionSnapshot(self.selected.clone())
     }
     pub fn single(&self) -> Option<&Arc<FileEntry>> {
         if self.count() == 1 {
-            self.selected.iter().next()
+            self.selected.keys().next()
         } else {
             None
         }
@@ -90,6 +96,6 @@ impl SelectionState {
 }
 impl SelectionSnapshot {
     pub fn paths(&self) -> std::collections::BTreeSet<std::path::PathBuf> {
-        self.0.iter().map(|e| e.id.0.clone()).collect()
+        self.0.keys().map(|e| e.id.0.clone()).collect()
     }
 }
