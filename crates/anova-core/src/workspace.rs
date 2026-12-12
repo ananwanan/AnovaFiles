@@ -88,3 +88,57 @@ pub struct SavedTab {
     pub side: usize,
     pub ratio: f32,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::*;
+    #[test]
+    fn stable_order_and_last_tab_across_a_thousand_cycles() {
+        let mut w = Workspace::new(PaneId(1));
+        let mut last = 1;
+        for _ in 0..1000 {
+            let id = TabId(w.allocate());
+            assert!(id.0 > last);
+            last = id.0;
+            let pane = PaneId(w.allocate());
+            w.tabs.push(Tab {
+                id,
+                side: 0,
+                panes: vec![pane],
+                ratio: 0.5,
+            });
+            w.reorder(id, -1);
+            assert_eq!(*w.focused(), PaneId(1));
+            assert_eq!(w.close(id).unwrap().panes, [pane]);
+            assert!(w.close(TabId(1)).is_none());
+        }
+    }
+    #[test]
+    fn independent_history_cursor_and_selection() {
+        let mut w = Workspace::new((NavigationHistory::default(), SelectionState::default()));
+        w.tabs[0].panes.push(Default::default());
+        let path = Location("one".into());
+        w.focused_mut().0.commit(Navigation::Open(path.clone()));
+        let entry = std::sync::Arc::new(FileEntry {
+            id: EntryId("one/item".into()),
+            name: "item".into(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            hidden: false,
+        });
+        w.focused_mut().1.select(entry.clone(), false);
+        w.tabs[0].side = 1;
+        assert_eq!(w.focused().1.count(), 0);
+        for i in 0..80 {
+            w.focused_mut()
+                .0
+                .commit(Navigation::Open(Location(i.to_string().into())))
+        }
+        assert_eq!(w.focused().0.entries().0.len(), 32);
+        w.tabs[0].side = 0;
+        assert_eq!(w.focused().0.current(), Some(&path));
+        assert!(w.focused().1.contains(&entry))
+    }
+}

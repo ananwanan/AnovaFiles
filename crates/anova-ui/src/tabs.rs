@@ -17,11 +17,9 @@ impl Pane {
                     as usize,
             );
         }
-        let view = std::mem::take(&mut self.view);
-        let source = self.source.take();
-        let large = (self.selection.count() > 2048).then(|| std::mem::take(&mut self.selection));
+        let retired = evict(&mut self.view, &mut self.source, &mut self.selection);
         cx.background_executor()
-            .spawn(async move { drop((view, source, large)) })
+            .spawn(async move { drop(retired) })
             .detach();
         self.enumerating = false;
         self.projecting = false;
@@ -96,7 +94,7 @@ impl Shell {
             }
         }
         if !self.conflict() {
-            self.files_focus.focus(w);
+            self.last_focus.focus(w);
         }
         cx.notify()
     }
@@ -111,7 +109,7 @@ impl Shell {
             self.resume(w, cx)
         } else {
             if !self.conflict() {
-                self.files_focus.focus(w);
+                self.last_focus.focus(w);
             }
             cx.notify()
         }
@@ -321,5 +319,47 @@ impl Shell {
                     .on_click(cx.listener(|s, _, w, cx| s.tab_action("NextTab", w, cx))),
             )
         })
+    }
+}
+
+fn evict(
+    view: &mut DirectoryView,
+    source: &mut Option<anova_fs::DirectoryEntries>,
+    selection: &mut SelectionState,
+) -> (
+    DirectoryView,
+    Option<anova_fs::DirectoryEntries>,
+    Option<SelectionState>,
+) {
+    let large = (selection.count() > 2048).then(|| std::mem::take(selection));
+    (std::mem::take(view), source.take(), large)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    #[test]
+    fn eviction_releases_snapshot_and_large_selection() {
+        let mut view = DirectoryView::default();
+        for i in 0..2049 {
+            view.push(Arc::new(FileEntry {
+                id: EntryId(i.to_string().into()),
+                name: Default::default(),
+                size: None,
+                modified: None,
+                kind: EntryKind::File,
+                hidden: false,
+            }))
+        }
+        let mut selection = SelectionState::default();
+        selection.select_all(&view.entries);
+        let entry = Arc::downgrade(&view.entries[0]);
+        let mut source = Some(Arc::new(view.entries.clone()));
+        let retired = evict(&mut view, &mut source, &mut selection);
+        assert!(view.entries.is_empty() && view.indexes.is_empty() && source.is_none());
+        assert_eq!(selection.count(), 0);
+        assert!(entry.upgrade().is_some());
+        drop(retired);
+        assert!(entry.upgrade().is_none());
     }
 }

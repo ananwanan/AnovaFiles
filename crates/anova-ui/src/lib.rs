@@ -175,6 +175,7 @@ struct Pane {
     address: Entity<InputState>,
     search: Entity<InputState>,
     _focus: Vec<gpui::Subscription>,
+    last_focus: FocusHandle,
     files_focus: FocusHandle,
     restore_row: Option<usize>,
     scroll: UniformListScrollHandle,

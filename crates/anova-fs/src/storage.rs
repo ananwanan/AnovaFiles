@@ -211,3 +211,58 @@ pub fn start() -> io::Result<(Store, Flush)> {
         Flush(changes, task),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn example() -> Session {
+        let mut pane = SavedPane::default();
+        let mut path = PathBuf::from(r"D:\資料");
+        path.push(OsString::from_wide(&[0xd888, 65]));
+        pane.history.commit(Navigation::Open(Location(path)));
+        pane.history
+            .commit(Navigation::Open(Location(r"D:\other".into())));
+        pane.history.commit(Navigation::Back);
+        pane.options.sort.column = SortColumn::Kind;
+        pane.options.query = "中文".into();
+        pane.options.show_hidden = true;
+        Session {
+            tabs: vec![
+                SavedTab {
+                    side: 1,
+                    ratio: 0.37,
+                    panes: vec![SavedPane::default(), pane]
+                };
+                100
+            ],
+            light: true,
+            active: 88,
+        }
+    }
+    #[test]
+    fn native_roundtrip_and_interrupted_stage() -> io::Result<()> {
+        let d = tempfile::tempdir()?;
+        let p = d.path().join("session.json");
+        save(&p, example())?;
+        let mut changed = example();
+        changed.active = 9;
+        save(&p, changed.clone())?;
+        fs::write(d.path().join(".tmp-partial"), b"{")?;
+        assert!(read(&p)? == changed);
+        fs::write(&p, b"{")?;
+        assert!(read(&p).is_err());
+        Ok(())
+    }
+    #[test]
+    fn rejects_future_versions_and_invalid_indices() {
+        let mut disk = Disk::encode(example());
+        disk.version += 1;
+        assert!(matches!(disk.decode(),Err(e) if e.kind()==io::ErrorKind::Unsupported));
+        let mut disk = Disk::encode(example());
+        disk.tabs[0].side = 2;
+        assert!(disk.decode().is_err());
+        let mut disk = Disk::encode(example());
+        disk.tabs[0].panes[0].cursor = 4;
+        assert!(disk.decode().is_err());
+    }
+}

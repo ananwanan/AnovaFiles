@@ -161,10 +161,12 @@ impl Shell {
         ]
         .iter()
         .map(|handle| {
+            let focused = handle.clone();
             cx.on_focus(handle, window, move |s, _, cx| {
                 let tab = &mut s.workspace.tabs[s.workspace.active];
                 if let Some(side) = tab.panes.iter().position(|p| p.id == id) {
                     tab.side = side;
+                    tab.panes[side].last_focus = focused.clone();
                     cx.notify()
                 }
             })
@@ -192,6 +194,7 @@ impl Shell {
 
             address,
             search,
+            last_focus: files_focus.clone(),
             files_focus,
             restore_row: None,
             scroll: UniformListScrollHandle::new(),
