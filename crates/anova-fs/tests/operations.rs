@@ -436,3 +436,95 @@ fn closing_event_stream_stops_conflict_and_queued_writes() {
     assert!(conflict.reply.is_closed());
     assert!(!p.join("queued").exists());
 }
+
+#[test]
+#[ignore = "sample process working set at each printed checkpoint"]
+fn queue_memory_and_navigation() {
+    let root = tempdir().unwrap();
+    let item = root.path().join("pending");
+    fs::write(&item, []).unwrap();
+    let (mut worker, events) = Operations::spawn().unwrap();
+    let (first, _) = worker.submit(paste(&[&item], root.path(), false)).unwrap();
+    let conflict = loop {
+        if let Message::Conflict(c) = events.recv_blocking().unwrap().1 {
+            break c;
+        }
+    };
+    let mut state = SelectionState::default();
+    for index in 0..100_000 {
+        let name = format!("synthetic-{index}");
+        state.select(
+            Arc::new(FileEntry {
+                id: EntryId(root.path().join(&name)),
+                name: name.into(),
+                kind: EntryKind::File,
+                size: None,
+                modified: None,
+                hidden: false,
+            }),
+            true,
+        )
+    }
+    let job = || Clipboard(state.snapshot(), ClipboardMode::Copy);
+    let checkpoint = |phase: &str| {
+        eprintln!("queue checkpoint {phase}");
+        std::thread::sleep(Duration::from_secs(1))
+    };
+    checkpoint("empty");
+    let mut ids = vec![first];
+    for _ in 0..8 {
+        let (id, token) = worker.submit(job()).unwrap();
+        token.request();
+        ids.push(id)
+    }
+    checkpoint("full");
+    for _ in 0..10_000 {
+        assert_eq!(
+            worker.submit(job()).err().unwrap().kind(),
+            std::io::ErrorKind::WouldBlock
+        )
+    }
+    checkpoint("rejected");
+    let (mut browser, updates) = anova_fs::Worker::spawn().unwrap();
+    let other = tempdir().unwrap();
+    let mut request = RequestId::default();
+    browser.submit(
+        request.advance(),
+        anova_fs::Work::Open(Location(other.path().into()), ViewOptions::default()),
+    );
+    loop {
+        match updates.recv_blocking().unwrap().event {
+            anova_fs::Event::Complete { view, .. } => {
+                assert!(view.entries.is_empty());
+                break;
+            }
+            anova_fs::Event::Failed(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    conflict
+        .reply
+        .send_blocking(ConflictPolicy {
+            resolution: KeepBoth,
+            all: false,
+        })
+        .unwrap();
+    for expected in ids {
+        loop {
+            if let TaskEvent(id, Message::Finished(result)) = events.recv_blocking().unwrap() {
+                assert_eq!(id, expected);
+                assert_eq!(
+                    result.state,
+                    if id == first {
+                        TaskState::Completed
+                    } else {
+                        TaskState::Cancelled
+                    }
+                );
+                break;
+            }
+        }
+    }
+    assert!(root.path().join("pending (2)").is_file());
+    assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+}
