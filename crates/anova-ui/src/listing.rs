@@ -13,18 +13,24 @@ use crate::{
     Shell, chrome::button, theme::Tokens,
 };
 
-impl Shell {
+impl crate::Pane {
     pub(crate) fn file_browser(
         &self,
+        shell: &Shell,
         t: Tokens,
         window: &Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Shell>,
     ) -> impl IntoElement + use<> {
+        let id = self.id;
+        let compact = shell.workspace.current().panes.len() == 2;
         let count = self.view.entries.len();
         let render_rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            let Some(pane) = this.workspace.current().panes.iter().find(|p| p.id == id) else {
+                return vec![];
+            };
             range
                 .filter_map(|index| {
-                    Some(this.file_row(this.view.entries.get(index)?.clone(), t, cx))
+                    Some(pane.file_row(this, compact, pane.view.entries.get(index)?.clone(), t, cx))
                 })
                 .collect::<Vec<_>>()
         });
@@ -48,7 +54,7 @@ impl Shell {
             .min_w_0()
             .min_h_0()
             .track_focus(&self.files_focus)
-            .when(!self.modal(), |list| list.key_context("FileList"))
+            .when(!shell.modal(), |list| list.key_context("FileList"))
             .on_action(cx.listener(|this, _: &crate::CopyFiles, window, cx| {
                 this.command("Copy", window, cx)
             }))
@@ -101,7 +107,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .mx(Tokens::GUTTER)
-                    .h(px(68.0))
+                    .h(px(if compact { 42. } else { 68. }))
                     .flex_shrink_0()
                     .child(
                         div()
@@ -122,13 +128,16 @@ impl Shell {
                     .overflow_hidden()
                     .rounded(Tokens::RADIUS)
                     .border_1()
-                    .border_color(if self.files_focus.is_focused(window) {
-                        t.focus
-                    } else {
-                        t.border
-                    })
+                    .border_color(
+                        if shell.id == id && (compact || self.files_focus.is_focused(window)) {
+                            t.focus
+                        } else {
+                            t.border
+                        },
+                    )
                     .child(
                         columns(
+                            compact,
                             self.sort_button(SortColumn::Name, "name", "Name", t, cx),
                             self.sort_button(
                                 SortColumn::Modified,
@@ -196,7 +205,7 @@ impl Shell {
         id: &'static str,
         label: &'static str,
         t: Tokens,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Shell>,
     ) -> impl IntoElement + use<> {
         button(id, label, t)
             .h(Tokens::ROW)
@@ -231,10 +240,17 @@ impl Shell {
         }
     }
 
-    fn file_row(&self, entry: Arc<FileEntry>, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn file_row(
+        &self,
+        shell: &Shell,
+        compact: bool,
+        entry: Arc<FileEntry>,
+        t: Tokens,
+        cx: &mut Context<Shell>,
+    ) -> Stateful<Div> {
         let selected = self.selection.contains(&entry);
         let right = entry.clone();
-        let cut = self.writes.clipboard.as_ref().is_some_and(|b| {
+        let cut = shell.writes.clipboard.as_ref().is_some_and(|b| {
             b.mode == anova_core::ClipboardMode::Cut && b.paths.contains(&entry.id.0)
         });
         let date = entry.modified.map_or_else(
@@ -253,6 +269,7 @@ impl Shell {
             "▤"
         };
         columns(
+            compact,
             div()
                 .flex()
                 .min_w_0()
@@ -299,7 +316,8 @@ impl Shell {
             }),
         )
     }
-
+}
+impl Shell {
     fn select(&mut self, index: usize, extend: bool, toggle: bool) {
         let Some(entry) = self.view.entries.get(index).cloned() else {
             return;
@@ -420,6 +438,7 @@ fn format_size(bytes: u64) -> String {
 }
 
 fn columns(
+    compact: bool,
     name: impl IntoElement,
     date: impl IntoElement,
     kind: impl IntoElement,
@@ -434,8 +453,10 @@ fn columns(
         .pl(Tokens::GAP)
         .pr(Tokens::GAP + Tokens::SCROLLBAR)
         .child(div().flex_1().min_w_0().truncate().child(name))
-        .child(div().w(px(140.0)).flex_shrink_0().truncate().child(date))
-        .child(div().w(px(112.0)).flex_shrink_0().truncate().child(kind))
+        .when(!compact, |d| {
+            d.child(div().w(px(140.0)).flex_shrink_0().truncate().child(date))
+                .child(div().w(px(112.0)).flex_shrink_0().truncate().child(kind))
+        })
         .child(
             div()
                 .w(px(75.0))

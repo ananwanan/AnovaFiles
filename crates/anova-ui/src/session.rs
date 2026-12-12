@@ -46,6 +46,7 @@ impl Shell {
         pane.files_focus.focus(window);
         Self {
             closed: Default::default(),
+            dragging: false,
             tab_menu: None,
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
@@ -90,7 +91,24 @@ impl Shell {
         .detach();
         let files_focus = cx.focus_handle().tab_stop(true);
 
+        let listeners = [
+            files_focus.clone(),
+            address.read(cx).focus_handle(cx),
+            search.read(cx).focus_handle(cx),
+        ]
+        .iter()
+        .map(|handle| {
+            cx.on_focus(handle, window, move |s, _, cx| {
+                let tab = &mut s.workspace.tabs[s.workspace.active];
+                if let Some(side) = tab.panes.iter().position(|p| p.id == id) {
+                    tab.side = side;
+                    cx.notify()
+                }
+            })
+        })
+        .collect();
         crate::Pane {
+            _focus: listeners,
             id,
             refresh: false,
             select: None,
@@ -127,7 +145,8 @@ impl Shell {
         Theme::change(mode, Some(window), cx);
         cx.notify();
     }
-
+}
+impl crate::Pane {
     pub(crate) fn parent(&self) -> Option<Location> {
         self.history
             .current()?
@@ -136,7 +155,8 @@ impl Shell {
             .filter(|path| path.is_absolute())
             .map(|path| Location(path.to_owned()))
     }
-
+}
+impl Shell {
     pub(crate) fn navigate(&mut self, navigation: Navigation, cx: &mut Context<Self>) {
         let side = self.workspace.current().side;
         self.open(side, navigation, cx);

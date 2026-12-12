@@ -279,6 +279,18 @@ impl Shell {
             button("add", "+", t)
                 .on_click(cx.listener(|s, _, w, cx| s.tab_action("AddTab", w, cx))),
         )
+        .child(
+            button(
+                "split",
+                if self.workspace.current().panes.len() == 2 {
+                    "Single"
+                } else {
+                    "Split"
+                },
+                t,
+            )
+            .on_click(cx.listener(|s, _, w, cx| s.split(w, cx))),
+        )
         .when(n > count, |b| {
             b.child(
                 button("prev", "‹", t)

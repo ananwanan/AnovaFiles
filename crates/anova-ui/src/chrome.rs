@@ -7,17 +7,23 @@ use crate::{
     theme::{ThemeMode, Tokens},
 };
 
-impl Shell {
-    pub(crate) fn navigation(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme_label = match self.theme {
+impl crate::Pane {
+    pub(crate) fn navigation(
+        &self,
+        theme: ThemeMode,
+        compact: bool,
+        t: Tokens,
+        cx: &mut Context<Shell>,
+    ) -> impl IntoElement + use<> {
+        let theme_label = match theme {
             ThemeMode::Dark => "Light mode",
             ThemeMode::Light => "Dark mode",
         };
         div()
             .flex()
             .items_center()
-            .gap(Tokens::GAP)
-            .px(Tokens::GUTTER)
+            .gap(px(if compact { 1. } else { 8. }))
+            .px(px(if compact { 4. } else { 16. }))
             .h(px(52.0))
             .flex_shrink_0()
             .bg(t.surface)
@@ -54,21 +60,23 @@ impl Shell {
             )
             .child(
                 div()
-                    .min_w(px(150.0))
+                    .min_w_0()
                     .flex_1()
                     .child(Input::new(&self.address).small()),
             )
-            .child(
-                div()
-                    .w(px(185.0))
-                    .flex_shrink_0()
-                    .child(Input::new(&self.search).small()),
-            )
-            .child(
-                button("theme", theme_label, t).on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_theme(window, cx);
-                })),
-            )
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .w(px(185.0))
+                        .flex_shrink_0()
+                        .child(Input::new(&self.search).small()),
+                )
+                .child(button("theme", theme_label, t).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.toggle_theme(window, cx);
+                    },
+                )))
+            })
     }
 
     fn navigation_button(
@@ -78,8 +86,8 @@ impl Shell {
         enabled: bool,
         command: Navigation,
         t: Tokens,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+        cx: &mut Context<Shell>,
+    ) -> impl IntoElement + use<> {
         if enabled {
             button(id, label, t)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -90,7 +98,8 @@ impl Shell {
             disabled(label, t).into_any_element()
         }
     }
-
+}
+impl Shell {
     pub(crate) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("locations")

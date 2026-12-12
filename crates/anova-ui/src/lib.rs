@@ -1,6 +1,7 @@
 mod chrome;
 mod commands;
 mod listing;
+mod panes;
 mod session;
 mod tabs;
 mod theme;
@@ -20,6 +21,8 @@ use theme::{ThemeMode, Tokens};
 actions!(
     anova,
     [
+        SplitPane,
+        OtherPane,
         AddTab,
         CloseTab,
         NextTab,
@@ -64,6 +67,8 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-s", SplitPane, Some("Anova")),
+        KeyBinding::new("ctrl-f6", OtherPane, Some("Anova")),
         KeyBinding::new("ctrl-t", AddTab, Some("Anova")),
         KeyBinding::new("ctrl-w", CloseTab, Some("Anova")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Anova")),
@@ -111,6 +116,7 @@ pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 
 struct Shell {
     closed: std::collections::VecDeque<anova_core::SavedTab>,
+    dragging: bool,
     tab_menu: Option<anova_core::TabId>,
     writes: commands::Writes,
     theme: ThemeMode,
@@ -152,6 +158,7 @@ struct Pane {
 
     address: Entity<InputState>,
     search: Entity<InputState>,
+    _focus: Vec<gpui::Subscription>,
     files_focus: FocusHandle,
     scroll: UniformListScrollHandle,
 }
@@ -159,8 +166,26 @@ struct Pane {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::new(self.theme);
+        let dual = self.workspace.current().panes.len() == 2;
         div()
             .id("anova")
+            .on_action(cx.listener(|s, _: &SplitPane, w, cx| s.split(w, cx)))
+            .on_action(cx.listener(|s, _: &OtherPane, w, cx| s.other(w, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|s, _, _, _| s.dragging = false),
+            )
+            .on_mouse_move(cx.listener(|s, e: &gpui::MouseMoveEvent, w, cx| {
+                if s.dragging && e.pressed_button == Some(MouseButton::Left) {
+                    let width = f32::from(w.viewport_size().width) - 8. - panes::inset(w);
+                    let pos = f32::from(e.position.x) - 4. - panes::inset(w);
+                    s.workspace.tabs[s.workspace.active].ratio =
+                        (pos / width).max(300. / width).min(1. - 300. / width);
+                    cx.notify()
+                } else {
+                    s.dragging = false
+                }
+            }))
             .key_context(if self.modal() {
                 "OperationPrompt"
             } else {
@@ -229,15 +254,20 @@ impl Render for Shell {
             .text_color(t.text)
             .text_size(Tokens::TEXT)
             .child(self.tab_bar(t, window, cx))
-            .child(self.navigation(t, cx))
+            .when(!dual, |d| {
+                d.child(self.navigation(self.theme, false, t, cx))
+            })
             .child(chrome::command_bar(t, self.options.show_hidden, cx))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.sidebar(t, cx))
-                    .child(self.file_browser(t, window, cx)),
+                    .when(!dual, |d| {
+                        d.child(self.sidebar(t, cx))
+                            .child(self.file_browser(self, t, window, cx))
+                    })
+                    .when(dual, |d| d.children(self.pair(t, window, cx))),
             )
             .child(self.task_panel(t, cx))
             .child(self.status(t))
