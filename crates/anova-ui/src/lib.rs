@@ -83,6 +83,29 @@ pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 struct Shell {
     writes: commands::Writes,
     theme: ThemeMode,
+    workspace: anova_core::Workspace<Pane>,
+    bookmarks: Vec<Bookmark>,
+    places_notice: Option<String>,
+    worker: Option<Worker>,
+    _updates: Option<Task<()>>,
+}
+
+impl std::ops::Deref for Shell {
+    type Target = Pane;
+    fn deref(&self) -> &Pane {
+        self.workspace.focused()
+    }
+}
+impl std::ops::DerefMut for Shell {
+    fn deref_mut(&mut self) -> &mut Pane {
+        self.workspace.focused_mut()
+    }
+}
+
+struct Pane {
+    id: anova_core::PaneId,
+    refresh: bool,
+    select: Option<std::path::PathBuf>,
     history: NavigationHistory,
     selection: SelectionState,
     options: ViewOptions,
@@ -90,15 +113,12 @@ struct Shell {
     source: Option<DirectoryEntries>,
     load: LoadState,
     listing_notice: Option<String>,
-    places_notice: Option<String>,
     pending: Option<Navigation>,
     enumerating: bool,
     refreshing: bool,
     projecting: bool,
     generation: RequestId,
-    worker: Option<Worker>,
-    _updates: Option<Task<()>>,
-    bookmarks: Vec<Bookmark>,
+
     address: Entity<InputState>,
     search: Entity<InputState>,
     files_focus: FocusHandle,

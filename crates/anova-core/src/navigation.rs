@@ -18,7 +18,7 @@ pub enum Navigation {
     Refresh,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq, Eq)]
 pub struct NavigationHistory {
     entries: Vec<Location>,
     cursor: usize,

@@ -85,7 +85,8 @@ impl Shell {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                this.selection.select_all(&this.view.entries);
+                let pane = this.workspace.focused_mut();
+                pane.selection.select_all(&pane.view.entries);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
@@ -310,8 +311,9 @@ impl Shell {
                 .as_ref()
                 .and_then(|entry| self.view.index(entry))
                 .unwrap_or(index);
-            self.selection.range(
-                &self.view.entries[anchor.min(index)..=anchor.max(index)],
+            let pane = self.workspace.focused_mut();
+            pane.selection.range(
+                &pane.view.entries[anchor.min(index)..=anchor.max(index)],
                 entry,
                 toggle,
             );

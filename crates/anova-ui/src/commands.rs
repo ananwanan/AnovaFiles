@@ -15,8 +15,7 @@ pub struct Writes {
     worker: Option<Operations>,
     pending: VecDeque<(TaskId, &'static str, Cancel)>,
     pub clipboard: Option<ClipboardState>,
-    pub refresh: bool,
-    pub select: Option<PathBuf>,
+
     notice: String,
     prompt: Option<Prompt>,
     conflict: Option<Conflict>,
@@ -80,8 +79,7 @@ impl Writes {
             focus: cx.focus_handle(),
             pending: Default::default(),
             clipboard: None,
-            refresh: false,
-            select: None,
+
             prompt: None,
             conflict: None,
             all: false,
@@ -184,7 +182,7 @@ impl Shell {
                         .detach();
                 }
                 if let Some(nav) = self.pending.as_ref() {
-                    self.writes.refresh |= self
+                    self.refresh |= self
                         .history
                         .target(nav)
                         .is_some_and(|location| r.affected.contains(&location.0));
@@ -193,7 +191,7 @@ impl Shell {
                     .current()
                     .is_some_and(|location| r.affected.contains(&location.0))
                 {
-                    self.writes.select = r.select;
+                    self.select = r.select;
                     self.navigate(Navigation::Refresh, cx)
                 }
                 cx.background_executor()

@@ -12,34 +12,6 @@ use crate::{Shell, ThemeMode};
 
 impl Shell {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let address =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Enter an absolute folder path"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter filenames"));
-        cx.subscribe_in(&address, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let value = input.read(cx).value();
-                match address_path(PathBuf::from(value.as_ref())) {
-                    Ok(location) => {
-                        this.navigate(Navigation::Open(location), cx);
-                        this.files_focus.focus(window);
-                    }
-                    Err(error) => {
-                        this.listing_notice = Some(error.to_string());
-                        cx.notify();
-                    }
-                }
-            }
-        })
-        .detach();
-        cx.subscribe_in(&search, window, |this, input, event, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.options.query = input.read(cx).value().to_lowercase();
-                this.project(cx);
-            }
-        })
-        .detach();
-        let files_focus = cx.focus_handle().tab_stop(true);
-        files_focus.focus(window);
         let (worker, updates, load) = match Worker::spawn() {
             Ok((worker, events)) => {
                 let updates = cx.spawn_in(window, async move |shell, cx| {
@@ -66,9 +38,56 @@ impl Shell {
                 LoadState::Failed(format!("Start filesystem worker: {error}")),
             ),
         };
+        let pane = Self::pane(anova_core::PaneId(1), load, window, cx);
+        pane.files_focus.focus(window);
         Self {
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
+            places_notice: None,
+            worker,
+            _updates: updates,
+            bookmarks: Vec::new(),
+            workspace: anova_core::Workspace::new(pane),
+        }
+    }
+    pub(crate) fn pane(
+        id: anova_core::PaneId,
+        load: LoadState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> crate::Pane {
+        let address =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Enter an absolute folder path"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter filenames"));
+        cx.subscribe_in(&address, window, move |this, input, event, window, cx| {
+            if this.id == id && matches!(event, InputEvent::PressEnter { .. }) {
+                let value = input.read(cx).value();
+                match address_path(PathBuf::from(value.as_ref())) {
+                    Ok(location) => {
+                        this.navigate(Navigation::Open(location), cx);
+                        this.files_focus.focus(window);
+                    }
+                    Err(error) => {
+                        this.listing_notice = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            }
+        })
+        .detach();
+        cx.subscribe_in(&search, window, move |this, input, event, _, cx| {
+            if this.id == id && matches!(event, InputEvent::Change) {
+                this.options.query = input.read(cx).value().to_lowercase();
+                this.project(cx);
+            }
+        })
+        .detach();
+        let files_focus = cx.focus_handle().tab_stop(true);
+
+        crate::Pane {
+            id,
+            refresh: false,
+            select: None,
             history: Default::default(),
             selection: Default::default(),
             options: Default::default(),
@@ -76,15 +95,13 @@ impl Shell {
             source: None,
             load,
             listing_notice: None,
-            places_notice: None,
+
             pending: None,
             enumerating: false,
             refreshing: false,
             projecting: false,
             generation: Default::default(),
-            worker,
-            _updates: updates,
-            bookmarks: Vec::new(),
+
             address,
             search,
             files_focus,
@@ -115,10 +132,28 @@ impl Shell {
     }
 
     pub(crate) fn navigate(&mut self, navigation: Navigation, cx: &mut Context<Self>) {
+        let side = self.workspace.current().side;
+        self.open(side, navigation, cx);
+    }
+    fn open(&mut self, side: usize, navigation: Navigation, cx: &mut Context<Self>) {
+        let pane = &mut self.workspace.tabs[self.workspace.active].panes[side];
+        pane.navigate(navigation, &mut self.worker, cx)
+    }
+    pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
+        self.workspace.focused_mut().project(&mut self.worker, cx)
+    }
+}
+impl crate::Pane {
+    pub(crate) fn navigate(
+        &mut self,
+        navigation: Navigation,
+        lane: &mut Option<Worker>,
+        cx: &mut Context<Shell>,
+    ) {
         let Some(location) = self.history.target(&navigation).cloned() else {
             return;
         };
-        if let Some(worker) = self.worker.as_mut() {
+        if let Some(worker) = (*lane).as_mut() {
             self.refreshing = self.history.current() == Some(&location);
             self.pending = Some(navigation);
             self.enumerating = true;
@@ -133,9 +168,9 @@ impl Shell {
         }
     }
 
-    pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn project(&mut self, lane: &mut Option<Worker>, cx: &mut Context<Shell>) {
         if !self.enumerating
-            && let (Some(worker), Some(entries)) = (&mut self.worker, &self.source)
+            && let (Some(worker), Some(entries)) = (&mut (*lane), &self.source)
         {
             self.projecting = true;
             worker.submit(
@@ -145,7 +180,8 @@ impl Shell {
         }
         cx.notify();
     }
-
+}
+impl Shell {
     fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
         if update.id == RequestId::default() {
             if let Event::Bookmarks(places) = update.event {
@@ -195,7 +231,7 @@ impl Shell {
                     self.address
                         .update(cx, |input, cx| input.set_value(value, window, cx));
                 }
-                if std::mem::take(&mut self.writes.refresh) {
+                if std::mem::take(&mut self.refresh) {
                     self.navigate(Navigation::Refresh, cx);
                 }
             }
@@ -207,7 +243,7 @@ impl Shell {
             Event::Batch(_) => {}
             Event::Failed(error) => {
                 self.pending = None;
-                self.writes.refresh = false;
+                self.refresh = false;
                 self.enumerating = false;
                 self.load = LoadState::Failed(error.to_string());
             }
@@ -247,7 +283,7 @@ impl Shell {
                 .and_then(|index| view.entries.get(index))
                 .cloned()
         });
-        if let Some(path) = self.writes.select.take()
+        if let Some(path) = self.select.take()
             && let Some(index) = view.indexes.get(&anova_core::FileEntry {
                 id: anova_core::EntryId(path),
                 name: Default::default(),
