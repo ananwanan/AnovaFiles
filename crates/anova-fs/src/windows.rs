@@ -96,3 +96,108 @@ pub fn classify(metadata: &Metadata) -> (EntryKind, bool) {
     };
     (kind, attributes & FILE_ATTRIBUTE_HIDDEN.0 != 0)
 }
+use ::windows::{
+    Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::*,
+        System::Com::*,
+        UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
+    },
+    core::{PCWSTR, w},
+};
+use std::{
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+    path::Path,
+};
+
+fn wide(p: &Path) -> Vec<u16> {
+    p.as_os_str().encode_wide().chain([0]).collect()
+}
+pub fn rename(a: &Path, b: &Path, replace: bool) -> io::Result<()> {
+    let from = wide(
+        &std::fs::canonicalize(a.parent().ok_or(io::ErrorKind::InvalidInput)?)?
+            .join(a.file_name().ok_or(io::ErrorKind::InvalidInput)?),
+    );
+    let to = wide(
+        &std::fs::canonicalize(b.parent().ok_or(io::ErrorKind::InvalidInput)?)?
+            .join(b.file_name().ok_or(io::ErrorKind::InvalidInput)?),
+    );
+    // SAFETY: both buffers are terminated and live for the call.
+    unsafe {
+        MoveFileExW(
+            PCWSTR(from.as_ptr()),
+            PCWSTR(to.as_ptr()),
+            if replace {
+                MOVEFILE_REPLACE_EXISTING
+            } else {
+                MOVE_FILE_FLAGS(0)
+            },
+        )
+    }
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
+}
+pub fn identity(p: &Path) -> io::Result<(u32, u64)> {
+    let f = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(p)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the owned file outlives the call and info is writable.
+    unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }?;
+    Ok((
+        info.dwVolumeSerialNumber,
+        (info.nFileIndexHigh as u64) << 32 | info.nFileIndexLow as u64,
+    ))
+}
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: paired with successful initialization on this thread.
+        unsafe { CoUninitialize() }
+    }
+}
+pub fn shell(p: &Path, recycle: bool) -> io::Result<()> {
+    let path = wide(p);
+    // SAFETY: this serial worker owns its STA. All COM objects drop before the
+    // apartment guard. Shell arguments are terminated and borrowed synchronously.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let _apt = Apartment;
+        if !recycle {
+            let status = ShellExecuteW(
+                None,
+                w!("open"),
+                PCWSTR(path.as_ptr()),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+            .0 as isize;
+            return if status <= 32 {
+                Err(io::Error::other(format!("Shell open failed ({status})")))
+            } else {
+                Ok(())
+            };
+        }
+        if path.len() < 4
+            || path[1] != 58
+            || path[2] != 92
+            || path.len() > 260
+            || GetDriveTypeW(PCWSTR([path[0], 58, 92, 0].as_ptr())) != 3
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Recycle requires a fixed local drive and a Shell-compatible path",
+            ));
+        }
+        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None)?;
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+        op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_ALLOWUNDO | FOF_NO_UI | FOFX_EARLYFAILURE)?;
+        op.DeleteItem(&item, None)?;
+        op.PerformOperations()?;
+        if op.GetAnyOperationsAborted()?.as_bool() || p.try_exists()? {
+            return Err(io::Error::other("Shell could not recycle item"));
+        }
+    }
+    Ok(())
+}
