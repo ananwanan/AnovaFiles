@@ -86,8 +86,8 @@ struct Shell {
     workspace: anova_core::Workspace<Pane>,
     bookmarks: Vec<Bookmark>,
     places_notice: Option<String>,
-    worker: Option<Worker>,
-    _updates: Option<Task<()>>,
+    lanes: [Option<Worker>; 2],
+    _updates: Vec<Task<()>>,
 }
 
 impl std::ops::Deref for Shell {

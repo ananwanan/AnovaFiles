@@ -8,7 +8,7 @@ use std::{
 };
 
 use anova_core::{
-    Bookmark, DirectoryView, FileEntry, Filesystem, FilesystemError, Location, RequestId,
+    Bookmark, DirectoryView, FileEntry, Filesystem, FilesystemError, Location, PaneId, RequestId,
     ViewOptions,
 };
 use async_channel::{Receiver, Sender};
@@ -24,6 +24,7 @@ pub enum Work {
 }
 
 pub struct Update {
+    pub pane: PaneId,
     pub id: RequestId,
     pub event: Event,
 }
@@ -55,6 +56,7 @@ pub struct EnumerationWarnings {
 }
 
 struct Request {
+    pane: PaneId,
     id: RequestId,
     work: Work,
     cancelled: Arc<AtomicBool>,
@@ -80,22 +82,25 @@ pub struct Worker {
 
 impl Worker {
     pub fn spawn() -> io::Result<(Self, Receiver<Update>)> {
-        Self::spawn_with(LocalFilesystem)
+        Self::lane(true)
     }
 
-    fn spawn_with(fs: impl Filesystem + Send + 'static) -> io::Result<(Self, Receiver<Update>)> {
+    pub fn lane(discover: bool) -> io::Result<(Self, Receiver<Update>)> {
         let mailbox = Arc::new(Mailbox::default());
         let (output, events) = async_channel::bounded(4);
         let inbox = mailbox.clone();
         thread::Builder::new()
             .name("anova-filesystem".into())
             .spawn(move || {
-                if output
-                    .send_blocking(Update {
-                        id: RequestId::default(),
-                        event: Event::Bookmarks(fs.bookmarks()),
-                    })
-                    .is_err()
+                let fs = LocalFilesystem;
+                if discover
+                    && output
+                        .send_blocking(Update {
+                            pane: PaneId::default(),
+                            id: RequestId::default(),
+                            event: Event::Bookmarks(fs.bookmarks()),
+                        })
+                        .is_err()
                 {
                     return;
                 }
@@ -114,6 +119,12 @@ impl Worker {
     }
 
     pub fn submit(&mut self, id: RequestId, work: Work) {
+        self.schedule(PaneId::default(), id, work)
+    }
+    pub fn cancel(&mut self) {
+        self.active.store(true, Ordering::Relaxed);
+    }
+    pub fn schedule(&mut self, pane: PaneId, id: RequestId, work: Work) {
         self.active.store(true, Ordering::Relaxed);
         self.active = Arc::default();
         let mut queue = self
@@ -122,6 +133,7 @@ impl Worker {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         queue.pending = Some(Request {
+            pane,
             id,
             work,
             cancelled: self.active.clone(),
@@ -158,12 +170,13 @@ impl Mailbox {
 
 fn process(fs: &impl Filesystem, request: Request, output: &Sender<Update>) {
     let Request {
+        pane,
         id,
         work,
         cancelled,
     } = request;
     let cancelled = || cancelled.load(Ordering::Relaxed) || output.is_closed();
-    let send = |event| !cancelled() && output.send_blocking(Update { id, event }).is_ok();
+    let send = |event| !cancelled() && output.send_blocking(Update { pane, id, event }).is_ok();
     if cancelled() {
         return;
     }
@@ -251,10 +264,19 @@ mod tests {
             },
             Event::Projected(DirectoryView::default()),
         ] {
-            assert!(Update { id, event }.for_request(current).is_none());
+            assert!(
+                Update {
+                    pane: PaneId(1),
+                    id,
+                    event
+                }
+                .for_request(current)
+                .is_none()
+            );
         }
         assert!(matches!(
             Update {
+                pane: PaneId(1),
                 id: current,
                 event: Event::Opened
             }

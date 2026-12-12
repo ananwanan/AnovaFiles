@@ -12,40 +12,44 @@ use crate::{Shell, ThemeMode};
 
 impl Shell {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (worker, updates, load) = match Worker::spawn() {
-            Ok((worker, events)) => {
-                let updates = cx.spawn_in(window, async move |shell, cx| {
-                    while let Ok(update) = events.recv().await {
-                        if cx
-                            .update(|window, cx| {
-                                shell.update(cx, |this, cx| this.apply(update, window, cx))
-                            })
-                            .is_err()
-                        {
-                            break;
+        let mut lanes = [None, None];
+        let mut tasks = vec![];
+        let mut load = LoadState::Loading;
+        for (side, lane) in lanes.iter_mut().enumerate() {
+            match Worker::lane(side == 0) {
+                Ok((worker, events)) => {
+                    let updates = cx.spawn_in(window, async move |shell, cx| {
+                        while let Ok(update) = events.recv().await {
+                            if cx
+                                .update(|window, cx| {
+                                    shell.update(cx, |this, cx| this.apply(update, window, cx))
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                            // Yield between batches even when the output queue is full.
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(1))
+                                .await;
                         }
-                        // Yield between batches even when the output queue is full.
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(1))
-                            .await;
-                    }
-                });
-                (Some(worker), Some(updates), LoadState::Loading)
+                    });
+                    *lane = Some(worker);
+                    tasks.push(updates);
+                }
+                Err(error) => {
+                    load = LoadState::Failed(format!("Start filesystem worker: {error}"));
+                }
             }
-            Err(error) => (
-                None,
-                None,
-                LoadState::Failed(format!("Start filesystem worker: {error}")),
-            ),
-        };
+        }
         let pane = Self::pane(anova_core::PaneId(1), load, window, cx);
         pane.files_focus.focus(window);
         Self {
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
-            worker,
-            _updates: updates,
+            lanes,
+            _updates: tasks,
             bookmarks: Vec::new(),
             workspace: anova_core::Workspace::new(pane),
         }
@@ -135,12 +139,15 @@ impl Shell {
         let side = self.workspace.current().side;
         self.open(side, navigation, cx);
     }
-    fn open(&mut self, side: usize, navigation: Navigation, cx: &mut Context<Self>) {
+    pub(crate) fn open(&mut self, side: usize, navigation: Navigation, cx: &mut Context<Self>) {
         let pane = &mut self.workspace.tabs[self.workspace.active].panes[side];
-        pane.navigate(navigation, &mut self.worker, cx)
+        pane.navigate(navigation, &mut self.lanes[side], cx)
     }
     pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
-        self.workspace.focused_mut().project(&mut self.worker, cx)
+        let side = self.workspace.current().side;
+        self.workspace
+            .focused_mut()
+            .project(&mut self.lanes[side], cx)
     }
 }
 impl crate::Pane {
@@ -153,14 +160,15 @@ impl crate::Pane {
         let Some(location) = self.history.target(&navigation).cloned() else {
             return;
         };
-        if let Some(worker) = (*lane).as_mut() {
-            self.refreshing = self.history.current() == Some(&location);
+        if let Some(worker) = lane.as_mut() {
+            self.refreshing = self.history.current() == Some(&location) && self.source.is_some();
             self.pending = Some(navigation);
             self.enumerating = true;
             self.projecting = false;
             self.listing_notice = None;
             self.load = LoadState::Loading;
-            worker.submit(
+            worker.schedule(
+                self.id,
                 self.generation.advance(),
                 Work::Open(location, self.options.clone()),
             );
@@ -170,10 +178,11 @@ impl crate::Pane {
 
     pub(crate) fn project(&mut self, lane: &mut Option<Worker>, cx: &mut Context<Shell>) {
         if !self.enumerating
-            && let (Some(worker), Some(entries)) = (&mut (*lane), &self.source)
+            && let (Some(worker), Some(entries)) = (lane, &self.source)
         {
             self.projecting = true;
-            worker.submit(
+            worker.schedule(
+                self.id,
                 self.generation.advance(),
                 Work::Project(entries.clone(), self.options.clone()),
             );
@@ -209,9 +218,35 @@ impl Shell {
             }
             return;
         }
-        let Some(event) = update.for_request(self.generation) else {
+        let active = self.workspace.active;
+        let Some(side) = self
+            .workspace
+            .current()
+            .panes
+            .iter()
+            .position(|p| p.id == update.pane && p.generation == update.id)
+        else {
+            cx.background_executor()
+                .spawn(async move { drop(update) })
+                .detach();
             return;
         };
+        self.workspace.tabs[active].panes[side].apply_event(
+            update.event,
+            &mut self.lanes[side],
+            window,
+            cx,
+        )
+    }
+}
+impl crate::Pane {
+    fn apply_event(
+        &mut self,
+        event: Event,
+        lane: &mut Option<Worker>,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
         match event {
             Event::Bookmarks(_) => return,
             Event::Opened => {
@@ -232,7 +267,7 @@ impl Shell {
                         .update(cx, |input, cx| input.set_value(value, window, cx));
                 }
                 if std::mem::take(&mut self.refresh) {
-                    self.navigate(Navigation::Refresh, cx);
+                    self.navigate(Navigation::Refresh, lane, cx);
                 }
             }
             Event::Batch(batch) if !self.refreshing => {
@@ -266,7 +301,7 @@ impl Shell {
                 if options == self.options {
                     self.install_view(view);
                 } else {
-                    self.project(cx);
+                    self.project(lane, cx);
                 }
             }
             Event::Projected(view) => {
