@@ -285,3 +285,106 @@ fn shell_binds_single_and_multiple_file_selections() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod owner_draw {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+    use windows::core::{HRESULT, PSTR, Result, implement};
+
+    #[implement(IContextMenu3)]
+    struct Probe(Rc<Cell<u32>>);
+    impl IContextMenu_Impl for Probe_Impl {
+        fn QueryContextMenu(&self, _: HMENU, _: u32, _: u32, _: u32, _: u32) -> HRESULT {
+            E_NOTIMPL
+        }
+        fn InvokeCommand(&self, _: *const CMINVOKECOMMANDINFO) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetCommandString(&self, _: usize, _: u32, _: *const u32, _: PSTR, _: u32) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+    impl IContextMenu2_Impl for Probe_Impl {
+        fn HandleMenuMsg(&self, _: u32, _: WPARAM, _: LPARAM) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+    impl IContextMenu3_Impl for Probe_Impl {
+        fn HandleMenuMsg2(
+            &self,
+            msg: u32,
+            _: WPARAM,
+            l: LPARAM,
+            result: *mut LRESULT,
+        ) -> Result<()> {
+            use windows::Win32::Graphics::Gdi::{COLOR_MENU, FillRect, GetSysColorBrush};
+            use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
+            // SAFETY: the test host forwards synchronous Windows menu callbacks.
+            // System-owned item structures and DC remain valid during dispatch.
+            unsafe {
+                match msg {
+                    WM_INITMENUPOPUP => self.0.set(self.0.get() | 1),
+                    WM_MEASUREITEM => {
+                        let item = &mut *(l.0 as *mut MEASUREITEMSTRUCT);
+                        item.itemWidth = 100;
+                        item.itemHeight = 30;
+                        self.0.set(self.0.get() | 2);
+                    }
+                    WM_DRAWITEM => {
+                        let item = &*(l.0 as *const DRAWITEMSTRUCT);
+                        if FillRect(item.hDC, &item.rcItem, GetSysColorBrush(COLOR_MENU)) != 0 {
+                            self.0.set(self.0.get() | 4);
+                        }
+                    }
+                    _ => return Err(E_NOTIMPL.into()),
+                }
+                if !result.is_null() {
+                    *result = LRESULT(1);
+                }
+            }
+            Ok(())
+        }
+    }
+    unsafe extern "system" fn close(h: HWND, _: u32, id: usize, _: u32) {
+        // SAFETY: timer belongs to the test popup on this STA.
+        unsafe {
+            let _ = KillTimer(Some(h), id);
+            let _ = EndMenu();
+        }
+    }
+    #[test]
+    #[ignore = "Opens a native owner-drawn menu on an interactive desktop"]
+    fn native_owner_draw() -> Result<()> {
+        // SAFETY: the window and subclass never outlive the interface on this STA.
+        unsafe {
+            OleInitialize(None)?;
+            let _ole = Ole;
+            let calls = Rc::new(Cell::new(0));
+            let provider: IContextMenu3 = Probe(calls.clone()).into();
+            let menu: IContextMenu = provider.cast()?;
+            let popup = Popup(CreatePopupMenu()?);
+            AppendMenuW(popup.0, MF_OWNERDRAW, 1, None)?;
+            let host = Host(CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                None,
+                WS_POPUP,
+                100,
+                100,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )?);
+            SetWindowSubclass(host.0, Some(messages), 1, (&raw const menu) as usize).ok()?;
+            assert_ne!(SetTimer(Some(host.0), 1, 750, Some(close)), 0);
+            let _ = TrackPopupMenu(popup.0, TPM_RETURNCMD, 100, 100, None, host.0, None);
+            RemoveWindowSubclass(host.0, Some(messages), 1).ok()?;
+            assert_eq!(calls.get(), 7);
+        }
+        Ok(())
+    }
+}
