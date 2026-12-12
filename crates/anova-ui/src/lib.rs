@@ -28,6 +28,7 @@ actions!(
         ExtendPrevious,
         ExtendNext,
         ClearSelection,
+        DismissPrompt,
         SelectAll,
         OpenSelected,
         Refresh,
@@ -48,6 +49,7 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("escape", DismissPrompt, Some("OperationPrompt")),
         KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
         KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
         KeyBinding::new("ctrl-v", PasteFiles, Some("FileList")),
@@ -108,7 +110,15 @@ impl Render for Shell {
         let t = Tokens::new(self.theme);
         div()
             .id("anova")
-            .when(!self.modal(), |root| root.key_context("Anova"))
+            .key_context(if self.modal() {
+                "OperationPrompt"
+            } else {
+                "Anova"
+            })
+            .on_action(cx.listener(|this, _: &DismissPrompt, window, cx| {
+                cx.stop_propagation();
+                this.command("Cancel", window, cx)
+            }))
             .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
                 if this.modal() {
                     return;

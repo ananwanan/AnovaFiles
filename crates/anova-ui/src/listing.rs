@@ -48,7 +48,7 @@ impl Shell {
             .min_w_0()
             .min_h_0()
             .track_focus(&self.files_focus)
-            .key_context("FileList")
+            .when(!self.modal(), |list| list.key_context("FileList"))
             .on_action(cx.listener(|this, _: &crate::CopyFiles, window, cx| {
                 this.command("Copy", window, cx)
             }))

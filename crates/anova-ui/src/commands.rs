@@ -467,11 +467,6 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .bg(gpui::rgba(0x00000055))
-                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        this.command("Cancel", window, cx)
-                    }
-                }))
                 .child(
                     card.child(
                         div()
