@@ -66,7 +66,7 @@ impl SelectionState {
         self.selected = self
             .selected
             .iter()
-            .filter_map(|entry| get(entry))
+            .filter_map(&mut get)
             .collect::<HashSet<_>>()
             .into();
         self.anchor = self.anchor.as_ref().and_then(&mut get);
