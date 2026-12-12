@@ -8,7 +8,7 @@ use std::{collections::VecDeque, path::PathBuf};
 pub const TOOLS: [&str; 6] = ["New", "Cut", "Copy", "Paste", "Rename", "Delete"];
 enum Prompt {
     Menu(Point<Pixels>),
-    Name(Option<PathBuf>),
+    Name(Option<PathBuf>, PathBuf),
     Delete(DeleteMode, SelectionSnapshot, usize),
 }
 pub struct Writes {
@@ -28,7 +28,7 @@ impl Writes {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
-                && matches!(this.writes.prompt, Some(Prompt::Name(_)))
+                && matches!(this.writes.prompt, Some(Prompt::Name(..)))
             {
                 let name = input.read(cx).value().to_string();
                 this.accept_name(name, false, window, cx)
@@ -165,7 +165,7 @@ impl Shell {
                 self.writes.all = false;
                 self.writes.focus.focus(window);
             }
-            Message::Finished(r) => {
+            Message::Finished(mut r) => {
                 self.writes.pending.retain(|j| j.0 != id);
                 if self.writes.conflict.take().is_some() {
                     self.files_focus.focus(window)
@@ -182,7 +182,7 @@ impl Shell {
                         ))
                         .unwrap_or_else(|| progress(&r.progress))
                 );
-                if let Some(b) = r.clipboard {
+                if let Some(b) = r.clipboard.take() {
                     let previous = self.writes.clipboard.take();
                     self.writes.clipboard = (!b.paths.is_empty()).then_some(b);
                     cx.background_executor()
@@ -191,15 +191,9 @@ impl Shell {
                 }
                 for (index, tab) in self.workspace.tabs.iter_mut().enumerate() {
                     for (side, p) in tab.panes.iter_mut().enumerate() {
-                        let here = p
-                            .history
-                            .current()
-                            .is_some_and(|l| r.affected.contains(&l.0));
-                        let target = p
-                            .pending
-                            .as_ref()
-                            .and_then(|n| p.history.target(n))
-                            .is_some_and(|l| r.affected.contains(&l.0));
+                        let here = r.affects(p.history.current());
+                        let target =
+                            r.affects(p.pending.as_ref().and_then(|n| p.history.target(n)));
                         if !here && !target {
                             continue;
                         }
@@ -239,14 +233,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(Prompt::Name(src)) = self.writes.prompt.take() {
+        if let Some(Prompt::Name(src, parent)) = self.writes.prompt.take() {
             if let Some(p) = src {
                 self.submit("Rename", FileOperation::Rename(p, name), cx)
-            } else if let Some(loc) = self.history.current() {
+            } else {
                 self.submit(
                     "Create",
                     FileOperation::Create {
-                        parent: loc.0.clone(),
+                        parent,
                         name,
                         directory,
                     },
@@ -306,6 +300,12 @@ impl Shell {
                     self.submit(label, FileOperation::Delete(snapshot, mode), cx)
                 }
             }
+            "Paste" | "New" | "Rename" | "Delete" | "Permanent" | "Move across" | "Copy across"
+                if self.pending.is_some()
+                    || (self.source.is_none() && self.selection.count() > 0) =>
+            {
+                self.writes.notice = "Wait for the folder to load".into()
+            }
             "Paste" => {
                 if self
                     .writes
@@ -333,7 +333,10 @@ impl Shell {
                     src = Some(entry.id.0.clone());
                     name = entry.name.to_str().unwrap_or_default().into()
                 }
-                self.writes.prompt = Some(Prompt::Name(src));
+                let Some(parent) = self.history.current().map(|l| l.0.clone()) else {
+                    return;
+                };
+                self.writes.prompt = Some(Prompt::Name(src, parent));
                 self.writes.input.update(cx, |input, cx| {
                     input.set_value(name, window, cx);
                     input.focus(window, cx)
@@ -470,7 +473,7 @@ impl Shell {
                         .children(TOOLS.map(|label| command_button(label, t, cx)));
                     buttons = &["Cancel"];
                 }
-                Prompt::Name(path) => {
+                Prompt::Name(path, _) => {
                     card = card
                         .child(if path.is_some() { "Rename" } else { "New item" })
                         .child(Input::new(&self.writes.input));

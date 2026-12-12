@@ -28,7 +28,8 @@ impl Shell {
         } else {
             let tab = &mut self.workspace.tabs[i];
             if let Some(mut p) = tab.panes.pop() {
-                p.suspend(cx)
+                p.suspend(cx);
+                self.editors.push([p.address, p.search]);
             }
             tab.side = 0;
             if let Some(lane) = &mut self.lanes[1] {

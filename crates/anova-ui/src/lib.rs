@@ -123,7 +123,11 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
     cx.new(|cx| Root::new(shell, window, cx))
 }
 
+type Editors = [Entity<InputState>; 2];
 struct Shell {
+    // Component 0.5.1 input menus hold strong editor entities. Reuse the
+    // entities up to the high-water mark, with fresh state and subscriptions.
+    editors: Vec<Editors>,
     store: Option<storage::Store>,
     ready: bool,
     last: Option<anova_core::Session>,

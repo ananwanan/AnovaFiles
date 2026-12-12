@@ -30,6 +30,9 @@ pub struct Update {
 }
 
 impl Update {
+    pub fn matches(&self, pane: PaneId, current: RequestId) -> bool {
+        self.pane == pane && self.id == current
+    }
     pub fn for_request(self, current: RequestId) -> Option<Event> {
         (self.id == current).then_some(self.event)
     }

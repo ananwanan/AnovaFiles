@@ -89,3 +89,9 @@ pub struct TaskResult {
     pub select: Option<PathBuf>,
     pub clipboard: Option<ClipboardState>,
 }
+
+impl TaskResult {
+    pub fn affects(&self, location: Option<&crate::Location>) -> bool {
+        location.is_some_and(|l| self.affected.contains(&l.0))
+    }
+}

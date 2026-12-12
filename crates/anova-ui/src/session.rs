@@ -93,11 +93,12 @@ impl Shell {
                 }
             }
         }
-        let pane = Self::pane(anova_core::PaneId(1), load, window, cx);
+        let pane = Self::pane(anova_core::PaneId(1), load, None, window, cx);
         pane.files_focus.focus(window);
         Self {
             store,
             ready,
+            editors: Vec::new(),
             last: None,
             closed: Default::default(),
             dragging: false,
@@ -114,35 +115,43 @@ impl Shell {
     pub(crate) fn pane(
         id: anova_core::PaneId,
         load: LoadState,
+        editors: Option<crate::Editors>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> crate::Pane {
-        let address =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Enter an absolute folder path"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter filenames"));
-        cx.subscribe_in(&address, window, move |this, input, event, window, cx| {
-            if this.id == id && matches!(event, InputEvent::PressEnter { .. }) {
-                let value = input.read(cx).value();
-                match address_path(PathBuf::from(value.as_ref())) {
-                    Ok(location) => {
-                        this.navigate(Navigation::Open(location), cx);
-                        this.files_focus.focus(window);
-                    }
-                    Err(error) => {
-                        this.listing_notice = Some(error.to_string());
-                        cx.notify();
+        let placeholders = ["Enter an absolute folder path", "Filter filenames"];
+        let [address, search] = if let Some(pair) = editors {
+            for (entity, hint) in pair.iter().zip(placeholders) {
+                entity.update(cx, |state, cx| {
+                    *state = InputState::new(window, cx).placeholder(hint)
+                });
+            }
+            pair
+        } else {
+            placeholders.map(|hint| cx.new(|cx| InputState::new(window, cx).placeholder(hint)))
+        };
+        let address_events =
+            cx.subscribe_in(&address, window, move |this, input, event, window, cx| {
+                if this.id == id && matches!(event, InputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value();
+                    match address_path(PathBuf::from(value.as_ref())) {
+                        Ok(location) => {
+                            this.navigate(Navigation::Open(location), cx);
+                            this.files_focus.focus(window);
+                        }
+                        Err(error) => {
+                            this.listing_notice = Some(error.to_string());
+                            cx.notify();
+                        }
                     }
                 }
-            }
-        })
-        .detach();
-        cx.subscribe_in(&search, window, move |this, input, event, _, cx| {
+            });
+        let search_events = cx.subscribe_in(&search, window, move |this, input, event, _, cx| {
             if this.id == id && matches!(event, InputEvent::Change) {
                 this.options.query = input.read(cx).value().to_lowercase();
                 this.project(cx);
             }
-        })
-        .detach();
+        });
         let files_focus = cx.focus_handle().tab_stop(true);
 
         let listeners = [
@@ -160,6 +169,7 @@ impl Shell {
                 }
             })
         })
+        .chain([address_events, search_events])
         .collect();
         crate::Pane {
             _focus: listeners,
@@ -307,7 +317,7 @@ impl Shell {
             .current()
             .panes
             .iter()
-            .position(|p| p.id == update.pane && p.generation == update.id)
+            .position(|p| update.matches(p.id, p.generation))
         else {
             cx.background_executor()
                 .spawn(async move { drop(update) })

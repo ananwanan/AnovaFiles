@@ -37,7 +37,13 @@ impl Shell {
         }
     }
     pub fn make_pane(&mut self, s: SavedPane, w: &mut Window, cx: &mut Context<Self>) -> Pane {
-        let mut p = Self::pane(PaneId(self.workspace.allocate()), LoadState::Idle, w, cx);
+        let mut p = Self::pane(
+            PaneId(self.workspace.allocate()),
+            LoadState::Idle,
+            self.editors.pop(),
+            w,
+            cx,
+        );
         p.history = s.history;
         p.options = s.options;
         p.search
@@ -123,6 +129,8 @@ impl Shell {
         if let Some(t) = self.workspace.close(id) {
             self.closed.push_front(Self::saved_tab(&t));
             self.closed.truncate(10);
+            self.editors
+                .extend(t.panes.into_iter().map(|p| [p.address, p.search]));
         }
         if active {
             self.resume(w, cx)
