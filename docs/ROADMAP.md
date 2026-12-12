@@ -1,6 +1,6 @@
 # Roadmap
 
-M0 implementation and validation are tracked in the [M0 report](milestones/M0-REPORT.md). Each milestone requires a reproducible build, tests, documented limitations and an acceptance report. Begin the next milestone after the current milestone passes its mandatory checks.
+M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPORT.md). M1 implementation and acceptance are tracked in the [M1 milestone](milestones/M1.md) and [M1 report](milestones/M1-REPORT.md). Each milestone requires a reproducible build, tests, documented limitations and an acceptance report. Begin the next milestone after the current milestone passes its mandatory checks.
 
 | Milestone | Scope | Acceptance |
 | --- | --- | --- |

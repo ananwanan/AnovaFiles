@@ -1,4 +1,9 @@
-use anova_core::ThemeMode;
+#[derive(Clone, Copy, Default)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
 use gpui::{Hsla, Pixels, px, rgb};
 
 #[derive(Clone, Copy)]
@@ -25,6 +30,7 @@ impl Tokens {
     pub const HEADING: Pixels = px(23.0);
     pub const TOOL: Pixels = px(32.0);
     pub const ROW: Pixels = px(36.0);
+    pub const SCROLLBAR: Pixels = px(16.0);
     pub const RADIUS: Pixels = px(5.0);
 
     pub fn new(mode: ThemeMode) -> Self {

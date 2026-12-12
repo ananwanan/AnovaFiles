@@ -10,15 +10,39 @@ Use a compact Zed-inspired design, dark and light themes, restrained borders and
 
 ## Workspace boundaries
 
-Start in M0 with anova-app (composition and executable), anova-ui (GPUI views and actions), and anova-core (GUI-independent state/types). Add anova-fs, anova-task, anova-platform and target-specific adapters as real functionality arrives. Later modules may include anova-search, anova-preview, anova-archive, anova-cache and anova-config. Do not create empty crates just to match this plan.
+The executable opens the native window and composes the GPUI shell. The UI
+depends on the core domain and the local worker, and the worker implements the
+core filesystem interface. Core has no dependency on GPUI or Windows APIs.
 
-Dependency direction: app -> ui/core/services/platform; UI -> domain interfaces; service and platform adapters -> core. Core must never depend on GPUI or native platform bindings. Background workers return typed batches/events through bounded channels; UI owns view state and applies results only for the active request generation. Separate command intent, domain result and visual state. A browser pane owns navigation history, sort/filter, selection and current request; each tab owns one or two panes.
+## Local browsing
 
-## File-system model
+`Location` and `EntryId` store native paths. Entries retain native names and
+optional size and modified timestamps. List indexes resolve a row in the
+current projection. Selection, mouse events, and GPUI element IDs use the
+underlying path. History commits after directory open succeeds, preserving the
+previous listing on failure. Path identity is lexical and case-sensitive.
 
-Use provider-aware locations and stable entry IDs; retain native paths without lossy conversion. Local browsing should enumerate incrementally with optional metadata and batched results, not return a million-element UI tree. Design future provider operations around capability discovery (read/write/rename/delete/stream), cancellation and typed errors. Archive, SFTP, WebDAV and SMB providers are planned; do not pretend every provider implements local filesystem semantics.
+The Windows module supplies known folders, drive roots, and hidden and reparse
+attributes. The adapter reads each directory entry without following the entry
+for metadata. Opening a link to a directory requires explicit navigation.
+Metadata races are reported as partial failures. Available size totals cover
+visible regular files with size metadata.
 
-For large directories, use GPUI uniform_list or an equivalent compatible virtualized view, bounded batches, deferred metadata and icon loading, stable selection IDs, generation-aware cancellation, background sorting and bounded caches. Apply backpressure and preserve scroll/selection during updates. Avoid a thread or task per entry. Network and removable drives need explicit timeout/error policy; blocking OS calls may only be cooperatively cancelled at available boundaries.
+A single worker owns blocking enumeration, filtering and sorting. Its mailbox
+holds one pending request; replacement cancels active and queued work. Its
+output holds four events, with up to 512 entries per batch. GPUI yields between
+batches, rejects stale results by request ID, and renders only the visible
+`uniform_list` range. Initial rows arrive in enumeration order; the completed
+projection sorts folders first. The file scrollbar shares the virtual list's
+scroll handle. Wheel line distances use the detail-row height, and mouse Back
+and Forward buttons dispatch the existing history commands. A separate worker projection handles changes
+to filters and sorting against the latest complete snapshot. Refresh keeps the
+previous listing visible through the handoff and reconciles selection by path.
+
+Cancellation is cooperative at iteration, projection and publication
+boundaries. An OS call or the sort pass can finish before the worker observes
+cancellation. Closing the window closes the output channel and releases a
+producer waiting on backpressure without joining the thread on the UI.
 
 ## Task engine
 

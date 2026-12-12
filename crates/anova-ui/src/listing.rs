@@ -1,0 +1,402 @@
+use std::sync::Arc;
+
+use anova_core::{FileEntry, LoadState, Location, Navigation, SortColumn};
+use chrono::{DateTime, Local, Utc};
+use gpui::{
+    Context, Div, ElementId, ScrollStrategy, Stateful, Window, div, prelude::*, px, uniform_list,
+};
+
+use gpui_component::scroll::{Scrollbar, ScrollbarShow};
+
+use crate::{
+    ClearSelection, ExtendNext, ExtendPrevious, NextFile, OpenSelected, PreviousFile, SelectAll,
+    Shell, chrome::button, theme::Tokens,
+};
+
+impl Shell {
+    pub(crate) fn file_browser(
+        &self,
+        t: Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let count = self.view.entries.len();
+        let render_rows = cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            range
+                .filter_map(|index| {
+                    Some(this.file_row(this.view.entries.get(index)?.clone(), t, cx))
+                })
+                .collect::<Vec<_>>()
+        });
+        let heading = self
+            .history
+            .current()
+            .map(|location| {
+                location
+                    .0
+                    .file_name()
+                    .unwrap_or(location.0.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| "Local Files".into());
+        div()
+            .id("file-browser")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .track_focus(&self.files_focus)
+            .key_context("FileList")
+            .on_action(
+                cx.listener(|this, _: &PreviousFile, _, cx| this.move_selection(-1, false, cx)),
+            )
+            .on_action(cx.listener(|this, _: &NextFile, _, cx| this.move_selection(1, false, cx)))
+            .on_action(
+                cx.listener(|this, _: &ExtendPrevious, _, cx| this.move_selection(-1, true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_selection(1, true, cx)))
+            .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                this.selection.clear();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                this.selection.select_all(&this.view.entries);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
+                if let Some(entry) = this.selection.cursor.clone()
+                    && this.selection.contains(&entry)
+                {
+                    this.open_entry(&entry, cx);
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .mx(Tokens::GUTTER)
+                    .h(px(68.0))
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(Tokens::HEADING)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(heading),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .mx(Tokens::GUTTER)
+                    .mb(Tokens::GUTTER)
+                    .overflow_hidden()
+                    .rounded(Tokens::RADIUS)
+                    .border_1()
+                    .border_color(if self.files_focus.is_focused(window) {
+                        t.focus
+                    } else {
+                        t.border
+                    })
+                    .child(
+                        columns(
+                            self.sort_button(SortColumn::Name, "name", "Name", t, cx),
+                            self.sort_button(
+                                SortColumn::Modified,
+                                "modified",
+                                "Date modified",
+                                t,
+                                cx,
+                            ),
+                            self.sort_button(SortColumn::Kind, "kind", "Type", t, cx),
+                            self.sort_button(SortColumn::Size, "size", "Size", t, cx),
+                        )
+                        .flex_shrink_0()
+                        .bg(t.surface)
+                        .border_b_1()
+                        .border_color(t.border)
+                        .text_size(Tokens::SMALL)
+                        .text_color(t.muted),
+                    )
+                    .when(count == 0, |table| {
+                        table.child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .items_center()
+                                .justify_center()
+                                .text_color(t.muted)
+                                .child(self.empty_message()),
+                        )
+                    })
+                    .when(count > 0, |table| {
+                        table.child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_1()
+                                .min_h_0()
+                                .child(
+                                    uniform_list("local-entries", count, render_rows)
+                                        .flex_1()
+                                        .min_h_0()
+                                        // GPUI converts wheel lines using the list's line height.
+                                        .line_height(Tokens::ROW)
+                                        .track_scroll(self.scroll.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .right_0()
+                                        .top_0()
+                                        .bottom_0()
+                                        .w(Tokens::SCROLLBAR)
+                                        .child(
+                                            Scrollbar::vertical(&self.scroll)
+                                                .scrollbar_show(ScrollbarShow::Always),
+                                        ),
+                                ),
+                        )
+                    }),
+            )
+    }
+
+    fn sort_button(
+        &self,
+        column: SortColumn,
+        id: &'static str,
+        label: &'static str,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        button(id, label, t)
+            .h(Tokens::ROW)
+            .w_full()
+            .justify_start()
+            .when(self.options.sort.column == column, |header| {
+                header.gap(px(4.0)).child(if self.options.sort.descending {
+                    "↓"
+                } else {
+                    "↑"
+                })
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.options.sort.toggle(column);
+                this.project(cx);
+            }))
+    }
+
+    fn empty_message(&self) -> &'static str {
+        if self.projecting {
+            return "Updating view…";
+        }
+        match self.load {
+            LoadState::Loading => "Loading directory…",
+            LoadState::Failed(_) => "Could not load directory",
+            LoadState::Partial { .. } if self.view.total == 0 => "No readable entries",
+            LoadState::Ready | LoadState::Partial { .. } if self.view.total == 0 => {
+                "This directory is empty"
+            }
+            LoadState::Ready | LoadState::Partial { .. } => "No matching files",
+            LoadState::Idle => "Choose a local folder",
+        }
+    }
+
+    fn file_row(&self, entry: Arc<FileEntry>, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
+        let selected = self.selection.contains(&entry);
+        let date = entry.modified.map_or_else(
+            || "—".into(),
+            |time| {
+                let utc: DateTime<Utc> = time.into();
+                utc.with_timezone(&Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            },
+        );
+        let size = entry.size.map_or_else(|| "—".into(), format_size);
+        let icon = if entry.kind.is_directory() {
+            "▣"
+        } else {
+            "▤"
+        };
+        columns(
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(Tokens::GAP)
+                .child(div().text_color(t.accent).child(icon))
+                .child(
+                    div()
+                        .truncate()
+                        .child(entry.name.to_string_lossy().into_owned()),
+                ),
+            date,
+            entry.kind.label(),
+            size,
+        )
+        .id(ElementId::Path(Arc::from(entry.id.0.as_path())))
+        .cursor_pointer()
+        .border_b_1()
+        .border_color(t.border)
+        .when(selected, |row| row.bg(t.selection))
+        .when(!selected, |row| row.hover(|style| style.bg(t.hover)))
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                this.files_focus.focus(window);
+                let Some(index) = this.view.index(&entry) else {
+                    return;
+                };
+                let modifiers = event.modifiers();
+                this.select(index, modifiers.shift, modifiers.control);
+                if event.click_count() == 2 && !modifiers.shift && !modifiers.control {
+                    this.open_entry(&entry, cx);
+                }
+                cx.notify();
+            }),
+        )
+    }
+
+    fn select(&mut self, index: usize, extend: bool, toggle: bool) {
+        let Some(entry) = self.view.entries.get(index).cloned() else {
+            return;
+        };
+        if extend {
+            let anchor = self
+                .selection
+                .anchor
+                .as_ref()
+                .and_then(|entry| self.view.index(entry))
+                .unwrap_or(index);
+            self.selection.range(
+                &self.view.entries[anchor.min(index)..=anchor.max(index)],
+                entry,
+                toggle,
+            );
+        } else {
+            self.selection.select(entry, toggle);
+        }
+    }
+
+    fn move_selection(&mut self, step: isize, extend: bool, cx: &mut Context<Self>) {
+        let Some(last) = self.view.entries.len().checked_sub(1) else {
+            return;
+        };
+        let index = self
+            .selection
+            .cursor
+            .as_ref()
+            .and_then(|entry| self.view.index(entry))
+            .map_or(if step < 0 { last } else { 0 }, |index| {
+                index.saturating_add_signed(step).min(last)
+            });
+        self.select(index, extend, false);
+        self.scroll.scroll_to_item(index, ScrollStrategy::Center);
+        cx.notify();
+    }
+
+    fn open_entry(&mut self, entry: &FileEntry, cx: &mut Context<Self>) {
+        if entry.kind.is_directory() {
+            self.navigate(Navigation::Open(Location(entry.id.0.clone())), cx);
+        }
+    }
+
+    pub(crate) fn status(&self, t: Tokens) -> impl IntoElement {
+        let state = match &self.load {
+            LoadState::Loading => Some(("Loading directory…".into(), false)),
+            LoadState::Partial { count, detail } => Some((
+                format!("{count} entries could not be read · {detail}"),
+                true,
+            )),
+            LoadState::Failed(error) => Some((error.clone(), true)),
+            _ if self.projecting => Some(("Updating view…".into(), false)),
+            _ => self.places_notice.clone().map(|text| (text, true)),
+        };
+        let state = self
+            .listing_notice
+            .clone()
+            .map(|text| (text, true))
+            .or(state);
+        let sizes = if self.view.sized_files == 0 && self.view.files > 0 {
+            "Size unavailable".into()
+        } else if self.view.sized_files < self.view.files {
+            format!("{} known", format_size(self.view.bytes))
+        } else {
+            format_size(self.view.bytes)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(Tokens::GUTTER)
+            .h(px(32.0))
+            .flex_shrink_0()
+            .px(Tokens::GUTTER)
+            .bg(t.panel)
+            .border_t_1()
+            .border_color(t.border)
+            .text_size(Tokens::SMALL)
+            .text_color(t.muted)
+            .child(format!(
+                "{} items · {} files",
+                self.view.entries.len(),
+                self.view.files
+            ))
+            .child(format!("{} selected", self.selection.count()))
+            .child(sizes)
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .children(state.map(|(text, error)| {
+                        div()
+                            .when(error, |notice| notice.text_color(t.error))
+                            .child(text)
+                    })),
+            )
+    }
+}
+
+fn format_size(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = KIB * 1024;
+    const GIB: u64 = MIB * 1024;
+    let (scale, unit) = match bytes {
+        GIB.. => (GIB, "GiB"),
+        MIB.. => (MIB, "MiB"),
+        KIB.. => (KIB, "KiB"),
+        _ => return format!("{bytes} B"),
+    };
+    format!("{:.1} {unit}", bytes as f64 / scale as f64)
+}
+
+fn columns(
+    name: impl IntoElement,
+    date: impl IntoElement,
+    kind: impl IntoElement,
+    size: impl IntoElement,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(Tokens::GAP)
+        .w_full()
+        .h(Tokens::ROW)
+        .pl(Tokens::GAP)
+        .pr(Tokens::GAP + Tokens::SCROLLBAR)
+        .child(div().flex_1().min_w_0().truncate().child(name))
+        .child(div().w(px(140.0)).flex_shrink_0().truncate().child(date))
+        .child(div().w(px(112.0)).flex_shrink_0().truncate().child(kind))
+        .child(
+            div()
+                .w(px(75.0))
+                .flex_shrink_0()
+                .truncate()
+                .text_right()
+                .child(size),
+        )
+}
