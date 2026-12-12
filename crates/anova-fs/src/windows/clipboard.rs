@@ -228,3 +228,103 @@ fn drop_list_round_trip() {
     }
     assert_eq!(decode(&data, board.mode).unwrap().paths, board.paths);
 }
+
+#[test]
+#[ignore = "Creates a private window station in a dedicated test subprocess"]
+fn million_path_clipboard() -> io::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    const CHILD: &str = "ANOVA_BOARD_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args(["--ignored", "million_path_clipboard", "--nocapture"])
+            .env(CHILD, "1")
+            .status()?;
+        assert!(status.success());
+        return Ok(());
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn CreateWindowStationW(
+            name: *const u16,
+            flags: u32,
+            access: u32,
+            attributes: *const std::ffi::c_void,
+        ) -> isize;
+        fn GetUserObjectInformationW(
+            handle: isize,
+            index: i32,
+            buffer: *mut u32,
+            len: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn SetProcessWindowStation(station: isize) -> i32;
+        fn CreateDesktopW(
+            name: *const u16,
+            device: *const u16,
+            mode: *const std::ffi::c_void,
+            flags: u32,
+            access: u32,
+            attributes: *const std::ffi::c_void,
+        ) -> isize;
+        fn SetThreadDesktop(desktop: isize) -> i32;
+    }
+    // SAFETY: only this subprocess switches station. A non-interactive station
+    // isolates the clipboard. All handles die with the dedicated process.
+    let owner = unsafe {
+        use std::ptr::null;
+
+        let station = CreateWindowStationW(null(), 0, 0x02000000, null());
+        if station == 0 || SetProcessWindowStation(station) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // UOI_FLAGS returns two BOOLs and the station flags (WSF_VISIBLE = 1).
+        let mut flags = [0u32; 3];
+        if GetUserObjectInformationW(station, 1, flags.as_mut_ptr(), 12, std::ptr::null_mut()) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        assert_eq!(flags[2] & 1, 0, "Refusing interactive clipboard");
+        let desk = CreateDesktopW(w!("test").as_ptr(), null(), null(), 0, 0x02000000, null());
+        if desk == 0 || SetThreadDesktop(desk) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            None,
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )?
+        .0 as isize
+    };
+    let make = |prefix: &str| ClipboardState {
+        mode: ClipboardMode::Cut,
+        paths: Arc::new(
+            (0..1_000_000)
+                .map(|i| PathBuf::from(format!(r"D:\{prefix}\{i:06}")))
+                .collect(),
+        ),
+    };
+    let board = make("anova");
+    let now = std::time::Instant::now();
+    publish(owner, &board, None)?;
+    let version = sequence();
+    let (got, _) = read(owner, version)?;
+    assert_eq!(got.mode, board.mode);
+    assert!(got.paths == board.paths);
+    println!("Million paths read and compared in {:?}", now.elapsed());
+    drop(got);
+    drop(board);
+    let huge = make("anova-over-limit-fixture");
+    let err = publish(owner, &huge, Some(version)).unwrap_err();
+    assert!(err.to_string().contains("64 MiB"));
+    assert_eq!(sequence(), version);
+    Ok(())
+}
