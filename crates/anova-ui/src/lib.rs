@@ -1,7 +1,9 @@
 mod chrome;
 mod commands;
 mod listing;
+mod panes;
 mod session;
+mod tabs;
 mod theme;
 
 use anova_core::{
@@ -19,6 +21,24 @@ use theme::{ThemeMode, Tokens};
 actions!(
     anova,
     [
+        CopyAcross,
+        MoveAcross,
+        SplitPane,
+        OtherPane,
+        AddTab,
+        CloseTab,
+        NextTab,
+        PrevTab,
+        ReopenTab,
+        Tab1,
+        Tab2,
+        Tab3,
+        Tab4,
+        Tab5,
+        Tab6,
+        Tab7,
+        Tab8,
+        Tab9,
         ToggleTheme,
         FocusAddress,
         FocusSearch,
@@ -49,6 +69,28 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-tab", NextTab, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
+        KeyBinding::new("escape", DismissPrompt, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-shift-c", CopyAcross, Some("FileList")),
+        KeyBinding::new("ctrl-shift-m", MoveAcross, Some("FileList")),
+        KeyBinding::new("ctrl-shift-s", SplitPane, Some("Anova")),
+        KeyBinding::new("ctrl-f6", OtherPane, Some("Anova")),
+        KeyBinding::new("ctrl-t", AddTab, Some("Anova")),
+        KeyBinding::new("ctrl-w", CloseTab, Some("Anova")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Anova")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Anova")),
+        KeyBinding::new("ctrl-shift-r", ReopenTab, Some("Anova")),
+        KeyBinding::new("ctrl-1", Tab1, Some("Anova")),
+        KeyBinding::new("ctrl-2", Tab2, Some("Anova")),
+        KeyBinding::new("ctrl-3", Tab3, Some("Anova")),
+        KeyBinding::new("ctrl-4", Tab4, Some("Anova")),
+        KeyBinding::new("ctrl-5", Tab5, Some("Anova")),
+        KeyBinding::new("ctrl-6", Tab6, Some("Anova")),
+        KeyBinding::new("ctrl-7", Tab7, Some("Anova")),
+        KeyBinding::new("ctrl-8", Tab8, Some("Anova")),
+        KeyBinding::new("ctrl-9", Tab9, Some("Anova")),
         KeyBinding::new("escape", DismissPrompt, Some("OperationPrompt")),
         KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
         KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
@@ -75,14 +117,48 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
-    let shell = cx.new(|cx| Shell::new(window, cx));
+pub use anova_fs::storage;
+pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) -> Entity<Root> {
+    let shell = cx.new(|cx| Shell::new(store, window, cx));
     cx.new(|cx| Root::new(shell, window, cx))
 }
 
+type Editors = [Entity<InputState>; 2];
 struct Shell {
+    // Component 0.5.1 input menus hold strong editor entities. Reuse the
+    // entities up to the high-water mark, with fresh state and subscriptions.
+    editors: Vec<Editors>,
+    store: Option<storage::Store>,
+    ready: bool,
+    last: Option<anova_core::Session>,
+    closed: std::collections::VecDeque<anova_core::SavedTab>,
+    dragging: bool,
+    tab_menu: Option<anova_core::TabId>,
     writes: commands::Writes,
     theme: ThemeMode,
+    workspace: anova_core::Workspace<Pane>,
+    bookmarks: Vec<Bookmark>,
+    places_notice: Option<String>,
+    lanes: [Option<Worker>; 2],
+    _updates: Vec<Task<()>>,
+}
+
+impl std::ops::Deref for Shell {
+    type Target = Pane;
+    fn deref(&self) -> &Pane {
+        self.workspace.focused()
+    }
+}
+impl std::ops::DerefMut for Shell {
+    fn deref_mut(&mut self) -> &mut Pane {
+        self.workspace.focused_mut()
+    }
+}
+
+struct Pane {
+    id: anova_core::PaneId,
+    refresh: bool,
+    select: Option<std::path::PathBuf>,
     history: NavigationHistory,
     selection: SelectionState,
     options: ViewOptions,
@@ -90,27 +166,56 @@ struct Shell {
     source: Option<DirectoryEntries>,
     load: LoadState,
     listing_notice: Option<String>,
-    places_notice: Option<String>,
     pending: Option<Navigation>,
     enumerating: bool,
     refreshing: bool,
     projecting: bool,
     generation: RequestId,
-    worker: Option<Worker>,
-    _updates: Option<Task<()>>,
-    bookmarks: Vec<Bookmark>,
+
     address: Entity<InputState>,
     search: Entity<InputState>,
+    _focus: Vec<gpui::Subscription>,
+    last_focus: FocusHandle,
     files_focus: FocusHandle,
+    restore_row: Option<usize>,
     scroll: UniformListScrollHandle,
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.ready {
+            return div()
+                .size_full()
+                .child("Opening session...")
+                .into_any_element();
+        }
+        self.persist();
         let t = Tokens::new(self.theme);
+        let dual = self.workspace.current().panes.len() == 2;
         div()
             .id("anova")
-            .key_context(if self.modal() {
+            .on_action(cx.listener(|s, _: &SplitPane, w, cx| s.split(w, cx)))
+            .on_action(cx.listener(|s, _: &OtherPane, w, cx| s.other(w, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|s, _, _, _| s.dragging = false),
+            )
+            .on_mouse_move(cx.listener(|s, e: &gpui::MouseMoveEvent, w, cx| {
+                if s.dragging && e.pressed_button == Some(MouseButton::Left) {
+                    let width = f32::from(w.viewport_size().width) - 8. - panes::inset(w);
+                    let pos = f32::from(e.position.x) - 4. - panes::inset(w);
+                    s.workspace.tabs[s.workspace.active].ratio =
+                        (pos / width).max(300. / width).min(1. - 300. / width);
+                    cx.notify()
+                } else {
+                    s.dragging = false
+                }
+            }))
+            .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
+            .on_action(cx.listener(|s, _: &MoveAcross, w, cx| s.command("Move across", w, cx)))
+            .key_context(if self.conflict() {
+                "ConflictPrompt"
+            } else if self.modal() {
                 "OperationPrompt"
             } else {
                 "Anova"
@@ -119,6 +224,22 @@ impl Render for Shell {
                 cx.stop_propagation();
                 this.command("Cancel", window, cx)
             }))
+            .on_action(cx.listener(|this, _: &AddTab, w, cx| this.tab_action("AddTab", w, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.tab_action("CloseTab", w, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, w, cx| this.tab_action("NextTab", w, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, w, cx| this.tab_action("PrevTab", w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ReopenTab, w, cx| this.tab_action("ReopenTab", w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Tab1, w, cx| this.tab_action("Tab1", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab2, w, cx| this.tab_action("Tab2", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab3, w, cx| this.tab_action("Tab3", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab4, w, cx| this.tab_action("Tab4", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab5, w, cx| this.tab_action("Tab5", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab6, w, cx| this.tab_action("Tab6", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab7, w, cx| this.tab_action("Tab7", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab8, w, cx| this.tab_action("Tab8", w, cx)))
+            .on_action(cx.listener(|this, _: &Tab9, w, cx| this.tab_action("Tab9", w, cx)))
             .capture_any_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
                 if this.modal() {
                     return;
@@ -161,19 +282,25 @@ impl Render for Shell {
             .bg(t.canvas)
             .text_color(t.text)
             .text_size(Tokens::TEXT)
-            .child(self.tab_bar(t))
-            .child(self.navigation(t, cx))
-            .child(chrome::command_bar(t, self.options.show_hidden, cx))
+            .child(self.tab_bar(t, window, cx))
+            .when(!dual, |d| {
+                d.child(self.navigation(self.theme, false, t, cx))
+            })
+            .child(chrome::command_bar(t, self.options.show_hidden, dual, cx))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.sidebar(t, cx))
-                    .child(self.file_browser(t, window, cx)),
+                    .when(!dual, |d| {
+                        d.child(self.sidebar(t, cx))
+                            .child(self.file_browser(self, t, window, cx))
+                    })
+                    .when(dual, |d| d.children(self.pair(t, window, cx))),
             )
             .child(self.task_panel(t, cx))
             .child(self.status(t))
             .children(self.overlay(t, cx))
+            .into_any_element()
     }
 }

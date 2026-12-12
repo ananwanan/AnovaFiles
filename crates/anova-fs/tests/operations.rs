@@ -528,3 +528,106 @@ fn queue_memory_and_navigation() {
     assert!(root.path().join("pending (2)").is_file());
     assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn transfer_owns_inputs_after_close_and_never_changes_clipboard() -> std::io::Result<()> {
+    let d = tempdir()?;
+    let source = d.path().join("source");
+    fs::write(&source, b"original")?;
+    let mut dest = d.path().join("first");
+    fs::create_dir(&dest)?;
+    let mut workspace = Workspace::new(PaneId(1));
+    workspace.tabs.push(Tab {
+        id: TabId(2),
+        panes: vec![PaneId(2)],
+        ratio: 0.5,
+        side: 0,
+    });
+    let (mut worker, events) = Operations::spawn()?;
+    let (id, _) = worker.submit(Transfer(
+        selected(&[&source]),
+        ClipboardMode::Copy,
+        dest.clone(),
+    ))?;
+    let dest_file = dest.join("source");
+    dest = d.path().join("second");
+    fs::create_dir(&dest)?;
+    workspace.close(TabId(1));
+    loop {
+        let TaskEvent(actual, event) = events.recv_blocking().unwrap();
+        assert_eq!(actual, id);
+        if let Message::Finished(result) = event {
+            assert!(result.clipboard.is_none());
+            assert!(result.affects(Some(&Location(dest_file.parent().unwrap().into()))));
+            assert!(!result.affects(Some(&Location(dest.clone()))));
+            break;
+        }
+    }
+    assert_eq!(fs::read(&dest_file)?, b"original");
+    assert!(!dest.join("source").exists());
+    fs::write(dest.join("source"), b"existing")?;
+    let result = run(
+        Transfer(selected(&[&source]), ClipboardMode::Cut, dest.clone()),
+        KeepBoth,
+    );
+    assert!(result.clipboard.is_none());
+    assert!(result.affects(Some(&Location(d.path().into()))));
+    assert!(result.affects(Some(&Location(dest.clone()))));
+    assert!(!source.exists());
+    assert_eq!(fs::read(dest.join("source"))?, b"existing");
+    assert_eq!(fs::read_dir(dest)?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn conflict_is_bound_to_job_after_switch_and_close() -> std::io::Result<()> {
+    let d = tempdir()?;
+    let src = d.path().join("item");
+    fs::write(&src, b"new")?;
+    let dest = d.path().join("target");
+    fs::create_dir(&dest)?;
+    let target = dest.join("item");
+    fs::write(&target, b"existing")?;
+    let mut w = Workspace::new(PaneId(1));
+    w.tabs.push(Tab {
+        id: TabId(2),
+        panes: vec![PaneId(2)],
+        ratio: 0.5,
+        side: 0,
+    });
+    let (mut ops, events) = Operations::spawn()?;
+    let (id, _) = ops.submit(Transfer(
+        selected(&[&src]),
+        ClipboardMode::Copy,
+        dest.clone(),
+    ))?;
+    let mut replied = false;
+    loop {
+        let TaskEvent(actual, event) = events.recv_blocking().unwrap();
+        assert_eq!(actual, id);
+        match event {
+            Message::Progress(_) => {}
+            Message::Conflict(c) => {
+                w.active = 1;
+                w.close(TabId(1));
+                assert_eq!(*w.focused(), PaneId(2));
+                assert_eq!((c.source, c.target), (src.clone(), target.clone()));
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: KeepBoth,
+                        all: false,
+                    })
+                    .unwrap();
+                replied = true;
+            }
+            Message::Finished(result) => {
+                assert!(replied && result.clipboard.is_none());
+                assert_eq!(result.state, TaskState::Completed);
+                break;
+            }
+        }
+    }
+    assert_eq!(fs::read(target)?, b"existing");
+    assert_eq!(fs::read(dest.join("item (2)"))?, b"new");
+    Ok(())
+}

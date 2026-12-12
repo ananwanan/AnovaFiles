@@ -11,64 +11,173 @@ use gpui_component::{
 use crate::{Shell, ThemeMode};
 
 impl Shell {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let address =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Enter an absolute folder path"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Filter filenames"));
-        cx.subscribe_in(&address, window, |this, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let value = input.read(cx).value();
-                match address_path(PathBuf::from(value.as_ref())) {
-                    Ok(location) => {
-                        this.navigate(Navigation::Open(location), cx);
-                        this.files_focus.focus(window);
-                    }
-                    Err(error) => {
-                        this.listing_notice = Some(error.to_string());
-                        cx.notify();
+    pub(crate) fn new(
+        store: Option<crate::storage::Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let ready = store.is_none();
+        if let Some(store) = &store {
+            let initial = store.initial.clone();
+            let errors = store.errors.clone();
+            cx.spawn_in(window, async move |shell, cx| {
+                let state = initial
+                    .recv()
+                    .await
+                    .unwrap_or_else(|_| Err(std::io::Error::other("Session reader stopped")));
+                let _ = cx.update(|w, cx| {
+                    shell.update(cx, |s, cx| {
+                        s.ready = true;
+                        match state {
+                            Ok(Some(session)) => {
+                                if session.light {
+                                    s.toggle_theme(w, cx)
+                                }
+                                s.workspace.tabs.clear();
+                                for t in session.tabs {
+                                    s.append(t, w, cx)
+                                }
+                                s.workspace.active = session.active;
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                s.store = None;
+                                s.places_notice =
+                                    Some(format!("Session unavailable, saving disabled: {e}"))
+                            }
+                        }
+                        s.resume(w, cx);
+                    })
+                });
+                while let Ok(e) = errors.recv().await {
+                    if shell
+                        .update(cx, |s, cx| {
+                            s.places_notice = Some(format!("Save session: {e}"));
+                            cx.notify()
+                        })
+                        .is_err()
+                    {
+                        break;
                     }
                 }
+            })
+            .detach();
+        }
+        let mut lanes = [None, None];
+        let mut tasks = vec![];
+        let mut load = LoadState::Loading;
+        for (side, lane) in lanes.iter_mut().enumerate() {
+            match Worker::lane(side == 0) {
+                Ok((worker, events)) => {
+                    let updates = cx.spawn_in(window, async move |shell, cx| {
+                        while let Ok(update) = events.recv().await {
+                            if cx
+                                .update(|window, cx| {
+                                    shell.update(cx, |this, cx| this.apply(update, window, cx))
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                            // Yield between batches even when the output queue is full.
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(1))
+                                .await;
+                        }
+                    });
+                    *lane = Some(worker);
+                    tasks.push(updates);
+                }
+                Err(error) => {
+                    load = LoadState::Failed(format!("Start filesystem worker: {error}"));
+                }
             }
-        })
-        .detach();
-        cx.subscribe_in(&search, window, |this, input, event, _, cx| {
-            if matches!(event, InputEvent::Change) {
+        }
+        let pane = Self::pane(anova_core::PaneId(1), load, None, window, cx);
+        pane.files_focus.focus(window);
+        Self {
+            store,
+            ready,
+            editors: Vec::new(),
+            last: None,
+            closed: Default::default(),
+            dragging: false,
+            tab_menu: None,
+            writes: crate::commands::Writes::new(window, cx),
+            theme: ThemeMode::Dark,
+            places_notice: None,
+            lanes,
+            _updates: tasks,
+            bookmarks: Vec::new(),
+            workspace: anova_core::Workspace::new(pane),
+        }
+    }
+    pub(crate) fn pane(
+        id: anova_core::PaneId,
+        load: LoadState,
+        editors: Option<crate::Editors>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> crate::Pane {
+        let placeholders = ["Enter an absolute folder path", "Filter filenames"];
+        let [address, search] = if let Some(pair) = editors {
+            for (entity, hint) in pair.iter().zip(placeholders) {
+                entity.update(cx, |state, cx| {
+                    *state = InputState::new(window, cx).placeholder(hint)
+                });
+            }
+            pair
+        } else {
+            placeholders.map(|hint| cx.new(|cx| InputState::new(window, cx).placeholder(hint)))
+        };
+        let address_events =
+            cx.subscribe_in(&address, window, move |this, input, event, window, cx| {
+                if this.id == id && matches!(event, InputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value();
+                    match address_path(PathBuf::from(value.as_ref())) {
+                        Ok(location) => {
+                            this.navigate(Navigation::Open(location), cx);
+                            this.files_focus.focus(window);
+                        }
+                        Err(error) => {
+                            this.listing_notice = Some(error.to_string());
+                            cx.notify();
+                        }
+                    }
+                }
+            });
+        let search_events = cx.subscribe_in(&search, window, move |this, input, event, _, cx| {
+            if this.id == id && matches!(event, InputEvent::Change) {
                 this.options.query = input.read(cx).value().to_lowercase();
                 this.project(cx);
             }
-        })
-        .detach();
+        });
         let files_focus = cx.focus_handle().tab_stop(true);
-        files_focus.focus(window);
-        let (worker, updates, load) = match Worker::spawn() {
-            Ok((worker, events)) => {
-                let updates = cx.spawn_in(window, async move |shell, cx| {
-                    while let Ok(update) = events.recv().await {
-                        if cx
-                            .update(|window, cx| {
-                                shell.update(cx, |this, cx| this.apply(update, window, cx))
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                        // Yield between batches even when the output queue is full.
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(1))
-                            .await;
-                    }
-                });
-                (Some(worker), Some(updates), LoadState::Loading)
-            }
-            Err(error) => (
-                None,
-                None,
-                LoadState::Failed(format!("Start filesystem worker: {error}")),
-            ),
-        };
-        Self {
-            writes: crate::commands::Writes::new(window, cx),
-            theme: ThemeMode::Dark,
+
+        let listeners = [
+            files_focus.clone(),
+            address.read(cx).focus_handle(cx),
+            search.read(cx).focus_handle(cx),
+        ]
+        .iter()
+        .map(|handle| {
+            let focused = handle.clone();
+            cx.on_focus(handle, window, move |s, _, cx| {
+                let tab = &mut s.workspace.tabs[s.workspace.active];
+                if let Some(side) = tab.panes.iter().position(|p| p.id == id) {
+                    tab.side = side;
+                    tab.panes[side].last_focus = focused.clone();
+                    cx.notify()
+                }
+            })
+        })
+        .chain([address_events, search_events])
+        .collect();
+        crate::Pane {
+            _focus: listeners,
+            id,
+            refresh: false,
+            select: None,
             history: Default::default(),
             selection: Default::default(),
             options: Default::default(),
@@ -76,18 +185,18 @@ impl Shell {
             source: None,
             load,
             listing_notice: None,
-            places_notice: None,
+
             pending: None,
             enumerating: false,
             refreshing: false,
             projecting: false,
             generation: Default::default(),
-            worker,
-            _updates: updates,
-            bookmarks: Vec::new(),
+
             address,
             search,
+            last_focus: files_focus.clone(),
             files_focus,
+            restore_row: None,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -104,7 +213,8 @@ impl Shell {
         Theme::change(mode, Some(window), cx);
         cx.notify();
     }
-
+}
+impl crate::Pane {
     pub(crate) fn parent(&self) -> Option<Location> {
         self.history
             .current()?
@@ -113,39 +223,67 @@ impl Shell {
             .filter(|path| path.is_absolute())
             .map(|path| Location(path.to_owned()))
     }
-
+}
+impl Shell {
     pub(crate) fn navigate(&mut self, navigation: Navigation, cx: &mut Context<Self>) {
+        let side = self.workspace.current().side;
+        self.open(side, navigation, cx);
+    }
+    pub(crate) fn open(&mut self, side: usize, navigation: Navigation, cx: &mut Context<Self>) {
+        let pane = &mut self.workspace.tabs[self.workspace.active].panes[side];
+        pane.navigate(navigation, &mut self.lanes[side], cx)
+    }
+    pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
+        let side = self.workspace.current().side;
+        self.workspace
+            .focused_mut()
+            .project(&mut self.lanes[side], cx)
+    }
+}
+impl crate::Pane {
+    pub(crate) fn navigate(
+        &mut self,
+        navigation: Navigation,
+        lane: &mut Option<Worker>,
+        cx: &mut Context<Shell>,
+    ) {
         let Some(location) = self.history.target(&navigation).cloned() else {
             return;
         };
-        if let Some(worker) = self.worker.as_mut() {
-            self.refreshing = self.history.current() == Some(&location);
+        if let Some(worker) = lane.as_mut() {
+            self.refreshing = self.history.current() == Some(&location) && self.source.is_some();
             self.pending = Some(navigation);
             self.enumerating = true;
             self.projecting = false;
             self.listing_notice = None;
             self.load = LoadState::Loading;
-            worker.submit(
+            worker.schedule(
+                self.id,
                 self.generation.advance(),
                 Work::Open(location, self.options.clone()),
             );
             cx.notify();
+        } else {
+            self.load = LoadState::Failed("Browser worker unavailable".into());
+            cx.notify()
         }
     }
 
-    pub(crate) fn project(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn project(&mut self, lane: &mut Option<Worker>, cx: &mut Context<Shell>) {
         if !self.enumerating
-            && let (Some(worker), Some(entries)) = (&mut self.worker, &self.source)
+            && let (Some(worker), Some(entries)) = (lane, &self.source)
         {
             self.projecting = true;
-            worker.submit(
+            worker.schedule(
+                self.id,
                 self.generation.advance(),
                 Work::Project(entries.clone(), self.options.clone()),
             );
         }
         cx.notify();
     }
-
+}
+impl Shell {
     fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
         if update.id == RequestId::default() {
             if let Event::Bookmarks(places) = update.event {
@@ -157,35 +295,76 @@ impl Shell {
                         }
                     }
                 }
-                if self.pending.is_none() && self.history.current().is_none() {
-                    if let Some(place) = self
+                if self.ready
+                    && let Some(place) = self
                         .bookmarks
                         .iter()
-                        .find(|place| place.label == "Home")
+                        .find(|b| b.label == "Home")
                         .or_else(|| self.bookmarks.first())
-                    {
-                        self.navigate(Navigation::Open(place.location.clone()), cx);
-                    } else {
-                        self.load = LoadState::Idle;
+                {
+                    let home = place.location.clone();
+                    for side in 0..self.workspace.current().panes.len() {
+                        let p = &self.workspace.current().panes[side];
+                        if p.pending.is_none() && p.history.current().is_none() {
+                            self.open(side, Navigation::Open(home.clone()), cx)
+                        }
                     }
                 }
                 cx.notify();
             }
             return;
         }
-        let Some(event) = update.for_request(self.generation) else {
+        let active = self.workspace.active;
+        let Some(side) = self
+            .workspace
+            .current()
+            .panes
+            .iter()
+            .position(|p| update.matches(p.id, p.generation))
+        else {
+            cx.background_executor()
+                .spawn(async move { drop(update) })
+                .detach();
             return;
         };
+        self.workspace.tabs[active].panes[side].apply_event(
+            update.event,
+            &mut self.lanes[side],
+            window,
+            cx,
+        )
+    }
+}
+impl crate::Pane {
+    fn apply_event(
+        &mut self,
+        event: Event,
+        lane: &mut Option<Worker>,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
         match event {
             Event::Bookmarks(_) => return,
             Event::Opened => {
-                if let Some(navigation) = self.pending.take() {
+                let navigation_kind = self.pending.take();
+                if let Some(navigation) = navigation_kind.clone() {
+                    if self.history.target(&navigation) != self.history.current() {
+                        self.select = None
+                    }
                     self.history.commit(navigation);
                 }
                 if !self.refreshing {
-                    self.selection.clear();
-                    self.source = None;
-                    self.view = DirectoryView::default();
+                    if !matches!(navigation_kind, Some(Navigation::Refresh)) {
+                        self.restore_row = None;
+                        let selection = std::mem::take(&mut self.selection);
+                        cx.background_executor()
+                            .spawn(async move { drop(selection) })
+                            .detach();
+                    }
+                    let previous = (self.source.take(), std::mem::take(&mut self.view));
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach();
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
                 if let Some(location) = self.history.current()
@@ -195,8 +374,8 @@ impl Shell {
                     self.address
                         .update(cx, |input, cx| input.set_value(value, window, cx));
                 }
-                if std::mem::take(&mut self.writes.refresh) {
-                    self.navigate(Navigation::Refresh, cx);
+                if std::mem::take(&mut self.refresh) {
+                    self.navigate(Navigation::Refresh, lane, cx);
                 }
             }
             Event::Batch(batch) if !self.refreshing => {
@@ -207,7 +386,11 @@ impl Shell {
             Event::Batch(_) => {}
             Event::Failed(error) => {
                 self.pending = None;
-                self.writes.refresh = false;
+                if std::mem::take(&mut self.refresh) && self.history.current().is_some() {
+                    self.navigate(Navigation::Refresh, lane, cx);
+                    self.listing_notice = Some(error.to_string());
+                    return;
+                }
                 self.enumerating = false;
                 self.load = LoadState::Failed(error.to_string());
             }
@@ -218,7 +401,11 @@ impl Shell {
                 options,
             } => {
                 self.enumerating = false;
-                self.source = Some(entries);
+                if let Some(previous) = self.source.replace(entries) {
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach()
+                }
                 self.load = if let Some(error) = warnings.first {
                     LoadState::Partial {
                         count: warnings.count,
@@ -228,26 +415,35 @@ impl Shell {
                     LoadState::Ready
                 };
                 if options == self.options {
-                    self.install_view(view);
+                    self.install_view(view, cx);
                 } else {
-                    self.project(cx);
+                    cx.background_executor()
+                        .spawn(async move { drop(view) })
+                        .detach();
+                    self.project(lane, cx);
                 }
             }
             Event::Projected(view) => {
                 self.projecting = false;
-                self.install_view(view);
+                self.install_view(view, cx);
             }
         }
         cx.notify();
     }
 
-    fn install_view(&mut self, view: DirectoryView) {
+    fn install_view(&mut self, view: DirectoryView, cx: &mut Context<Shell>) {
+        if let Some(row) = self.restore_row.take() {
+            self.scroll.scroll_to_item_strict(
+                row.min(view.entries.len().saturating_sub(1)),
+                ScrollStrategy::Top,
+            )
+        }
         self.selection.retain(|entry| {
             view.index(entry)
                 .and_then(|index| view.entries.get(index))
                 .cloned()
         });
-        if let Some(path) = self.writes.select.take()
+        if let Some(path) = self.select.take()
             && let Some(index) = view.indexes.get(&anova_core::FileEntry {
                 id: anova_core::EntryId(path),
                 name: Default::default(),
@@ -261,6 +457,40 @@ impl Shell {
             self.selection.select(entry.clone(), false);
             self.scroll.scroll_to_item(*index, ScrollStrategy::Top);
         }
-        self.view = view;
+        let old = std::mem::replace(&mut self.view, view);
+        cx.background_executor()
+            .spawn(async move { drop(old) })
+            .detach();
+    }
+}
+
+impl Shell {
+    pub fn persist(&mut self) {
+        let Some(store) = &self.store else { return };
+        let light = matches!(self.theme, ThemeMode::Light);
+        let w = &self.workspace;
+        if self.last.as_ref().is_some_and(|s| {
+            s.light == light
+                && s.active == w.active
+                && s.tabs.len() == w.tabs.len()
+                && s.tabs.iter().zip(&w.tabs).all(|(a, b)| {
+                    a.side == b.side
+                        && a.ratio == b.ratio
+                        && a.panes.len() == b.panes.len()
+                        && a.panes
+                            .iter()
+                            .zip(&b.panes)
+                            .all(|(x, y)| x.history == y.history && x.options == y.options)
+                })
+        }) {
+            return;
+        }
+        let session = anova_core::Session {
+            tabs: w.tabs.iter().map(Self::saved_tab).collect(),
+            active: w.active,
+            light,
+        };
+        let _ = store.changes.force_send(session.clone());
+        self.last = Some(session)
     }
 }

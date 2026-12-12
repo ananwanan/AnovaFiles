@@ -6,7 +6,7 @@ Native GPU-rendered desktop UI; responsive interactions even under slow I/O; loc
 
 ## Interface
 
-Use a compact Zed-inspired design, dark and light themes, restrained borders and semantic design tokens. The shell consists of a title bar, tab strip, navigation controls (back, forward, up, refresh), editable breadcrumb/address field, search field, command toolbar, sidebar (Home, pinned folders, drives, network), central browser and status bar. Details view includes Name, Modified, Type, Size. Future layouts: icon grid with thumbnails, dual independent panes and optional preview panel. Support resize, DPI, keyboard focus, accessible names, meaningful empty/loading/error states and localized strings. Do not simulate real capabilities in production.
+Use a compact Zed-inspired design, dark and light themes, restrained borders and semantic design tokens. The shell consists of a title bar, tab strip, navigation controls (back, forward, up, refresh), editable breadcrumb/address field, search field, command toolbar, sidebar (Home, pinned folders, drives, network), central browser and status bar. Details view includes Name, Modified, Type, Size. Future layouts: icon grid with thumbnails and optional preview panel. Support resize, DPI, keyboard focus, accessible names, meaningful empty/loading/error states and localized strings. Do not simulate real capabilities in production.
 
 ## Workspace boundaries
 
@@ -28,14 +28,14 @@ for metadata. Opening a link to a directory requires explicit navigation.
 Metadata races are reported as partial failures. Available size totals cover
 visible regular files with size metadata.
 
-A single worker owns blocking enumeration, filtering and sorting. Its mailbox
+Each visible pane has a lane for enumeration, filtering and sorting. Its mailbox
 holds one pending request; replacement cancels active and queued work. Its
 output holds four events, with up to 512 entries per batch. GPUI yields between
-batches, rejects stale results by request ID, and renders only the visible
+batches, rejects stale results by pane and request ID, and renders only the visible
 `uniform_list` range. Initial rows arrive in enumeration order; the completed
 projection sorts folders first. The file scrollbar shares the virtual list's
 scroll handle. Wheel line distances use the detail-row height, and mouse Back
-and Forward buttons dispatch the existing history commands. A separate worker projection handles changes
+and Forward buttons dispatch the existing history commands. A projection job on the same lane handles changes
 to filters and sorting against the latest complete snapshot. Refresh keeps the
 previous listing visible through the handoff and reconciles selection by path.
 
@@ -116,3 +116,72 @@ by the resulting native path if visible.
   FOFX_RECYCLEONDELETE and refuse unsupported drives and Shell paths. There
   is no automatic permanent-delete fallback. Permanent removal is a separate
   confirmed command. ShellExecuteW receives the native path directly for Open.
+
+## M3 workspace and lifecycle
+
+The window owns the theme, places, session writer, operation worker and task
+strip, prompts and private clipboard. Its workspace owns an ordered list of
+tabs with a stable ID, active side and divider ratio. Each tab has one or two
+panes. Each pane owns its current location and history, options, directory
+snapshot and projection, selection and anchor, generation, pending transition,
+errors, scroll handle, editors and last focus. IDs come from a monotonic
+window allocator. Reordering changes presentation order only. Duplicate and
+reopen allocate new IDs, copy lightweight settings and start fresh selection.
+Closing the last tab uses the native window close policy. Pending tasks
+receive cancellation first. An idle window saves its session and exits. The strip pages around the active tab.
+
+The two window-owned browsing threads serve left and right respectively.
+Each accepts one pending replacement and publishes at most four queued events
+including batches of at most 512 entries. Only visible panes can submit.
+A new request cancels its lane's prior token. A tab change cancels both lanes,
+invalidates their generations and reopens the new visible folders. Closing
+the right side releases only its lane. Late events require a matching live
+PaneId and generation, even when both panes have the same location. Discovery
+is a window event on lane zero. No thread joins run during GUI dispatch.
+
+Suspension evicts every inactive projection, index and source. Large old
+views and stale completions are dropped on the background executor. A pane
+retains at most 2,048 selected entries across suspension and reconciles by
+native identity on completion. Larger selections clear on suspension. Scroll
+restores by approximate row, so a reordered directory can show different
+files. Closed tabs retain only ten lightweight layouts. The editor pool
+reuses GPUI Component 0.5.1 entities because their context menus retain a
+strong editor reference. Each reuse installs fresh state and subscriptions.
+At most 200 open pane editor pairs are needed, plus the startup placeholder.
+The two visible directories, queued events and in-flight operations can
+still consume significant memory. There is no fixed byte ceiling.
+
+Split view reserves 300 logical pixels per side at supported window sizes.
+It hides the sidebar below 1,024 logical pixels. Pane-scoped element IDs
+separate identical paths. Focus changes and mouse capture activate the pane
+before list commands. The window toolbar and status follow the active side.
+
+## Transfers and recovery
+
+A direct transfer owns an immutable selection snapshot and destination.
+The serial M2 worker builds a private path set and executes the existing
+paste path, suppressing clipboard publication. Pending jobs record the
+source PaneId. Task-scoped conflict replies survive tab switches and closure.
+Completion checks affected parents against current and pending paths across
+all tabs. Visible matches refresh, pending opens defer refresh, and hidden
+panes reload on activation. Only a surviving origin at the relevant location
+receives a create or rename selection. Matching remains lexical. Aliases
+and external changes may require F5.
+
+The Windows store reads %LOCALAPPDATA%\AnovaFiles\session.json on its own
+thread. JSON v1 stores light, active and ordered tabs with side, ratio and
+one or two panes. A pane stores paths as arrays of UTF-16 code units, cursor,
+column (0 Name, 1 Modified, 2 Kind, 3 Size), descending, hidden and query.
+An empty history requests Home. Histories retain the latest 32 entries,
+including the current path and any forward entries. The reader limits input
+to 8 MiB, 100 tabs, 32,767 units per absolute path and 32,768 bytes per query.
+Only the selected tab starts enumeration. A missing location displays an
+error and can be retried or replaced. Invalid or future data stays untouched
+and disables saves until the file is repaired or moved aside.
+
+A single pending save slot coalesces updates. The writer stages in the same
+directory, syncs the file and persists by replacement. A partial temporary
+file is ignored. Normal shutdown drains the writer after the GPUI loop.
+A crash can lose the latest edits. Concurrent processes use last-writer-wins.
+No operations, prompts, clipboard, selections, full snapshots, closed tabs or
+editor undo data are serialized. The file is local and unencrypted.

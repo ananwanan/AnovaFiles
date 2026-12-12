@@ -50,6 +50,7 @@ pub enum FileOperation {
     },
     Rename(PathBuf, String),
     Clipboard(SelectionSnapshot, ClipboardMode),
+    Transfer(SelectionSnapshot, ClipboardMode, PathBuf),
     Paste(ClipboardState, PathBuf),
     Delete(SelectionSnapshot, DeleteMode),
     Open(PathBuf),
@@ -87,4 +88,10 @@ pub struct TaskResult {
     pub errors: Vec<OperationError>,
     pub select: Option<PathBuf>,
     pub clipboard: Option<ClipboardState>,
+}
+
+impl TaskResult {
+    pub fn affects(&self, location: Option<&crate::Location>) -> bool {
+        location.is_some_and(|l| self.affected.contains(&l.0))
+    }
 }

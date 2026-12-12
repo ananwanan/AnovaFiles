@@ -338,3 +338,37 @@ fn measure_directory(root: &Path, count: usize) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn two_bounded_lanes_do_not_cross_cancel_or_reuse_closed_ids() -> io::Result<()> {
+    use anova_core::PaneId;
+    let d = tempfile::tempdir()?;
+    let (mut a, ea) = Worker::lane(false)?;
+    let (mut b, eb) = Worker::lane(false)?;
+    assert_eq!((ea.capacity(), eb.capacity()), (Some(4), Some(4)));
+    let work = || Work::Open(Location(d.path().into()), ViewOptions::default());
+    let mut id = RequestId::default();
+    let old = id.advance();
+    b.schedule(PaneId(3), old, work());
+    a.schedule(PaneId(1), old, work());
+    let retired = next(&ea);
+    assert!(!retired.matches(PaneId(2), old));
+    for _ in 0..1000 {
+        a.schedule(PaneId(2), id.advance(), work())
+    }
+    assert!(!retired.matches(PaneId(1), id));
+    let start = Instant::now();
+    loop {
+        let e = next(&ea);
+        if e.matches(PaneId(2), id) && matches!(e.event, Event::Complete { .. }) {
+            break;
+        }
+    }
+    eprintln!("Supersession to final empty listing: {:?}", start.elapsed());
+    for _ in 0..2 {
+        assert!(next(&eb).matches(PaneId(3), old))
+    }
+    drop((a, b));
+    assert!(ea.is_closed() && eb.is_closed());
+    Ok(())
+}

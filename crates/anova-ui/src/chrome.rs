@@ -7,44 +7,24 @@ use crate::{
     theme::{ThemeMode, Tokens},
 };
 
-impl Shell {
-    pub(crate) fn tab_bar(&self, t: Tokens) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .gap(Tokens::GAP)
-            .px(Tokens::GUTTER)
-            .h(px(44.0))
-            .flex_shrink_0()
-            .bg(t.panel)
-            .border_b_1()
-            .border_color(t.border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(Tokens::GAP)
-                    .h(Tokens::TOOL)
-                    .px(px(10.0))
-                    .rounded(Tokens::RADIUS)
-                    .bg(t.selection)
-                    .child(div().text_color(t.accent).child("⌂"))
-                    .child("Local Files")
-                    .child(disabled("×", t)),
-            )
-            .child(disabled("+", t))
-    }
-
-    pub(crate) fn navigation(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme_label = match self.theme {
+impl crate::Pane {
+    pub(crate) fn navigation(
+        &self,
+        theme: ThemeMode,
+        compact: bool,
+        t: Tokens,
+        cx: &mut Context<Shell>,
+    ) -> impl IntoElement + use<> {
+        let theme_label = match theme {
             ThemeMode::Dark => "Light mode",
             ThemeMode::Light => "Dark mode",
         };
         div()
+            .id(("nav", self.id.0 as usize))
             .flex()
             .items_center()
-            .gap(Tokens::GAP)
-            .px(Tokens::GUTTER)
+            .gap(px(if compact { 1. } else { 8. }))
+            .px(px(if compact { 4. } else { 16. }))
             .h(px(52.0))
             .flex_shrink_0()
             .bg(t.surface)
@@ -81,21 +61,23 @@ impl Shell {
             )
             .child(
                 div()
-                    .min_w(px(150.0))
+                    .min_w_0()
                     .flex_1()
                     .child(Input::new(&self.address).small()),
             )
-            .child(
-                div()
-                    .w(px(185.0))
-                    .flex_shrink_0()
-                    .child(Input::new(&self.search).small()),
-            )
-            .child(
-                button("theme", theme_label, t).on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_theme(window, cx);
-                })),
-            )
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .w(px(185.0))
+                        .flex_shrink_0()
+                        .child(Input::new(&self.search).small()),
+                )
+                .child(button("theme", theme_label, t).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.toggle_theme(window, cx);
+                    },
+                )))
+            })
     }
 
     fn navigation_button(
@@ -105,8 +87,8 @@ impl Shell {
         enabled: bool,
         command: Navigation,
         t: Tokens,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+        cx: &mut Context<Shell>,
+    ) -> impl IntoElement + use<> {
         if enabled {
             button(id, label, t)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -117,7 +99,8 @@ impl Shell {
             disabled(label, t).into_any_element()
         }
     }
-
+}
+impl Shell {
     pub(crate) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("locations")
@@ -160,7 +143,12 @@ impl Shell {
     }
 }
 
-pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> impl IntoElement {
+pub(crate) fn command_bar(
+    t: Tokens,
+    hidden: bool,
+    dual: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -172,6 +160,12 @@ pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> i
         .border_b_1()
         .border_color(t.border)
         .children(crate::commands::TOOLS.map(|label| crate::commands::command_button(label, t, cx)))
+        .when(dual, |d| {
+            d.children(
+                ["Copy across", "Move across"]
+                    .map(|label| crate::commands::command_button(label, t, cx)),
+            )
+        })
         .child(div().flex_1())
         .child(
             button(
