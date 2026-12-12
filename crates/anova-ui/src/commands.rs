@@ -41,7 +41,12 @@ impl Writes {
                 .unwrap_or(true)
         });
         let mut notice = String::new();
-        let worker = match Operations::spawn() {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let owner = window.window_handle().ok().and_then(|h| match h.as_raw() {
+            RawWindowHandle::Win32(v) => Some(v.hwnd.get()),
+            _ => None,
+        });
+        let worker = match Operations::with_owner(owner) {
             Ok((worker, events)) => {
                 cx.spawn_in(window, async move |shell, cx| {
                     while let Ok(event) = events.recv().await {
@@ -316,9 +321,12 @@ impl Shell {
                     .any(|j| matches!(j.1, "Cut" | "Copy" | "Paste"))
                 {
                     self.writes.notice = "Wait for clipboard task".into()
-                } else if let (Some(b), Some(l)) = (&self.writes.clipboard, self.history.current())
-                {
-                    self.submit(label, FileOperation::Paste(b.clone(), l.0.clone()), cx)
+                } else if let Some(l) = self.history.current() {
+                    self.submit(
+                        label,
+                        FileOperation::PasteSystem(l.0.clone(), anova_fs::sequence()),
+                        cx,
+                    )
                 } else {
                     self.writes.notice = "Clipboard empty".into()
                 }

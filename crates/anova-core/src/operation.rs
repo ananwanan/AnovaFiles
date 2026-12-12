@@ -52,6 +52,7 @@ pub enum FileOperation {
     Clipboard(SelectionSnapshot, ClipboardMode),
     Transfer(SelectionSnapshot, ClipboardMode, PathBuf),
     Paste(ClipboardState, PathBuf),
+    PasteSystem(PathBuf, u32),
     Delete(SelectionSnapshot, DeleteMode),
     Open(PathBuf),
 }

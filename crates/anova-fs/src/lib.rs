@@ -3,6 +3,8 @@
 mod windows;
 #[cfg(windows)]
 pub use windows::artwork;
+#[cfg(windows)]
+pub use windows::clipboard::sequence;
 mod worker;
 
 pub use worker::*;
