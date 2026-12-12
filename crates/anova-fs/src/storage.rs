@@ -1,0 +1,213 @@
+use anova_core::*;
+use async_channel::{Receiver, Sender};
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::windows::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
+    thread,
+};
+const LIMIT: u64 = 8 * 1024 * 1024;
+#[derive(Serialize, Deserialize)]
+struct Disk {
+    version: u32,
+    light: bool,
+    active: usize,
+    tabs: Vec<Page>,
+}
+#[derive(Serialize, Deserialize)]
+struct Page {
+    side: usize,
+    ratio: f32,
+    panes: Vec<Browser>,
+}
+#[derive(Serialize, Deserialize)]
+struct Browser {
+    paths: Vec<Vec<u16>>,
+    cursor: usize,
+    column: u8,
+    descending: bool,
+    hidden: bool,
+    query: String,
+}
+const COLUMNS: [SortColumn; 4] = [
+    SortColumn::Name,
+    SortColumn::Modified,
+    SortColumn::Kind,
+    SortColumn::Size,
+];
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid session")
+}
+impl Disk {
+    fn encode(s: Session) -> Self {
+        Self {
+            version: 1,
+            light: s.light,
+            active: s.active,
+            tabs: s
+                .tabs
+                .into_iter()
+                .map(|t| Page {
+                    side: t.side,
+                    ratio: t.ratio,
+                    panes: t
+                        .panes
+                        .into_iter()
+                        .map(|p| {
+                            let (paths, cursor) = p.history.entries();
+                            Browser {
+                                paths: paths
+                                    .iter()
+                                    .map(|l| l.0.as_os_str().encode_wide().collect())
+                                    .collect(),
+                                cursor,
+                                column: p.options.sort.column as u8,
+                                descending: p.options.sort.descending,
+                                hidden: p.options.show_hidden,
+                                query: p.options.query,
+                            }
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+    fn decode(self) -> io::Result<Session> {
+        if self.version != 1 {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if self.tabs.len() > 100 || self.active >= self.tabs.len() {
+            return Err(invalid());
+        }
+        let mut tabs = vec![];
+        for page in self.tabs {
+            if page.panes.len() > 2
+                || page.side >= page.panes.len()
+                || !(0.0..=1.0).contains(&page.ratio)
+            {
+                return Err(invalid());
+            }
+            let mut panes = vec![];
+            for b in page.panes {
+                if b.paths.len() > 32 || b.query.len() > 32768 {
+                    return Err(invalid());
+                }
+                let mut entries = vec![];
+                for path in b.paths {
+                    if path.len() > 32767 || path.contains(&0) {
+                        return Err(invalid());
+                    }
+                    entries.push(
+                        crate::address_path(OsString::from_wide(&path).into())
+                            .map_err(|_| invalid())?,
+                    );
+                }
+                panes.push(SavedPane {
+                    history: NavigationHistory::restore(entries, b.cursor).ok_or_else(invalid)?,
+                    options: ViewOptions {
+                        query: b.query,
+                        show_hidden: b.hidden,
+                        sort: SortState {
+                            column: *COLUMNS.get(b.column as usize).ok_or_else(invalid)?,
+                            descending: b.descending,
+                        },
+                    },
+                })
+            }
+            tabs.push(SavedTab {
+                panes,
+                ratio: page.ratio,
+                side: page.side,
+            })
+        }
+        Ok(Session {
+            tabs,
+            light: self.light,
+            active: self.active,
+        })
+    }
+}
+fn read(path: &Path) -> io::Result<Session> {
+    let mut buf = vec![];
+    File::open(path)?.take(LIMIT + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
+    serde_json::from_slice::<Disk>(&buf)
+        .map_err(|_| invalid())?
+        .decode()
+}
+fn save(path: &Path, state: Session) -> io::Result<()> {
+    let dir = path.parent().ok_or_else(invalid)?;
+    fs::create_dir_all(dir)?;
+    let data = serde_json::to_vec(&Disk::encode(state))?;
+    if data.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(&data)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+pub struct Store {
+    pub initial: Receiver<io::Result<Option<Session>>>,
+    pub changes: Sender<Session>,
+    pub errors: Receiver<io::Error>,
+}
+pub struct Flush(Sender<Session>, thread::JoinHandle<()>);
+impl Flush {
+    pub fn finish(self) {
+        self.0.close();
+        if self.1.join().is_err() {
+            eprintln!("Session writer stopped unexpectedly")
+        }
+    }
+}
+pub fn start() -> io::Result<(Store, Flush)> {
+    let (load, initial) = async_channel::bounded(1);
+    let (changes, saves) = async_channel::bounded(1);
+    let (report, errors) = async_channel::bounded(1);
+    let task = thread::Builder::new()
+        .name("anova-session".into())
+        .spawn(move || {
+            let Some(root) = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+            else {
+                let _ = load.try_send(Err(io::Error::other("LOCALAPPDATA unavailable")));
+                return;
+            };
+            let path = root.join("AnovaFiles/session.json");
+            let result = match read(&path) {
+                Ok(s) => Ok(Some(s)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            };
+            let writable = result.is_ok();
+            if load.try_send(result).is_err() || !writable {
+                return;
+            }
+            while let Ok(mut state) = saves.recv_blocking() {
+                thread::sleep(std::time::Duration::from_millis(90));
+                if let Ok(newer) = saves.try_recv() {
+                    state = newer
+                }
+                if let Err(e) = save(&path, state) {
+                    eprintln!("Session save failed: {e}");
+                    let _ = report.force_send(e);
+                }
+            }
+        })?;
+    Ok((
+        Store {
+            initial,
+            changes: changes.clone(),
+            errors,
+        },
+        Flush(changes, task),
+    ))
+}

@@ -117,12 +117,16 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
-    let shell = cx.new(|cx| Shell::new(window, cx));
+pub use anova_fs::storage;
+pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) -> Entity<Root> {
+    let shell = cx.new(|cx| Shell::new(store, window, cx));
     cx.new(|cx| Root::new(shell, window, cx))
 }
 
 struct Shell {
+    store: Option<storage::Store>,
+    ready: bool,
+    last: Option<anova_core::Session>,
     closed: std::collections::VecDeque<anova_core::SavedTab>,
     dragging: bool,
     tab_menu: Option<anova_core::TabId>,
@@ -173,6 +177,13 @@ struct Pane {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.ready {
+            return div()
+                .size_full()
+                .child("Opening session...")
+                .into_any_element();
+        }
+        self.persist();
         let t = Tokens::new(self.theme);
         let dual = self.workspace.current().panes.len() == 2;
         div()
@@ -284,5 +295,6 @@ impl Render for Shell {
             .child(self.task_panel(t, cx))
             .child(self.status(t))
             .children(self.overlay(t, cx))
+            .into_any_element()
     }
 }

@@ -11,7 +11,58 @@ use gpui_component::{
 use crate::{Shell, ThemeMode};
 
 impl Shell {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        store: Option<crate::storage::Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let ready = store.is_none();
+        if let Some(store) = &store {
+            let initial = store.initial.clone();
+            let errors = store.errors.clone();
+            cx.spawn_in(window, async move |shell, cx| {
+                let state = initial
+                    .recv()
+                    .await
+                    .unwrap_or_else(|_| Err(std::io::Error::other("Session reader stopped")));
+                let _ = cx.update(|w, cx| {
+                    shell.update(cx, |s, cx| {
+                        s.ready = true;
+                        match state {
+                            Ok(Some(session)) => {
+                                if session.light {
+                                    s.toggle_theme(w, cx)
+                                }
+                                s.workspace.tabs.clear();
+                                for t in session.tabs {
+                                    s.append(t, w, cx)
+                                }
+                                s.workspace.active = session.active;
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                s.store = None;
+                                s.places_notice =
+                                    Some(format!("Session unavailable, saving disabled: {e}"))
+                            }
+                        }
+                        s.resume(w, cx);
+                    })
+                });
+                while let Ok(e) = errors.recv().await {
+                    if shell
+                        .update(cx, |s, cx| {
+                            s.places_notice = Some(format!("Save session: {e}"));
+                            cx.notify()
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let mut lanes = [None, None];
         let mut tasks = vec![];
         let mut load = LoadState::Loading;
@@ -45,6 +96,9 @@ impl Shell {
         let pane = Self::pane(anova_core::PaneId(1), load, window, cx);
         pane.files_focus.focus(window);
         Self {
+            store,
+            ready,
+            last: None,
             closed: Default::default(),
             dragging: false,
             tab_menu: None,
@@ -224,16 +278,19 @@ impl Shell {
                         }
                     }
                 }
-                if self.pending.is_none() && self.history.current().is_none() {
-                    if let Some(place) = self
+                if self.ready
+                    && let Some(place) = self
                         .bookmarks
                         .iter()
-                        .find(|place| place.label == "Home")
+                        .find(|b| b.label == "Home")
                         .or_else(|| self.bookmarks.first())
-                    {
-                        self.navigate(Navigation::Open(place.location.clone()), cx);
-                    } else {
-                        self.load = LoadState::Idle;
+                {
+                    let home = place.location.clone();
+                    for side in 0..self.workspace.current().panes.len() {
+                        let p = &self.workspace.current().panes[side];
+                        if p.pending.is_none() && p.history.current().is_none() {
+                            self.open(side, Navigation::Open(home.clone()), cx)
+                        }
                     }
                 }
                 cx.notify();
@@ -365,5 +422,36 @@ impl crate::Pane {
             self.scroll.scroll_to_item(*index, ScrollStrategy::Top);
         }
         self.view = view;
+    }
+}
+
+impl Shell {
+    pub fn persist(&mut self) {
+        let Some(store) = &self.store else { return };
+        let light = matches!(self.theme, ThemeMode::Light);
+        let w = &self.workspace;
+        if self.last.as_ref().is_some_and(|s| {
+            s.light == light
+                && s.active == w.active
+                && s.tabs.len() == w.tabs.len()
+                && s.tabs.iter().zip(&w.tabs).all(|(a, b)| {
+                    a.side == b.side
+                        && a.ratio == b.ratio
+                        && a.panes.len() == b.panes.len()
+                        && a.panes
+                            .iter()
+                            .zip(&b.panes)
+                            .all(|(x, y)| x.history == y.history && x.options == y.options)
+                })
+        }) {
+            return;
+        }
+        let session = anova_core::Session {
+            tabs: w.tabs.iter().map(Self::saved_tab).collect(),
+            active: w.active,
+            light,
+        };
+        let _ = store.changes.force_send(session.clone());
+        self.last = Some(session)
     }
 }

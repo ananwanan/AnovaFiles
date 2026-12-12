@@ -16,6 +16,13 @@ fn main() -> ExitCode {
     let startup_failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let window_failed = startup_failed.clone();
     info!(version = env!("CARGO_PKG_VERSION"), "Starting AnovaFiles");
+    let (store, flush) = match anova_ui::storage::start() {
+        Ok((s, f)) => (Some(s), Some(f)),
+        Err(e) => {
+            error!(error=%e,"Session disabled");
+            (None, None)
+        }
+    };
     Application::new().run(move |cx: &mut App| {
         anova_ui::init(cx);
         let minimum = size(px(780.0), px(480.0));
@@ -42,7 +49,7 @@ fn main() -> ExitCode {
             },
             |window, cx| {
                 info!(scale = window.scale_factor(), "Initialized native window");
-                anova_ui::root(window, cx)
+                anova_ui::root(store, window, cx)
             },
         ) {
             Ok(_) => {
@@ -56,6 +63,9 @@ fn main() -> ExitCode {
             }
         }
     });
+    if let Some(f) = flush {
+        f.finish()
+    }
     info!("AnovaFiles exited");
     if startup_failed.get() {
         ExitCode::FAILURE

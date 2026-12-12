@@ -77,6 +77,12 @@ pub struct SavedPane {
     pub options: crate::ViewOptions,
 }
 #[derive(Clone, PartialEq)]
+pub struct Session {
+    pub tabs: Vec<SavedTab>,
+    pub active: usize,
+    pub light: bool,
+}
+#[derive(Clone, PartialEq)]
 pub struct SavedTab {
     pub panes: Vec<SavedPane>,
     pub side: usize,

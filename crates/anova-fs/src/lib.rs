@@ -106,6 +106,8 @@ mod tests {
 #[cfg(windows)]
 mod operations;
 #[cfg(windows)]
+pub mod storage;
+#[cfg(windows)]
 mod tasks;
 #[cfg(windows)]
 pub use tasks::*;
