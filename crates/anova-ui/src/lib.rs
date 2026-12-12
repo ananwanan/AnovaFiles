@@ -1,4 +1,5 @@
 mod chrome;
+mod commands;
 mod listing;
 mod session;
 mod theme;
@@ -33,6 +34,13 @@ actions!(
         Back,
         Forward,
         Parent,
+        CopyFiles,
+        CutFiles,
+        PasteFiles,
+        RenameItem,
+        RecycleItems,
+        DestroyItems,
+        NewItem,
     ]
 );
 
@@ -40,6 +48,13 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
+        KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
+        KeyBinding::new("ctrl-v", PasteFiles, Some("FileList")),
+        KeyBinding::new("f2", RenameItem, Some("FileList")),
+        KeyBinding::new("delete", RecycleItems, Some("FileList")),
+        KeyBinding::new("shift-delete", DestroyItems, Some("FileList")),
+        KeyBinding::new("ctrl-n", NewItem, Some("FileList")),
         KeyBinding::new("ctrl-shift-t", ToggleTheme, Some("Anova")),
         KeyBinding::new("ctrl-l", FocusAddress, Some("Anova")),
         KeyBinding::new("ctrl-f", FocusSearch, Some("Anova")),
@@ -64,6 +79,7 @@ pub fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 }
 
 struct Shell {
+    writes: commands::Writes,
     theme: ThemeMode,
     history: NavigationHistory,
     selection: SelectionState,
@@ -143,6 +159,8 @@ impl Render for Shell {
                     .child(self.sidebar(t, cx))
                     .child(self.file_browser(t, window, cx)),
             )
+            .child(self.task_panel(t, cx))
             .child(self.status(t))
+            .children(self.overlay(t, cx))
     }
 }

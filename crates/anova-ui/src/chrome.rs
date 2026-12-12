@@ -171,7 +171,7 @@ pub(crate) fn command_bar(t: Tokens, hidden: bool, cx: &mut Context<Shell>) -> i
         .bg(t.panel)
         .border_b_1()
         .border_color(t.border)
-        .children(["New", "Cut", "Copy", "Paste", "Delete"].map(|label| disabled(label, t)))
+        .children(crate::commands::TOOLS.map(|label| crate::commands::command_button(label, t, cx)))
         .child(div().flex_1())
         .child(
             button(

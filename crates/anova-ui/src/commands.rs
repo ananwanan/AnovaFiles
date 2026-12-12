@@ -1,0 +1,426 @@
+use crate::{Shell, Tokens, chrome::button};
+use anova_core::*;
+use anova_fs::{Cancel, Conflict, Message, Operations, TaskEvent};
+use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, div, prelude::*, px};
+use gpui_component::input::{Input, InputEvent, InputState};
+use std::{collections::VecDeque, path::PathBuf};
+
+pub const TOOLS: [&str; 6] = ["New", "Cut", "Copy", "Paste", "Rename", "Delete"];
+enum Prompt {
+    Menu(Point<Pixels>),
+    Name(Option<PathBuf>),
+    Delete(DeleteMode, SelectionSnapshot, usize),
+}
+pub struct Writes {
+    worker: Option<Operations>,
+    pending: VecDeque<(TaskId, &'static str, Cancel)>,
+    pub clipboard: Option<ClipboardState>,
+    pub select: Option<PathBuf>,
+    notice: String,
+    prompt: Option<Prompt>,
+    conflict: Option<Conflict>,
+    all: bool,
+    input: Entity<InputState>,
+    focus: FocusHandle,
+}
+impl Writes {
+    pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && matches!(this.writes.prompt, Some(Prompt::Name(_)))
+            {
+                let name = input.read(cx).value().to_string();
+                this.accept_name(name, false, window, cx)
+            }
+        })
+        .detach();
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.update(cx, |this, cx| {
+                if this.writes.pending.is_empty() {
+                    return true;
+                }
+                for (_, _, token) in &this.writes.pending {
+                    token.request()
+                }
+                this.writes.notice = "Cancelling tasks. Close again after completion.".into();
+                cx.notify();
+                false
+            })
+            .unwrap_or(true)
+        });
+        let mut notice = String::new();
+        let worker = match Operations::spawn() {
+            Ok((worker, events)) => {
+                cx.spawn_in(window, async move |shell, cx| {
+                    while let Ok(event) = events.recv().await {
+                        if !matches!(
+                            cx.update(|window, cx| shell
+                                .update(cx, |this, cx| this.receive(event, window, cx))),
+                            Ok(Ok(()))
+                        ) {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+                Some(worker)
+            }
+            Err(e) => {
+                notice = e.to_string();
+                None
+            }
+        };
+        Self {
+            worker,
+            notice,
+            input,
+            focus: cx.focus_handle(),
+            pending: Default::default(),
+            clipboard: None,
+            select: None,
+            prompt: None,
+            conflict: None,
+            all: false,
+        }
+    }
+}
+pub fn command_button(
+    label: &'static str,
+    t: Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement + use<> {
+    button(label, label, t)
+        .on_click(cx.listener(move |this, _, window, cx| this.command(label, window, cx)))
+}
+fn progress(p: &TaskProgress) -> String {
+    let percent = match p.size {
+        Some(total) if total > 0 => format!(
+            "{:.0}% · {} / {} B",
+            p.bytes as f64 * 100. / total as f64,
+            p.bytes,
+            total
+        ),
+        _ => format!("{} B · …", p.bytes),
+    };
+    format!(
+        "{}/{} items · {percent} · {} skipped",
+        p.items, p.total, p.skipped
+    )
+}
+impl Shell {
+    pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
+        match self
+            .writes
+            .worker
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("Worker unavailable"))
+            .and_then(|w| w.submit(op))
+        {
+            Ok((id, cancel)) => self.writes.pending.push_back((id, label, cancel)),
+            Err(e) => self.writes.notice = e.to_string(),
+        }
+        cx.notify()
+    }
+    fn receive(
+        &mut self,
+        TaskEvent(id, event): TaskEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, label, _)) = self.writes.pending.iter().find(|j| j.0 == id) else {
+            return;
+        };
+        let label = *label;
+        match event {
+            Message::Progress(p) => self.writes.notice = format!("Running · {}", progress(&p)),
+            Message::Conflict(c) => {
+                self.writes.conflict = Some(c);
+                self.writes.all = false;
+                self.writes.focus.focus(window);
+            }
+            Message::Finished(r) => {
+                self.writes.pending.retain(|j| j.0 != id);
+                if self.writes.conflict.take().is_some() {
+                    self.files_focus.focus(window)
+                }
+                self.writes.notice = format!(
+                    "{label} · {:?} · {}",
+                    r.state,
+                    r.errors
+                        .first()
+                        .map(|e| format!(
+                            "{} errors · {} changes · {e}",
+                            r.errors.len(),
+                            r.effects.len()
+                        ))
+                        .unwrap_or_else(|| progress(&r.progress))
+                );
+                if let Some(b) = r.clipboard {
+                    self.writes.clipboard = (!b.paths.is_empty()).then_some(b)
+                }
+                if let Some(location) = self.history.current()
+                    && self.pending.is_none()
+                    && r.effects
+                        .iter()
+                        .any(|p| p.parent() == Some(location.0.as_path()))
+                {
+                    self.writes.select = r.select;
+                    self.navigate(Navigation::Refresh, cx)
+                }
+                cx.background_executor()
+                    .spawn(async move { drop((r.effects, r.errors)) })
+                    .detach()
+            }
+        }
+        cx.notify()
+    }
+    pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.writes.prompt = Some(Prompt::Menu(point));
+        self.writes.focus.focus(window);
+        cx.notify()
+    }
+    fn accept_name(
+        &mut self,
+        name: String,
+        directory: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Prompt::Name(src)) = self.writes.prompt.take() {
+            if let Some(p) = src {
+                self.submit("Rename", FileOperation::Rename(p, name), cx)
+            } else if let Some(loc) = self.history.current() {
+                self.submit(
+                    "Create",
+                    FileOperation::Create {
+                        parent: loc.0.clone(),
+                        name,
+                        directory,
+                    },
+                    cx,
+                )
+            }
+        }
+        self.files_focus.focus(window);
+        cx.notify()
+    }
+    pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(c) = self.writes.conflict.as_ref() {
+            use ConflictResolution::*;
+            let resolution = match label {
+                "Apply to all" | "✓ Apply to all" => {
+                    self.writes.all = !self.writes.all;
+                    cx.notify();
+                    return;
+                }
+                "Replace" => Replace,
+                "Keep both" => KeepBoth,
+                "Skip" => Skip,
+                _ => Cancel,
+            };
+            let _ = c.reply.try_send(ConflictPolicy {
+                resolution,
+                all: self.writes.all,
+            });
+            self.writes.conflict = None;
+            self.files_focus.focus(window);
+            cx.notify();
+            return;
+        }
+        if matches!(label, "Create file" | "Create folder" | "Save") {
+            let name = self.writes.input.read(cx).value().to_string();
+            self.accept_name(name, label == "Create folder", window, cx);
+            return;
+        }
+        let prompt = self.writes.prompt.take();
+        self.files_focus.focus(window);
+        match label {
+            "Cancel task" => {
+                if let Some((_, _, c)) = self.writes.pending.front() {
+                    c.request();
+                    self.writes.notice = "Cancelling…".into()
+                }
+            }
+            "Cancel" => {}
+            "Recycle" | "Permanently delete" => {
+                if let Some(Prompt::Delete(mode, snapshot, _)) = prompt {
+                    self.submit(label, FileOperation::Delete(snapshot, mode), cx)
+                }
+            }
+            "Paste" => {
+                if self
+                    .writes
+                    .pending
+                    .iter()
+                    .any(|j| matches!(j.1, "Cut" | "Copy" | "Paste"))
+                {
+                    self.writes.notice = "Wait for clipboard task".into()
+                } else if let (Some(b), Some(l)) = (&self.writes.clipboard, self.history.current())
+                {
+                    self.submit(label, FileOperation::Paste(b.clone(), l.0.clone()), cx)
+                } else {
+                    self.writes.notice = "Clipboard empty".into()
+                }
+            }
+            "New" | "Rename" => {
+                let mut src = None;
+                let mut name = String::new();
+                if label == "Rename" {
+                    let Some(entry) = self.selection.single() else {
+                        self.writes.notice = "Select one item".into();
+                        cx.notify();
+                        return;
+                    };
+                    src = Some(entry.id.0.clone());
+                    name = entry.name.to_str().unwrap_or_default().into()
+                }
+                self.writes.prompt = Some(Prompt::Name(src));
+                self.writes.input.update(cx, |input, cx| {
+                    input.set_value(name, window, cx);
+                    input.focus(window, cx)
+                })
+            }
+            _ if self.selection.count() == 0 => self.writes.notice = "Select files first".into(),
+            "Copy" | "Cut" => self.submit(
+                label,
+                FileOperation::Clipboard(
+                    self.selection.snapshot(),
+                    if label == "Copy" {
+                        ClipboardMode::Copy
+                    } else {
+                        ClipboardMode::Cut
+                    },
+                ),
+                cx,
+            ),
+            "Delete" | "Permanent" => {
+                self.writes.prompt = Some(Prompt::Delete(
+                    if label == "Delete" {
+                        DeleteMode::Recycle
+                    } else {
+                        DeleteMode::PermanentConfirmed
+                    },
+                    self.selection.snapshot(),
+                    self.selection.count(),
+                ));
+                self.writes.focus.focus(window)
+            }
+            _ => {}
+        }
+        cx.notify()
+    }
+    pub fn task_panel(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let active = self.writes.pending.front();
+        div()
+            .flex()
+            .items_center()
+            .bg(t.surface)
+            .px(Tokens::GUTTER)
+            .gap(Tokens::GAP)
+            .when(active.is_some() || !self.writes.notice.is_empty(), |d| {
+                d.h(Tokens::TOOL).flex_shrink_0()
+            })
+            .when_some(active, |d, (id, label, _)| {
+                d.child(format!(
+                    "#{} {label} · {} queued",
+                    id.0,
+                    self.writes.pending.len() - 1
+                ))
+            })
+            .child(div().flex_1().truncate().child(self.writes.notice.clone()))
+            .when(active.is_some(), |d| {
+                d.child(command_button("Cancel task", t, cx))
+            })
+    }
+    pub fn overlay(&self, t: Tokens, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let mut card = div()
+            .id("prompt")
+            .flex()
+            .flex_col()
+            .gap(Tokens::GAP)
+            .rounded(Tokens::RADIUS)
+            .p_4()
+            .bg(t.panel)
+            .border_1()
+            .border_color(t.border)
+            .w(px(540.))
+            .occlude();
+        let buttons: &[&'static str];
+        if let Some(c) = &self.writes.conflict {
+            card = card
+                .child("Destination already exists")
+                .child(format!("From  {}", c.source.display()))
+                .child(format!("To  {}", c.target.display()))
+                .child(c.details.clone())
+                .child(command_button(
+                    if self.writes.all {
+                        "✓ Apply to all"
+                    } else {
+                        "Apply to all"
+                    },
+                    t,
+                    cx,
+                ));
+            buttons = &["Replace", "Skip", "Keep both", "Cancel"];
+        } else {
+            match self.writes.prompt.as_ref()? {
+                Prompt::Menu(point) => {
+                    card = card
+                        .w(px(180.))
+                        .absolute()
+                        .left(point.x)
+                        .top(point.y)
+                        .children(TOOLS.map(|label| command_button(label, t, cx)));
+                    buttons = &["Cancel"];
+                }
+                Prompt::Name(path) => {
+                    card = card
+                        .child(if path.is_some() { "Rename" } else { "New item" })
+                        .child(Input::new(&self.writes.input));
+                    buttons = if path.is_some() {
+                        &["Save", "Cancel"]
+                    } else {
+                        &["Create file", "Create folder", "Cancel"]
+                    };
+                }
+                Prompt::Delete(mode, _, count) => {
+                    let permanent = *mode == DeleteMode::PermanentConfirmed;
+                    card=card.child(if permanent{format!("Permanently delete {count} selected items and their contents? This cannot be undone.")}else{format!("Move {count} selected items to the Recycle Bin?")});
+                    buttons = if permanent {
+                        &["Cancel", "Permanently delete"]
+                    } else {
+                        &["Cancel", "Recycle"]
+                    };
+                }
+            }
+        }
+        Some(
+            div()
+                .id("modal")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .track_focus(&self.writes.focus)
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gpui::rgba(0x00000055))
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.command("Cancel", window, cx)
+                    }
+                }))
+                .child(
+                    card.child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(Tokens::GAP)
+                            .children(buttons.iter().map(|label| command_button(label, t, cx))),
+                    ),
+                ),
+        )
+    }
+}

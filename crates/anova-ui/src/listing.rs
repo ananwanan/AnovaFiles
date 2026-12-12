@@ -49,6 +49,29 @@ impl Shell {
             .min_h_0()
             .track_focus(&self.files_focus)
             .key_context("FileList")
+            .on_action(cx.listener(|this, _: &crate::CopyFiles, window, cx| {
+                this.command("Copy", window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &crate::CutFiles, window, cx| {
+                    this.command("Cut", window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &crate::PasteFiles, window, cx| {
+                this.command("Paste", window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::RenameItem, window, cx| {
+                this.command("Rename", window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::RecycleItems, window, cx| {
+                this.command("Delete", window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &crate::DestroyItems, window, cx| {
+                this.command("Permanent", window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &crate::NewItem, window, cx| this.command("New", window, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &PreviousFile, _, cx| this.move_selection(-1, false, cx)),
             )
@@ -209,6 +232,10 @@ impl Shell {
 
     fn file_row(&self, entry: Arc<FileEntry>, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.selection.contains(&entry);
+        let right = entry.clone();
+        let cut = self.writes.clipboard.as_ref().is_some_and(|b| {
+            b.mode == anova_core::ClipboardMode::Cut && b.paths.contains(&entry.id.0)
+        });
         let date = entry.modified.map_or_else(
             || "—".into(),
             |time| {
@@ -244,6 +271,16 @@ impl Shell {
         .cursor_pointer()
         .border_b_1()
         .border_color(t.border)
+        .when(cut, |row| row.opacity(0.5))
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                if !this.selection.contains(&right) {
+                    this.selection.select(right.clone(), false)
+                }
+                this.menu(event.position, window, cx);
+            }),
+        )
         .when(selected, |row| row.bg(t.selection))
         .when(!selected, |row| row.hover(|style| style.bg(t.hover)))
         .on_click(
@@ -303,6 +340,12 @@ impl Shell {
     fn open_entry(&mut self, entry: &FileEntry, cx: &mut Context<Self>) {
         if entry.kind.is_directory() {
             self.navigate(Navigation::Open(Location(entry.id.0.clone())), cx);
+        } else if entry.kind == anova_core::EntryKind::File {
+            self.submit(
+                "Open",
+                anova_core::FileOperation::Open(entry.id.0.clone()),
+                cx,
+            );
         }
     }
 
