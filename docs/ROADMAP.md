@@ -27,3 +27,8 @@ P0: reliable browsing, navigation, selection, file operations, tabs and change n
 ## Release gates
 
 Use temporary directories for file tests, avoid modifying user files, measure performance with disclosed hardware and dataset, test 100%, 125%, 150%, 200% DPI, and record PASS/FAIL/BLOCKED/NOT RUN. Include regression tests for stale navigation results, Unicode, inaccessible directories, long paths, links and failures as features arrive.
+
+M2 implementation and evidence are tracked in the [M2 plan](milestones/M2.md)
+and [M2 report](milestones/M2-REPORT.md). M3 requires verified safe operations,
+native Windows interaction at all four scales, stress regression evidence and
+passing local and hosted validation.
