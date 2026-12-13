@@ -9,6 +9,27 @@ gpui-component 0.5.1. Local D: fixtures, Release GUI, disposable
 process-local LOCALAPPDATA and native keyboard and pointer injection.
 No other OS was tested. Main 519f794 was verified before coding.
 
+## Post-merge gate review
+
+**BLOCKED** pending a real third-party owner-drawn menu trial or an
+explicit maintainer decision to defer that requirement. The frame
+target is exploratory. All other mandatory rows below have PASS evidence.
+
+* **PASS** Hosted Windows checks for [PR #7](https://github.com/ananwanan/AnovaFiles/actions/runs/49119955513)
+  and [merged main](https://github.com/ananwanan/AnovaFiles/actions/runs/49122059377)
+  at `dc22eef0e4b50f0c57d74f62f49251ffb8b3b587d631fa79faff4b7aec2bff23`.
+  The merge tree matches the tested branch tip `2616e73`.
+* **PASS** On that merge, reran
+  `cargo test -p anova-fs --release --locked --lib native_owner_draw -- --ignored`.
+  One passed, zero failed, ten filtered out (0.76 s). This exercises
+  controlled callbacks only.
+* **BLOCKED** Registration of handlers such as 7-Zip does not establish
+  how they paint. The [sampled menus](../validation/m4/closure/menu-types.txt)
+  and [WinRAR trial](#winrar-723-x64-follow-up) supplied no qualifying item.
+  No new third-party GUI trial was run during this review. To retest,
+  follow [Shell trials](#shell-trials) with a known compatible x64 handler
+  and record its version, item flags, sizing, painting and dismissal.
+
 ## Acceptance register
 
 | Stage and check | Result | Evidence or reproduction |
