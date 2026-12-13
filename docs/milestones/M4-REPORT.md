@@ -238,3 +238,27 @@ cargo test -p anova-fs --release --locked --lib native_owner_draw -- --ignored
   pointer motion. Earlier attempts exited prematurely or lacked a working
   positive control. Only the paired run with the source activated and
   pointer movement on an independent thread is counted.
+
+### WinRAR 7.23 x64 follow-up
+
+**PASS for the classic bitmap submenu. Third-party owner drawing remains BLOCKED.**
+The installed configuration had NewContextMenu=1 and LegacyMenu=0.
+Right-clicking fresh RAR and ZIP files did not expose a WinRAR entry in
+the app's classic menu with those defaults. The modern menu is out of scope.
+
+For an isolated classic-menu trial, create a random extension and matching
+ProgID under HKCU Software/Classes. Set the extension default to that ProgID.
+Under the ProgID set shellex/ContextMenuHandlers/WinRAR to the installed
+CLSID {B41DB860-64E4-11D2-9906-E49FADC173CA}. Notify SHCNE_ASSOCCHANGED.
+In the Release app right-click a sample with this extension, hover WinRAR,
+inspect its submenu and dismiss with Escape. Remove the temporary keys.
+The trial left WinRAR preferences unchanged.
+
+The [capture](../validation/m4/closure/m4-gui-winrar-sub-fixture.png)
+shows the four commands and their icons. GetMenuItemInfoW with MIIM_FTYPE
+returned zero for the parent and each command. A separate x64 STA probe
+initialized the installed IShellExtInit with Shell data objects and queried
+IContextMenu with CMF_NORMAL. Text, RAR, ZIP, directory and paired archive
+selections produced 4, 5, 5, 4 and 9 submenu entries including separators.
+Commands used bitmaps, separators reported 0x800 and no item had the
+MFT_OWNERDRAW bit (0x100). No archive command was invoked.
