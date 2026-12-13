@@ -5,6 +5,10 @@ Code b6c9756 unless indicated. See [design](M5.md), [raw evidence](../validation
 and [hosted runs](https://github.com/ananwanan/AnovaFiles/actions/workflows/windows.yml?query=branch%3Afeat%2Fm5).
 Use only new disposable directories. No other platform was tested.
 
+[Windows CI on 87d3bee](https://github.com/ananwanan/AnovaFiles/actions/runs/49131879917)
+passed all hosted checks. This predates b6c9756. Check the branch workflow
+above for the final head before sign-off.
+
 ## Local gates
 
 * PASS formatting, locked workspace check, all-target Clippy with warnings
