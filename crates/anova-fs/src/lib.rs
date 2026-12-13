@@ -118,6 +118,8 @@ mod tests {
     }
 }
 #[cfg(windows)]
+mod journal;
+#[cfg(windows)]
 mod operations;
 #[cfg(windows)]
 pub mod storage;

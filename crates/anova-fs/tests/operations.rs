@@ -456,7 +456,7 @@ fn queue_memory_and_navigation() {
         }
     };
     let mut state = SelectionState::default();
-    for index in 0..100_000 {
+    for index in 0..1_000_000 {
         let name = format!("synthetic-{index}");
         state.select(
             Arc::new(FileEntry {

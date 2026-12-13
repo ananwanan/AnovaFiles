@@ -23,6 +23,13 @@ actions!(
     anova,
     [
         ShellMenu,
+        TaskCenter,
+        TaskNext,
+        TaskPrevious,
+        TaskPause,
+        TaskCancel,
+        TaskRetry,
+        TaskClear,
         CopyAcross,
         MoveAcross,
         SplitPane,
@@ -71,6 +78,13 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-j", TaskCenter, Some("Anova")),
+        KeyBinding::new("alt-down", TaskNext, Some("Anova")),
+        KeyBinding::new("alt-up", TaskPrevious, Some("Anova")),
+        KeyBinding::new("alt-p", TaskPause, Some("Anova")),
+        KeyBinding::new("alt-x", TaskCancel, Some("Anova")),
+        KeyBinding::new("alt-r", TaskRetry, Some("Anova")),
+        KeyBinding::new("alt-shift-c", TaskClear, Some("Anova")),
         KeyBinding::new("ctrl-tab", NextTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
@@ -229,6 +243,15 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
             .on_action(cx.listener(|s, _: &MoveAcross, w, cx| s.command("Move across", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskCenter, w, cx| s.command("Tasks", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskNext, w, cx| s.task_control("Next", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskPrevious, w, cx| s.task_control("Previous", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskPause, w, cx| s.task_control("Pause", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskCancel, w, cx| s.task_control("Remove", w, cx)))
+            .on_action(cx.listener(|s, _: &TaskRetry, w, cx| s.task_control("Retry", w, cx)))
+            .on_action(
+                cx.listener(|s, _: &TaskClear, w, cx| s.task_control("Clear history", w, cx)),
+            )
             .key_context(if self.conflict() {
                 "ConflictPrompt"
             } else if self.modal() {
@@ -314,6 +337,7 @@ impl Render for Shell {
                     })
                     .when(dual, |d| d.children(self.pair(t, window, cx))),
             )
+            .children(self.task_center(t, cx))
             .child(self.task_panel(t, cx))
             .child(self.status(t))
             .children(self.overlay(t, cx))

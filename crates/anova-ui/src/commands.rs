@@ -12,6 +12,12 @@ enum Prompt {
     Delete(DeleteMode, SelectionSnapshot, usize),
 }
 pub struct Writes {
+    center: bool,
+    selected: Option<TaskId>,
+    snapshots: std::collections::HashMap<TaskId, TaskProgress>,
+    details: VecDeque<String>,
+    retries: VecDeque<RetryCopy>,
+    conflict_id: Option<TaskId>,
     worker: Option<Operations>,
     owner: Option<isize>,
     pub zones: anova_fs::drops::Zones,
@@ -101,6 +107,12 @@ impl Writes {
             }
         };
         Self {
+            center: false,
+            selected: None,
+            snapshots: Default::default(),
+            details: Default::default(),
+            retries: Default::default(),
+            conflict_id: None,
             worker,
             zones,
             owner,
@@ -137,9 +149,21 @@ fn progress(p: &TaskProgress) -> String {
         _ if p.total > 0 && p.items == p.total => format!("{} B", p.bytes),
         _ => format!("{} B · …", p.bytes),
     };
+    let rate = p
+        .speed()
+        .map(|v| format!(" | {:.1} MiB/s", v / 1048576.))
+        .unwrap_or_default();
+    let eta = p
+        .eta()
+        .map(|v| format!(" | ETA {v:.0}s"))
+        .unwrap_or_default();
     format!(
-        "{}/{} items · {percent} · {} skipped",
-        p.items, p.total, p.skipped
+        "{}/{} | {} OK | {} skipped | {} failed | {percent}{rate}{eta}",
+        p.items,
+        p.total,
+        p.succeeded(),
+        p.skipped,
+        p.failed
     )
 }
 impl Shell {
@@ -199,6 +223,7 @@ impl Shell {
         let origin = *origin;
         match event {
             Message::Progress(p) => {
+                self.writes.snapshots.insert(id, p.clone());
                 self.writes.notice = if p.total == 0 {
                     "Running…".into()
                 } else {
@@ -208,13 +233,26 @@ impl Shell {
             Message::Conflict(c) => {
                 self.writes.prompt = None;
                 self.writes.notice = "Waiting for a conflict decision".into();
+                self.writes.conflict_id = Some(id);
                 self.writes.conflict = Some(c);
                 self.writes.all = false;
                 self.writes.focus.focus(window);
             }
             Message::Finished(mut r) => {
                 self.writes.pending.retain(|j| j.0 != id);
-                if self.writes.conflict.take().is_some() {
+                self.writes.snapshots.remove(&id);
+                if self.writes.selected == Some(id) {
+                    self.writes.selected = None;
+                }
+                for e in r.errors.iter().take(8) {
+                    self.writes
+                        .details
+                        .push_front(format!("#{} {label} | {e}", id.0))
+                }
+                self.writes.details.truncate(32);
+                self.writes.retries.extend(r.retries.drain(..));
+                self.writes.retries.truncate(32);
+                if self.writes.conflict_id == Some(id) && self.writes.conflict.take().is_some() {
                     self.files_focus.focus(window)
                 }
                 self.writes.notice = format!(
@@ -230,7 +268,7 @@ impl Shell {
                         .unwrap_or_else(|| progress(&r.progress))
                 );
                 if let Some(b) = r.clipboard.take() {
-                    self.writes.clipboard_version = anova_fs::sequence();
+                    self.writes.clipboard_version = r.clipboard_version;
                     let previous = self.writes.clipboard.take();
                     self.writes.clipboard = (!b.paths.is_empty()).then_some(b);
                     cx.background_executor()
@@ -259,7 +297,7 @@ impl Shell {
                     }
                 }
                 cx.background_executor()
-                    .spawn(async move { drop((r.effects, r.errors, r.affected)) })
+                    .spawn(async move { drop((r.effects, r.errors, r.affected, r.skipped_paths)) })
                     .detach()
             }
         }
@@ -385,6 +423,7 @@ impl Shell {
                 resolution,
                 all: self.writes.all,
             });
+            self.writes.conflict_id = None;
             self.writes.conflict = None;
             self.files_focus.focus(window);
             cx.notify();
@@ -398,6 +437,10 @@ impl Shell {
         let prompt = self.writes.prompt.take();
         self.files_focus.focus(window);
         match label {
+            "Tasks" => self.writes.center = !self.writes.center,
+            "Next" | "Previous" | "Pause" | "Resume" | "Remove" | "Retry" | "Clear history" => {
+                return self.task_control(label, window, cx);
+            }
             "Cancel task" => {
                 if let Some((_, _, c, _)) = self.writes.pending.front() {
                     c.request();
@@ -513,6 +556,141 @@ impl Shell {
         }
         cx.notify()
     }
+    fn selected_task(&self) -> usize {
+        self.writes
+            .pending
+            .iter()
+            .position(|x| Some(x.0) == self.writes.selected)
+            .unwrap_or_default()
+    }
+    pub(crate) fn task_control(
+        &mut self,
+        label: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.writes.center || self.modal() {
+            return;
+        }
+        let i = self.selected_task();
+        let n = self.writes.pending.len();
+        if label == "Clear history" && n == 0 {
+            if let Some(w) = &self.writes.worker {
+                w.clear_history()
+            }
+            self.writes.details.clear();
+            self.writes.retries.clear();
+            self.writes.notice.clear();
+            self.writes.center = false;
+        } else if label == "Retry" && n == 0 {
+            if let Some(spec) = self.writes.retries.pop_front() {
+                self.submit("Retry", FileOperation::Retry(spec), cx)
+            }
+        } else if let Some((id, _, token, _)) = self.writes.pending.get(i) {
+            match label {
+                "Next" | "Previous" => {
+                    self.writes.selected = Some(
+                        self.writes.pending[if label == "Next" {
+                            (i + 1) % n
+                        } else {
+                            (i + n - 1) % n
+                        }]
+                        .0,
+                    )
+                }
+                "Pause" | "Resume" => {
+                    if token.state() == TaskState::Paused {
+                        token.resume()
+                    } else {
+                        token.pause()
+                    }
+                }
+                "Remove" if !self.writes.worker.as_ref().is_some_and(|w| w.remove(*id)) => {
+                    token.request()
+                }
+                _ => {}
+            }
+        }
+        cx.notify()
+    }
+    pub(crate) fn task_center(
+        &self,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if !self.writes.center {
+            return None;
+        }
+        let w = &self.writes;
+        let i = self.selected_task();
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap(Tokens::GAP)
+            .child("Tasks | Ctrl+J");
+        let mut list = div()
+            .id("task-history")
+            .overflow_y_scroll()
+            .h(px(144.))
+            .px(Tokens::GUTTER);
+        if let Some((_, _, token, _)) = w.pending.get(i) {
+            head = head
+                .child(command_button("Previous", t, cx))
+                .child(command_button("Next", t, cx));
+            if token.pausable() && matches!(token.state(), TaskState::Running | TaskState::Paused) {
+                head = head.child(command_button(
+                    if token.state() == TaskState::Paused {
+                        "Resume"
+                    } else {
+                        "Pause"
+                    },
+                    t,
+                    cx,
+                ))
+            }
+            head = head.child(command_button("Remove", t, cx));
+        } else {
+            head = head.child(command_button("Clear history", t, cx));
+            if let Some(spec) = w.retries.front() {
+                head = head.child(command_button("Retry", t, cx)).child(
+                    div().flex_1().truncate().child(format!(
+                        "Copy {} -> {}",
+                        spec.source.display(),
+                        spec.parent.display()
+                    )),
+                )
+            }
+        }
+        for (index, (id, label, token, _)) in w.pending.iter().enumerate() {
+            let detail = w.snapshots.get(id).map(progress).unwrap_or_default();
+            list = list.child(div().when(index == i, |d| d.bg(t.hover)).child(format!(
+                "#{} {label} | {:?} | {detail}",
+                id.0,
+                token.state()
+            )))
+        }
+        for detail in &w.details {
+            list = list.child(div().child(detail.clone()))
+        }
+        if let Some(worker) = &w.worker {
+            let (history, failed) = worker.history();
+            list = list.child(if failed {
+                "History unavailable | clear to reset"
+            } else {
+                "Recent tasks"
+            });
+            for row in history {
+                list = list.child(div().child(row))
+            }
+        }
+        Some(
+            div()
+                .bg(t.surface)
+                .flex_shrink_0()
+                .child(head.px(Tokens::GUTTER))
+                .child(list),
+        )
+    }
     pub fn task_panel(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let active = self.writes.pending.front();
         div()
@@ -521,9 +699,8 @@ impl Shell {
             .bg(t.surface)
             .px(Tokens::GUTTER)
             .gap(Tokens::GAP)
-            .when(active.is_some() || !self.writes.notice.is_empty(), |d| {
-                d.h(Tokens::TOOL).flex_shrink_0()
-            })
+            .child(command_button("Tasks", t, cx))
+            .map(|d| d.h(Tokens::TOOL).flex_shrink_0())
             .when_some(active, |d, (id, label, _, _)| {
                 d.child(format!(
                     "#{} {label} · {} queued",

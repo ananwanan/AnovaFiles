@@ -185,8 +185,9 @@ impl Task<'_> {
                 self.result.progress.items = paths.len();
                 let board = ClipboardState { paths, mode };
                 if let Some(owner) = self.owner {
-                    windows::clipboard::publish(owner, &board, None)
-                        .map_err(|e| OperationError::new("Copy to clipboard", None, e))?;
+                    self.result.clipboard_version =
+                        windows::clipboard::publish(owner, &board, self.version)
+                            .map_err(|e| OperationError::new("Copy to clipboard", None, e))?;
                 }
                 self.result.clipboard = Some(board);
                 return Ok(());
@@ -261,8 +262,10 @@ impl Task<'_> {
                     && left.mode == ClipboardMode::Cut
                     && left.paths.len() < count
                 {
-                    windows::clipboard::publish(owner, left, Some(version))
-                        .map_err(|e| OperationError::new("Update clipboard after move", None, e))?;
+                    self.result.clipboard_version =
+                        windows::clipboard::publish(owner, left, Some(version)).map_err(|e| {
+                            OperationError::new("Update clipboard after move", None, e)
+                        })?;
                 }
                 return Ok(());
             }

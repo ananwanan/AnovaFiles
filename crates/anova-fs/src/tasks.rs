@@ -1,4 +1,23 @@
+use crate::journal::Journal;
 use anova_core::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
+fn kind(op: &FileOperation) -> &'static str {
+    use FileOperation::*;
+    match op {
+        Retry(_) => "Retry copy",
+        Create { .. } => "Create",
+        Rename(..) => "Rename",
+        Clipboard(..) => "Clipboard",
+        Transfer(_, ClipboardMode::Copy, _) => "Copy",
+        Transfer(..) => "Move",
+        Paste(..) | PasteSystem(..) => "Paste",
+        Delete(_, DeleteMode::Recycle) => "Recycle",
+        Delete(..) => "Delete",
+        Open(_) => "Open",
+    }
+}
+
 use async_channel::{Receiver, Sender, bounded};
 use std::{
     collections::VecDeque,
@@ -73,8 +92,11 @@ pub enum Message {
     Finished(TaskResult),
 }
 pub struct TaskEvent(pub TaskId, pub Message);
-struct Job(TaskId, Cancel, FileOperation);
+struct Job(TaskId, Cancel, FileOperation, Option<u32>);
 pub struct Operations {
+    native: bool,
+    archive: Archive,
+    clear: Arc<AtomicBool>,
     queue: Arc<Mutex<VecDeque<Job>>>,
     wake: Sender<()>,
     events: Sender<TaskEvent>,
@@ -101,6 +123,16 @@ impl Drop for Operations {
     }
 }
 impl Operations {
+    pub fn history(&self) -> (VecDeque<String>, bool) {
+        self.archive
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub fn clear_history(&self) {
+        self.clear.store(true, Ordering::Release);
+        let _ = self.wake.try_send(());
+    }
     pub fn spawn() -> io::Result<(Self, Receiver<TaskEvent>)> {
         Self::with_owner(None)
     }
@@ -114,12 +146,31 @@ impl Operations {
         let closed = Cancel::new(false);
         let stop = closed.clone();
         let sender = events.clone();
+        let archive = Archive::default();
+        let view = archive.clone();
+        let clear = Arc::new(AtomicBool::new(false));
+        let reset = clear.clone();
         std::thread::Builder::new()
             .name("file-operations".into())
             .spawn(move || {
+                let path = owner.and_then(|_| Journal::path().ok());
+                let mut journal = path.as_deref().map(Journal::read).transpose();
+                let update = |log: &io::Result<Option<Journal>>, save: bool| {
+                    let (rows, failed) = match (log, path.as_deref()) {
+                        (Ok(Some(j)), Some(p)) => (j.rows(), save && j.save(p).is_err()),
+                        _ => (VecDeque::new(), owner.is_some()),
+                    };
+                    *view.lock().unwrap_or_else(|e| e.into_inner()) = (rows, failed);
+                };
+                update(&journal, false);
                 while rx.recv_blocking().is_ok() {
+                    if reset.swap(false, Ordering::AcqRel) {
+                        journal = Ok(Some(Journal::default()));
+                        update(&journal, true);
+                    }
+
                     loop {
-                        let Some(Job(id, cancel, op)) =
+                        let Some(Job(id, cancel, op, version)) =
                             jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
                         else {
                             break;
@@ -129,6 +180,7 @@ impl Operations {
 
                         let mut task = Task {
                             owner,
+                            version,
                             id,
                             cancel,
                             stop: stop.clone(),
@@ -145,9 +197,15 @@ impl Operations {
                                 effects: vec![],
                                 errors: vec![],
                                 select: None,
+                                clipboard_version: 0,
                                 clipboard: None,
                             },
                         };
+                        let name = kind(&op);
+                        if let Ok(Some(j)) = &mut journal {
+                            j.start(name);
+                            update(&journal, true)
+                        }
                         task.publish(true);
                         let status = task.execute(op);
                         if let Err(e) = status
@@ -184,6 +242,19 @@ impl Operations {
                         };
                         *state = r.state;
                         drop(state);
+                        if let Ok(Some(j)) = &mut journal {
+                            let p = &r.progress;
+                            j.finish(format!(
+                                "{name} {:?} | {} OK / {} skipped / {} failed | {} B | {:.2}s",
+                                r.state,
+                                p.succeeded(),
+                                p.skipped,
+                                p.failed,
+                                p.bytes,
+                                p.elapsed.as_secs_f64()
+                            ));
+                            update(&journal, true);
+                        }
                         *current.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         if events
                             .send_blocking(TaskEvent(id, Message::Finished(task.result)))
@@ -196,6 +267,9 @@ impl Operations {
             })?;
         Ok((
             Self {
+                native: owner.is_some(),
+                archive,
+                clear,
                 queue,
                 wake,
                 events: sender,
@@ -226,7 +300,12 @@ impl Operations {
         if self.wake.is_closed() || self.events.is_closed() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        queue.push_back(Job(id, cancel.clone(), op));
+        let version = if self.native && matches!(op, FileOperation::Clipboard(..)) {
+            Some(crate::sequence())
+        } else {
+            None
+        };
+        queue.push_back(Job(id, cancel.clone(), op, version));
         let _ = self.wake.try_send(());
         Ok((id, cancel))
     }
@@ -244,6 +323,7 @@ impl Operations {
                 effects: vec![],
                 errors: vec![],
                 select: None,
+                clipboard_version: 0,
                 clipboard: None,
             };
             if self
@@ -261,6 +341,7 @@ impl Operations {
 }
 pub(crate) struct Task<'a> {
     pub owner: Option<isize>,
+    pub version: Option<u32>,
     id: TaskId,
     cancel: Cancel,
     stop: Cancel,
@@ -292,7 +373,7 @@ impl Task<'_> {
         Ok(())
     }
     pub fn publish(&mut self, force: bool) {
-        if force || self.last.elapsed() >= Duration::from_millis(80) {
+        if self.events.is_empty() && (force || self.last.elapsed() >= Duration::from_millis(80)) {
             self.result.progress.elapsed = self.started.elapsed();
             let _ = self.events.try_send(TaskEvent(
                 self.id,

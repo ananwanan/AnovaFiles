@@ -114,6 +114,7 @@ pub struct TaskResult {
     pub effects: Vec<PathBuf>,
     pub errors: Vec<OperationError>,
     pub select: Option<PathBuf>,
+    pub clipboard_version: u32,
     pub clipboard: Option<ClipboardState>,
 }
 
