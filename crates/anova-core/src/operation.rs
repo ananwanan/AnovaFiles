@@ -8,6 +8,7 @@ pub struct TaskId(pub u64);
 pub enum TaskState {
     Pending,
     Running,
+    Paused,
     Waiting,
     Cancelling,
     Completed,
@@ -42,7 +43,16 @@ impl ClipboardState {
         next
     }
 }
+#[derive(Clone, Debug)]
+pub struct RetryCopy {
+    pub source: PathBuf,
+    pub parent: PathBuf,
+    pub identity: (u32, u64),
+    pub len: u64,
+    pub modified: std::time::SystemTime,
+}
 pub enum FileOperation {
+    Retry(RetryCopy),
     Create {
         parent: PathBuf,
         name: String,
@@ -71,6 +81,8 @@ pub struct ConflictPolicy {
 #[derive(Default, Clone, Debug)]
 pub struct TaskProgress {
     pub items: usize,
+    pub failed: usize,
+    pub elapsed: std::time::Duration,
     pub total: usize,
     pub bytes: u64,
     pub size: Option<u64>,
@@ -81,7 +93,21 @@ pub struct ConflictItem {
     pub size: u64,
     pub modified: std::time::SystemTime,
 }
+impl TaskProgress {
+    pub fn speed(&self) -> Option<f64> {
+        (self.bytes > 0 && !self.elapsed.is_zero())
+            .then(|| self.bytes as f64 / self.elapsed.as_secs_f64())
+    }
+    pub fn eta(&self) -> Option<f64> {
+        Some(self.size?.checked_sub(self.bytes)? as f64 / self.speed()?)
+    }
+    pub fn succeeded(&self) -> usize {
+        self.items.saturating_sub(self.failed + self.skipped)
+    }
+}
 pub struct TaskResult {
+    pub retries: Vec<RetryCopy>,
+    pub skipped_paths: Vec<PathBuf>,
     pub state: TaskState,
     pub progress: TaskProgress,
     pub affected: BTreeSet<PathBuf>,

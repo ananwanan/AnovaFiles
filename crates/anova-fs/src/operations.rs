@@ -158,6 +158,27 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            Retry(expected) => {
+                let p = &expected.source;
+                let result = (|| {
+                    guard(p)?;
+                    let dest = expected
+                        .parent
+                        .join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
+                    guard(&dest)?;
+                    let original = Stamp {
+                        id: expected.identity,
+                        len: expected.len,
+                        modified: expected.modified,
+                        dir: false,
+                    };
+                    unchanged(p, &original)?;
+                    self.result.progress.size = Some(original.len);
+                    self.transfer(p, &dest, false, 0, &mut vec![], Some(&original))
+                })();
+                self.record(p, "Retry copy", result);
+                return Ok(());
+            }
             Clipboard(snapshot, mode) => {
                 let paths = Arc::new(snapshot.paths());
                 self.result.progress.total = paths.len();
@@ -249,16 +270,44 @@ impl Task<'_> {
                 let moving = board.mode == ClipboardMode::Cut;
                 self.result.progress.total = board.paths.len();
                 let mut moved = vec![];
+                if !moving && board.paths.len() > 1 && board.paths.len() <= 4096 {
+                    let mut sum = Some(0u64);
+                    for path in board.paths.iter() {
+                        if self.check().is_err() {
+                            return Ok(());
+                        }
+                        sum = sum.and_then(|n| {
+                            guard(path).ok()?;
+                            let s = stamp(path).ok()?;
+                            if s.dir { None } else { n.checked_add(s.len) }
+                        });
+                        if sum.is_none() {
+                            break;
+                        }
+                    }
+                    self.result.progress.size = sum;
+                }
                 for p in board.paths.iter() {
                     if self.check().is_err() {
                         break;
                     }
                     let skipped = self.result.progress.skipped;
+                    let mut retry = None;
+                    let before = self.result.effects.len();
                     let r = (if moving { protect(p) } else { guard(p) }).and_then(|_| {
                         let dest =
                             parent.join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
-                        guard(&dest)?;
                         let s = stamp(p)?;
+                        if !moving && !s.dir {
+                            retry = Some(RetryCopy {
+                                source: p.clone(),
+                                parent: parent.clone(),
+                                identity: s.id,
+                                len: s.len,
+                                modified: s.modified,
+                            });
+                        }
+                        guard(&dest)?;
                         if s.dir {
                             for a in fs::canonicalize(&parent)?.ancestors() {
                                 if windows::identity(a)? == s.id {
@@ -281,12 +330,26 @@ impl Task<'_> {
                             }
                         }
                         let mut removals = Vec::new();
-                        self.transfer(p, &dest, moving, 0, &mut removals)?;
+                        self.transfer(p, &dest, moving, 0, &mut removals, Some(&s))?;
                         if moving && self.result.progress.skipped == skipped {
                             self.finish_move(removals)?
                         }
                         Ok(())
                     });
+                    if self.result.progress.skipped > skipped {
+                        self.result.progress.skipped = skipped + usize::from(r.is_ok());
+                        if r.is_ok() {
+                            self.result.skipped_paths.push(p.clone());
+                        }
+                    }
+                    if r.is_err()
+                        && !self.cancelled()
+                        && before == self.result.effects.len()
+                        && self.result.retries.len() < 32
+                        && let Some(spec) = retry
+                    {
+                        self.result.retries.push(spec)
+                    }
                     if moving && r.is_ok() && skipped == self.result.progress.skipped {
                         moved.push(p.clone())
                     }
@@ -304,7 +367,12 @@ impl Task<'_> {
     fn record(&mut self, path: &Path, action: &'static str, r: io::Result<()>) {
         match r {
             Ok(()) => self.result.progress.items += 1,
-            Err(e) => self.result.errors.push(context(action, path, e)),
+            Err(_) if self.cancelled() => return,
+            Err(e) => {
+                self.result.progress.items += 1;
+                self.result.progress.failed += 1;
+                self.result.errors.push(context(action, path, e))
+            }
         }
         self.publish(false)
     }
@@ -319,6 +387,9 @@ impl Task<'_> {
             for child in fs::read_dir(p)? {
                 self.walk(&child?.path(), depth + 1, list)?
             }
+        }
+        if list.len() >= 1_000_000 {
+            return Err(invalid("Preparation limit exceeded"));
         }
         list.push((p.to_owned(), s));
         Ok(())
@@ -393,6 +464,7 @@ impl Task<'_> {
         moving: bool,
         depth: usize,
         removals: &mut Vec<Removal>,
+        expected: Option<&Stamp>,
     ) -> io::Result<()> {
         self.check()?;
         if depth > 256 {
@@ -401,6 +473,9 @@ impl Task<'_> {
         guard(src)?;
         guard(target)?;
         let s = stamp(src)?;
+        if expected.is_some_and(|old| old != &s) {
+            return Err(invalid("Source replaced"));
+        }
         let mut dest = target.to_owned();
         let mut old = existing(target)?;
         if let Some(t) = &old {
@@ -422,6 +497,7 @@ impl Task<'_> {
                     old = None
                 }
                 ConflictResolution::Skip => {
+                    self.result.progress.size = None;
                     self.result.progress.skipped += 1;
                     return Ok(());
                 }
@@ -464,6 +540,7 @@ impl Task<'_> {
                     moving,
                     depth + 1,
                     removals,
+                    None,
                 )?;
             }
         } else {
@@ -479,6 +556,9 @@ impl Task<'_> {
             let copied = stamp(&dest)?;
             if !s.dir && copied.len != s.len {
                 return Err(invalid("Destination size changed"));
+            }
+            if removals.len() >= 1_000_000 {
+                return Err(invalid("Move limit exceeded"));
             }
             removals.push(Removal {
                 src: src.to_owned(),

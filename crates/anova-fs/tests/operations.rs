@@ -366,6 +366,11 @@ fn cancel_large() {
             Message::Progress(p) if p.bytes > 0 => {
                 events += 1;
                 if events == 2 {
+                    token.pause();
+                    assert_eq!(token.state(), TaskState::Paused);
+                    std::thread::sleep(Duration::from_millis(120));
+                    token.resume();
+                    token.pause();
                     start = Some(Instant::now());
                     token.request();
                     eprintln!("cancel requested at {} bytes", p.bytes)
@@ -630,4 +635,61 @@ fn conflict_is_bound_to_job_after_switch_and_close() -> std::io::Result<()> {
     assert_eq!(fs::read(target)?, b"existing");
     assert_eq!(fs::read(dest.join("item (2)"))?, b"new");
     Ok(())
+}
+
+#[test]
+fn remove_queued_during_conflict() {
+    let temp = tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&dst).unwrap();
+    fs::write(&src, b"a").unwrap();
+    fs::write(dst.join("src"), b"b").unwrap();
+    let (mut w, out) = Operations::spawn().unwrap();
+    let (first, c) = w.submit(paste(&[&src], &dst, false)).unwrap();
+    let _conflict = loop {
+        if let Message::Conflict(x) = out.recv_blocking().unwrap().1 {
+            break x;
+        }
+    };
+    assert_eq!(c.state(), TaskState::Waiting);
+    let (second, token) = w
+        .submit(Create {
+            parent: dst.clone(),
+            name: "never".into(),
+            directory: false,
+        })
+        .unwrap();
+    assert!(!token.pausable());
+    assert!(w.remove(second));
+    assert_eq!(token.state(), TaskState::Cancelled);
+    c.request();
+    for id in [second, first] {
+        let TaskEvent(actual, Message::Finished(r)) = out.recv_blocking().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual, id);
+        assert_eq!(r.state, TaskState::Cancelled);
+    }
+    assert!(!dst.join("never").exists());
+    assert_eq!(fs::read(dst.join("src")).unwrap(), b"b");
+}
+#[test]
+fn retry_requires_original_file() {
+    let root = tempdir().unwrap();
+    let src = root.path().join("data");
+    let dst = root.path().join("absent");
+    fs::write(&src, b"old").unwrap();
+    let mut r = run(paste(&[&src], &dst, false), Skip);
+    assert_eq!(r.progress.failed, 1);
+    let spec = r.retries.pop().unwrap();
+    fs::create_dir(&dst).unwrap();
+    fs::rename(&src, root.path().join("backup")).unwrap();
+    fs::write(&src, b"new").unwrap();
+    assert_eq!(run(Retry(spec.clone()), Skip).state, TaskState::Failed);
+    fs::remove_file(&src).unwrap();
+    fs::rename(root.path().join("backup"), &src).unwrap();
+    fs::write(dst.join("data"), b"external").unwrap();
+    assert_eq!(run(Retry(spec), Skip).progress.skipped, 1);
+    assert_eq!(fs::read(dst.join("data")).unwrap(), b"external");
 }
