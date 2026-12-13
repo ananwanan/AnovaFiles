@@ -141,3 +141,39 @@ impl Monitor {
         }
     }
 }
+
+#[test]
+fn full_channel_retries_invalidation() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (tx, rx) = async_channel::bounded(1);
+    let mut monitor = Monitor::default();
+    monitor.retarget(PaneId(42), RequestId::default(), Arc::default());
+    monitor.open(dir.path());
+    assert!(monitor.signal.is_some());
+    tx.try_send(Update {
+        pane: PaneId(1),
+        id: RequestId::default(),
+        event: Event::Opened,
+    })
+    .unwrap();
+    std::fs::write(dir.path().join("change"), [])?;
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    while monitor.dirty.is_none() {
+        monitor.poll(&tx);
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    monitor.poll(&tx);
+    assert!(monitor.dirty.is_some());
+    assert!(matches!(rx.try_recv().unwrap().event, Event::Opened));
+    while rx.is_empty() {
+        monitor.poll(&tx);
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let retry = rx.try_recv().unwrap();
+    assert_eq!(retry.pane, PaneId(42));
+    assert!(matches!(retry.event, Event::Changed));
+    assert!(monitor.dirty.is_none());
+    Ok(())
+}

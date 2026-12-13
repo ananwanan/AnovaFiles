@@ -410,3 +410,45 @@ fn native_changes_follow_the_visible_generation() -> io::Result<()> {
     assert!(events.is_empty());
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn watcher_recovers_after_directory_loss() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("visible");
+    fs::create_dir(&path)?;
+    let (mut lane, events) = Worker::lane(false)?;
+    let mut generation = RequestId::default();
+    let mut refresh = |expected: Option<usize>| {
+        let id = generation.advance();
+        lane.submit(id, Work::Open(Location(path.clone()), Default::default()));
+        loop {
+            let event = next(&events);
+            if event.id != id {
+                continue;
+            }
+            match event.event {
+                Event::Failed(_) => {
+                    assert_eq!(expected, None);
+                    break;
+                }
+                Event::Complete { entries, .. } => {
+                    assert_eq!(expected, Some(entries.len()));
+                    break;
+                }
+                _ => {}
+            }
+        }
+    };
+    refresh(Some(0));
+    fs::rename(&path, root.path().join("away"))?;
+    assert!(matches!(next(&events).event, Event::Changed));
+    refresh(None);
+    fs::create_dir(&path)?;
+    fs::write(path.join("back"), [])?;
+    refresh(Some(1));
+    fs::write(path.join("second"), [])?;
+    assert!(matches!(next(&events).event, Event::Changed));
+    refresh(Some(2));
+    Ok(())
+}
