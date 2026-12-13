@@ -1,6 +1,6 @@
 # M4 validation on Windows
 
-**Open for review.** Do not use this report as a release sign-off.
+**PASS under revised scope.** The maintainer approved option B after the post-merge review. Real third-party owner drawing remains unverified and non-blocking. Retain the reproduction below for follow-up.
 [Stage plan](M4.md) · [design](../ARCHITECTURE.md#m4-platform-ownership) ·
 [raw files and captures](../validation/m4/).
 
@@ -11,7 +11,7 @@ No other OS was tested. Main 519f794 was verified before coding.
 
 ## Post-merge gate review
 
-**BLOCKED** pending a real third-party owner-drawn menu trial or an
+**Previously BLOCKED** pending a real third-party owner-drawn menu trial or an
 explicit maintainer decision to defer that requirement. The frame
 target is exploratory. All other mandatory rows below have PASS evidence.
 
@@ -47,7 +47,7 @@ target is exploratory. All other mandatory rows below have PASS evidence.
 | 3 Million paths and clipboard replacement during partial cut | PASS | [Clipboard trials](#clipboard-trials) |
 | 4 Classic single/multi menu binding, message routing and keyboard invocation | PASS | shell_binds_single_and_multiple_file_selections populated both menus and queried CF_HDROP. [Shift+F10](../validation/m4/m4-gui-classic.png) is cropped to the app bounds. |
 | 4 Pointer menus, submenu, stale selection fallback and owner-draw dispatch | PASS | [Shell trials](#shell-trials) |
-| 4 Third-party owner-drawn item | BLOCKED | No sampled extension exposed MFT_OWNERDRAW. |
+| 4 Third-party owner-drawn item (deferred) | BLOCKED | No sampled extension exposed MFT_OWNERDRAW. |
 | 5 Explorer bidirectional drag, copy, move and source retention | PASS | [Default](../validation/m4/result-drag.txt) moved out and copied in. [Ctrl out and Shift in](../validation/m4/result-dragmod.txt) copied out and moved in. Each direction checked both endpoints. |
 | 5 Pane copy, Shift move, tab copy, conflict and Escape | PASS | [Internal](../validation/m4/result-internal.txt), [cancellation](../validation/m4/result-cancel.txt), [conflict](../validation/m4/m4-gui-dropconflict.png) |
 | 5 External Escape, virtual descriptor rejection and alternate source | PASS | [Drag trials](#drag-trials) |

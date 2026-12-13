@@ -34,4 +34,4 @@ and [M3 report](milestones/M3-REPORT.md). M3 requires verified safe operations,
 native Windows interaction at all four scales, stress regression evidence and
 passing local and hosted validation.
 
-M4 remains under validation. See the linked report and the PR head checks.
+M4 passed under the revised scope (third-party owner drawing deferred). [M5](milestones/M5.md) is active.
