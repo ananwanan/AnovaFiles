@@ -1,0 +1,8 @@
+The command completed successfully.
+
+There are open files and/or incomplete directory searches pending on the connection to Y:.
+
+Y: was deleted successfully.
+
+PASS SMB mapping loss | Copy Failed | 0 OK / 0 skipped / 1 failed | 0 B | 2.08s
+True

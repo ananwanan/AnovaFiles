@@ -241,3 +241,39 @@ be preempted. The optional grid field defaults to false in session v1.
 Completed Ctrl+A shares the projection index by Arc. Copy-on-write editing,
 refresh intersection and selecting during enumeration can still take linear
 time. A queued operation retains the old set even when later rows arrive.
+
+## M5 scheduling and history
+
+The M5 worker supersedes the M2 dispatcher. Operations owns eight queue
+slots, a one-slot wake channel and one serial consumer. Submission moves
+the specification and returns its ID and control handle. A per-task mutex
+protects transitions. Cancellation signals the pause condition variable.
+Conflict decisions have a fresh one-shot channel and are checked every
+20 ms. Progress samples are rate limited to 80 ms when the 16-event
+channel is empty. Conflicts and terminal results use backpressure.
+Queued removal sends a terminal result immediately when space permits,
+otherwise the cancelled job drains in order. Shutdown cancels and drains.
+Consumers must continue receiving or drop their endpoint.
+
+Progress counts top-level roots. Transfer and deletion outcomes index the
+committed effect and error vectors. A skipped descendant marks its root
+skipped even if some children committed. Speed averages bytes written
+over elapsed wall time including waits. ETA assumes that average holds.
+Single trees use a streaming preflight. Multiple regular copies up to
+4096 roots get a checked sum. Other totals can remain unknown. Transfers
+limit depth to 256 and preflight to one million entries per root. Delete
+validation and deferred move removal retain per-item metadata. Memory
+also scales with selected paths, effects and errors.
+
+The worker loads version 1 JSON (32 KiB read limit), writes an active
+operation kind before execution and replaces it with a summary before
+terminal delivery. Named temporary files in the same directory are
+synced and persisted over the destination. A leftover active marker is
+shown as interrupted. Queued work and immediate removals are volatile.
+The file contains up to 32 summaries and no paths, error text or replay
+instructions. The local profile supplies access control. No encryption,
+interprocess merge, guaranteed durability, restart resume or undo.
+Invalid history stays untouched until explicit idle clearing. The UI
+holds up to 32 error or skip details and 32 retry candidates in memory.
+Retry checks file ID, volume, size and modification time before copying
+with fresh conflict state. These checks cannot eliminate filesystem races.

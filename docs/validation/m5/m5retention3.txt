@@ -1,0 +1,9 @@
+1 jobs | private 139255808 | working 125775872 | threads 54 | handles 953
+11 jobs | private 139485184 | working 126058496 | threads 53 | handles 950
+21 jobs | private 139485184 | working 126111744 | threads 53 | handles 952
+31 jobs | private 139444224 | working 125964288 | threads 52 | handles 951
+41 jobs | private 139448320 | working 125943808 | threads 52 | handles 951
+51 jobs | private 139448320 | working 125943808 | threads 52 | handles 951
+51 jobs | private 139448320 | working 125943808 | threads 52 | handles 951
+PASS 50 repeated conflicts, 32 retained
+True
