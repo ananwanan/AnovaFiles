@@ -138,7 +138,7 @@ pub fn command_button(
     button(label, label, t)
         .on_click(cx.listener(move |this, _, window, cx| this.command(label, window, cx)))
 }
-fn progress(p: &TaskProgress) -> String {
+fn progress(p: &TaskProgress, running: bool) -> String {
     let percent = match p.size {
         Some(total) if total > 0 => format!(
             "{:.0}% · {} / {} B",
@@ -155,6 +155,7 @@ fn progress(p: &TaskProgress) -> String {
         .unwrap_or_default();
     let eta = p
         .eta()
+        .filter(|_| running)
         .map(|v| format!(" | ETA {v:.0}s"))
         .unwrap_or_default();
     format!(
@@ -227,7 +228,7 @@ impl Shell {
                 self.writes.notice = if p.total == 0 {
                     "Running…".into()
                 } else {
-                    format!("Running · {}", progress(&p))
+                    format!("Running · {}", progress(&p, true))
                 }
             }
             Message::Conflict(c) => {
@@ -249,10 +250,18 @@ impl Shell {
                         .details
                         .push_front(format!("#{} {label} | {e}", id.0))
                 }
+                for path in r.skipped_paths.iter().take(4) {
+                    self.writes.details.push_front(format!(
+                        "#{} Skipped | {}",
+                        id.0,
+                        path.display()
+                    ))
+                }
                 self.writes.details.truncate(32);
                 self.writes.retries.extend(r.retries.drain(..));
                 self.writes.retries.truncate(32);
                 if self.writes.conflict_id == Some(id) && self.writes.conflict.take().is_some() {
+                    self.writes.conflict_id = None;
                     self.files_focus.focus(window)
                 }
                 self.writes.notice = format!(
@@ -265,7 +274,7 @@ impl Shell {
                             r.errors.len(),
                             r.effects.len()
                         ))
-                        .unwrap_or_else(|| progress(&r.progress))
+                        .unwrap_or_else(|| progress(&r.progress, false))
                 );
                 if let Some(b) = r.clipboard.take() {
                     self.writes.clipboard_version = r.clipboard_version;
@@ -297,7 +306,9 @@ impl Shell {
                     }
                 }
                 cx.background_executor()
-                    .spawn(async move { drop((r.effects, r.errors, r.affected, r.skipped_paths)) })
+                    .spawn(async move {
+                        drop((r.effects, r.errors, r.affected, r.skipped_paths, r.outcomes))
+                    })
                     .detach()
             }
         }
@@ -438,7 +449,8 @@ impl Shell {
         self.files_focus.focus(window);
         match label {
             "Tasks" => self.writes.center = !self.writes.center,
-            "Next" | "Previous" | "Pause" | "Resume" | "Remove" | "Retry" | "Clear history" => {
+            "Next" | "Previous" | "Pause" | "Resume" | "Stop" | "Remove" | "Retry"
+            | "Clear history" => {
                 return self.task_control(label, window, cx);
             }
             "Cancel task" => {
@@ -605,7 +617,9 @@ impl Shell {
                         token.pause()
                     }
                 }
-                "Remove" if !self.writes.worker.as_ref().is_some_and(|w| w.remove(*id)) => {
+                "Stop" | "Remove"
+                    if !self.writes.worker.as_ref().is_some_and(|w| w.remove(*id)) =>
+                {
                     token.request()
                 }
                 _ => {}
@@ -648,7 +662,15 @@ impl Shell {
                     cx,
                 ))
             }
-            head = head.child(command_button("Remove", t, cx));
+            head = head.child(command_button(
+                if token.state() == TaskState::Pending {
+                    "Remove"
+                } else {
+                    "Stop"
+                },
+                t,
+                cx,
+            ));
         } else {
             head = head.child(command_button("Clear history", t, cx));
             if let Some(spec) = w.retries.front() {
@@ -662,7 +684,11 @@ impl Shell {
             }
         }
         for (index, (id, label, token, _)) in w.pending.iter().enumerate() {
-            let detail = w.snapshots.get(id).map(progress).unwrap_or_default();
+            let detail = w
+                .snapshots
+                .get(id)
+                .map(|p| progress(p, token.state() == TaskState::Running))
+                .unwrap_or_default();
             list = list.child(div().when(index == i, |d| d.bg(t.hover)).child(format!(
                 "#{} {label} | {:?} | {detail}",
                 id.0,
@@ -693,6 +719,20 @@ impl Shell {
     }
     pub fn task_panel(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let active = self.writes.pending.front();
+        let notice = match active {
+            Some((id, _, token, _)) if token.state() == TaskState::Paused => format!(
+                "Paused | {}",
+                self.writes
+                    .snapshots
+                    .get(id)
+                    .map(|p| progress(p, false))
+                    .unwrap_or_default()
+            ),
+            Some((_, _, token, _)) if token.state() == TaskState::Cancelling => {
+                "Cancelling...".into()
+            }
+            _ => self.writes.notice.clone(),
+        };
         div()
             .flex()
             .items_center()
@@ -708,7 +748,7 @@ impl Shell {
                     self.writes.pending.len() - 1
                 ))
             })
-            .child(div().flex_1().truncate().child(self.writes.notice.clone()))
+            .child(div().flex_1().truncate().child(notice))
             .when(active.is_some(), |d| {
                 d.child(command_button("Cancel task", t, cx))
             })
@@ -740,7 +780,10 @@ impl Shell {
                 format!("{kind} · {}", time.format("%Y-%m-%d %H:%M:%S"))
             };
             card = card
-                .child("Destination already exists")
+                .child(format!(
+                    "Task #{} | Destination already exists",
+                    self.writes.conflict_id.map_or(0, |v| v.0)
+                ))
                 .child(format!("From  {}", c.source.display()))
                 .child(describe(&c.details[0]))
                 .child(format!("To  {}", c.target.display()))

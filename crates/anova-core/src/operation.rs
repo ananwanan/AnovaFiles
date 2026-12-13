@@ -105,7 +105,22 @@ impl TaskProgress {
         self.items.saturating_sub(self.failed + self.skipped)
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemStatus {
+    Succeeded,
+    Skipped,
+    Failed,
+    Cancelled,
+}
+#[derive(Debug)]
+pub struct ItemOutcome {
+    pub source: PathBuf,
+    pub status: ItemStatus,
+    pub effects: std::ops::Range<usize>,
+    pub errors: std::ops::Range<usize>,
+}
 pub struct TaskResult {
+    pub outcomes: Vec<ItemOutcome>,
     pub retries: Vec<RetryCopy>,
     pub skipped_paths: Vec<PathBuf>,
     pub state: TaskState,

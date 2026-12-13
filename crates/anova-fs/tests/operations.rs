@@ -693,3 +693,84 @@ fn retry_requires_original_file() {
     assert_eq!(run(Retry(spec), Skip).progress.skipped, 1);
     assert_eq!(fs::read(dst.join("data")).unwrap(), b"external");
 }
+
+#[test]
+fn root_outcomes_and_destination_loss() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&dst)?;
+    fs::write(&a, b"original")?;
+    fs::write(&b, b"second")?;
+    fs::write(dst.join("b"), b"existing")?;
+    let (mut w, rx) = Operations::spawn()?;
+    let (_, token) = w.submit(paste(&[&a, &b], &dst, false))?;
+    let gone = tmp.path().join("offline");
+    let r = loop {
+        match rx.recv_blocking().unwrap().1 {
+            Message::Conflict(c) => {
+                assert_eq!(token.state(), TaskState::Waiting);
+                fs::rename(&dst, &gone)?;
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: Replace,
+                        all: true,
+                    })
+                    .unwrap();
+            }
+            Message::Progress(_) => {}
+            Message::Finished(r) => break r,
+        }
+    };
+    assert_eq!(r.state, TaskState::Partial);
+    assert_eq!(r.progress.items, 2);
+    assert_eq!(r.progress.succeeded(), 1);
+    assert_eq!(r.progress.failed, 1);
+    assert_eq!(r.outcomes[0].status, ItemStatus::Succeeded);
+    assert_eq!(r.outcomes[1].status, ItemStatus::Failed);
+    assert_eq!(r.retries.len(), 1);
+    assert_eq!(r.retries[0].source, b);
+    fs::rename(&gone, &dst)?;
+    let new = run(Retry(r.retries[0].clone()), KeepBoth);
+    assert_eq!(new.state, TaskState::Completed);
+    assert_eq!(fs::read(dst.join("b"))?, b"existing");
+    assert_eq!(fs::read(dst.join("b (2)"))?, b"second");
+    Ok(())
+}
+#[test]
+#[ignore = "Writes a 2 GiB disposable copy"]
+fn large_slow_receiver() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let p = tmp.path().join("large");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&dst)?;
+    let size = 2u64 << 30;
+    fs::File::create(&p)?.set_len(size)?;
+    let (mut w, rx) = Operations::spawn()?;
+    let (id, token) = w.submit(paste(&[&p], &dst, false))?;
+    let start = Instant::now();
+    while !matches!(token.state(), TaskState::Completed | TaskState::Failed) {
+        assert!(start.elapsed() < Duration::from_secs(180));
+        std::thread::sleep(Duration::from_millis(40))
+    }
+    assert!(rx.len() <= 2);
+    let TaskEvent(actual, Message::Progress(_)) = rx.recv_blocking().unwrap() else {
+        panic!()
+    };
+    assert_eq!(actual, id);
+    let TaskEvent(actual, Message::Finished(r)) = rx.recv_blocking().unwrap() else {
+        panic!()
+    };
+    assert_eq!(actual, id);
+    assert_eq!(r.state, TaskState::Completed);
+    assert_eq!(r.progress.bytes, size);
+    assert_eq!(r.progress.size, Some(size));
+    assert_eq!(fs::metadata(dst.join("large"))?.len(), size);
+    eprintln!(
+        "2 GiB copy {:?}, {:.1} MiB/s",
+        r.progress.elapsed,
+        r.progress.speed().unwrap() / 1048576.
+    );
+    Ok(())
+}

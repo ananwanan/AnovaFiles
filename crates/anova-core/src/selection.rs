@@ -95,6 +95,9 @@ impl SelectionState {
     }
 }
 impl SelectionSnapshot {
+    pub fn iter_paths(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.0.keys().map(|entry| entry.id.0.as_path())
+    }
     pub fn paths(&self) -> std::collections::BTreeSet<std::path::PathBuf> {
         self.0.keys().map(|e| e.id.0.clone()).collect()
     }

@@ -189,6 +189,7 @@ impl Operations {
                             started: Instant::now(),
                             policy: None,
                             result: TaskResult {
+                                outcomes: vec![],
                                 retries: vec![],
                                 skipped_paths: vec![],
                                 state: TaskState::Running,
@@ -212,8 +213,8 @@ impl Operations {
                             && !task.cancel.requested()
                         {
                             if task.result.progress.items == 0 {
-                                task.result.progress.failed = 1;
-                                task.result.progress.items = 1;
+                                task.result.progress.failed = task.result.progress.total;
+                                task.result.progress.items = task.result.progress.total;
                             }
                             task.result.errors.push(e)
                         }
@@ -316,6 +317,7 @@ impl Operations {
             c.request();
             let result = TaskResult {
                 state: TaskState::Cancelled,
+                outcomes: vec![],
                 retries: vec![],
                 skipped_paths: vec![],
                 progress: Default::default(),
@@ -391,8 +393,14 @@ impl Task<'_> {
         let decision = if let Some(policy) = self.policy {
             policy
         } else {
-            self.cancel
-                .transition(TaskState::Running, TaskState::Waiting);
+            loop {
+                self.check()?;
+                let mut state = self.cancel.lock();
+                if *state == TaskState::Running {
+                    *state = TaskState::Waiting;
+                    break;
+                }
+            }
             let (reply, rx) = bounded(1);
             self.events
                 .send_blocking(TaskEvent(

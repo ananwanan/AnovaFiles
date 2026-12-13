@@ -152,6 +152,19 @@ fn context(op: &'static str, p: &Path, e: io::Error) -> OperationError {
     OperationError::new(op, Some(p.to_owned()), e)
 }
 impl Task<'_> {
+    fn prepare(
+        &self,
+        snapshot: &SelectionSnapshot,
+    ) -> Result<std::collections::BTreeSet<PathBuf>, OperationError> {
+        let mut paths = std::collections::BTreeSet::new();
+        for (i, path) in snapshot.iter_paths().enumerate() {
+            if i % 128 == 0 {
+                self.check().map_err(|e| context("Prepare", path, e))?;
+            }
+            paths.insert(path.to_owned());
+        }
+        Ok(paths)
+    }
     pub fn execute(&mut self, op: FileOperation) -> Result<(), OperationError> {
         use FileOperation::*;
         self.check()
@@ -176,19 +189,23 @@ impl Task<'_> {
                     self.result.progress.size = Some(original.len);
                     self.transfer(p, &dest, false, 0, &mut vec![], Some(&original))
                 })();
+                if self.result.progress.skipped > 0 {
+                    self.result.skipped_paths.push(p.clone())
+                }
                 self.record(p, "Retry copy", result);
                 return Ok(());
             }
             Clipboard(snapshot, mode) => {
-                let paths = Arc::new(snapshot.paths());
+                let paths = Arc::new(self.prepare(&snapshot)?);
                 self.result.progress.total = paths.len();
-                self.result.progress.items = paths.len();
+
                 let board = ClipboardState { paths, mode };
                 if let Some(owner) = self.owner {
                     self.result.clipboard_version =
                         windows::clipboard::publish(owner, &board, self.version)
                             .map_err(|e| OperationError::new("Copy to clipboard", None, e))?;
                 }
+                self.result.progress.items = board.paths.len();
                 self.result.clipboard = Some(board);
                 return Ok(());
             }
@@ -226,7 +243,7 @@ impl Task<'_> {
                 .and_then(|_| windows::shell(&path, false))
                 .map_err(|e| context("Open", &path, e))?,
             Delete(snapshot, mode) => {
-                let paths = snapshot.paths();
+                let paths = self.prepare(&snapshot)?;
                 self.result.progress.total = paths.len();
                 for p in paths {
                     if self.check().is_err() {
@@ -240,7 +257,7 @@ impl Task<'_> {
             Transfer(snapshot, mode, parent) => {
                 let board = ClipboardState {
                     mode,
-                    paths: Arc::new(snapshot.paths()),
+                    paths: Arc::new(self.prepare(&snapshot)?),
                 };
                 let outcome = self.execute(Paste(board, parent));
                 self.result.clipboard = None;
@@ -321,15 +338,9 @@ impl Task<'_> {
                             self.result.progress.size = Some(s.len)
                         }
                         if s.dir {
-                            let mut tree = vec![];
-                            self.walk(p, 0, &mut tree)?;
+                            let bytes = self.measure_tree(p, 0, &mut 0)?;
                             if board.paths.len() == 1 {
-                                self.result.progress.size = Some(
-                                    tree.iter()
-                                        .filter(|(_, s)| !s.dir)
-                                        .map(|(_, s)| s.len)
-                                        .sum(),
-                                );
+                                self.result.progress.size = bytes;
                             }
                         }
                         let mut removals = Vec::new();
@@ -368,16 +379,58 @@ impl Task<'_> {
         Ok(())
     }
     fn record(&mut self, path: &Path, action: &'static str, r: io::Result<()>) {
-        match r {
-            Ok(()) => self.result.progress.items += 1,
-            Err(_) if self.cancelled() => return,
-            Err(e) => {
-                self.result.progress.items += 1;
-                self.result.progress.failed += 1;
-                self.result.errors.push(context(action, path, e))
+        let start = self
+            .result
+            .outcomes
+            .last()
+            .map(|v| (v.effects.end, v.errors.end))
+            .unwrap_or_default();
+        let status = match r {
+            Ok(()) if self.result.skipped_paths.last().is_some_and(|p| p == path) => {
+                ItemStatus::Skipped
             }
+            Ok(()) => ItemStatus::Succeeded,
+            Err(_) if self.cancelled() => ItemStatus::Cancelled,
+            Err(e) => {
+                self.result.progress.failed += 1;
+                self.result.progress.size = None;
+                self.result.errors.push(context(action, path, e));
+                ItemStatus::Failed
+            }
+        };
+        if status != ItemStatus::Cancelled {
+            self.result.progress.items += 1;
         }
+        self.result.outcomes.push(ItemOutcome {
+            source: path.to_owned(),
+            status,
+            effects: start.0..self.result.effects.len(),
+            errors: start.1..self.result.errors.len(),
+        });
         self.publish(false)
+    }
+    fn measure_tree(
+        &self,
+        path: &Path,
+        depth: usize,
+        count: &mut usize,
+    ) -> io::Result<Option<u64>> {
+        self.check()?;
+        guard(path)?;
+        if depth > 256 || *count >= 1_000_000 {
+            return Err(invalid("Preparation limit exceeded"));
+        }
+        *count += 1;
+        let s = stamp(path)?;
+        if !s.dir {
+            return Ok(Some(s.len));
+        }
+        let mut sum = Some(0u64);
+        for child in fs::read_dir(path)? {
+            let n = self.measure_tree(&child?.path(), depth + 1, count)?;
+            sum = sum.zip(n).and_then(|(a, b)| a.checked_add(b));
+        }
+        Ok(sum)
     }
     fn walk(&self, p: &Path, depth: usize, list: &mut Vec<(PathBuf, Stamp)>) -> io::Result<()> {
         self.check()?;
@@ -609,6 +662,14 @@ impl Task<'_> {
                 }
                 output.write_all(&buf[..n])?;
                 self.result.progress.bytes += n as u64;
+                if self
+                    .result
+                    .progress
+                    .size
+                    .is_some_and(|n| self.result.progress.bytes > n)
+                {
+                    self.result.progress.size = None;
+                }
                 self.publish(false)
             }
             output.sync_all()?;

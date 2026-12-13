@@ -23,6 +23,10 @@ actions!(
     anova,
     [
         ShellMenu,
+        SkipConflict,
+        KeepConflict,
+        ReplaceConflict,
+        AllConflicts,
         TaskCenter,
         TaskNext,
         TaskPrevious,
@@ -78,9 +82,13 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("alt-s", SkipConflict, Some("ConflictPrompt")),
+        KeyBinding::new("alt-k", KeepConflict, Some("ConflictPrompt")),
+        KeyBinding::new("alt-r", ReplaceConflict, Some("ConflictPrompt")),
+        KeyBinding::new("alt-a", AllConflicts, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-j", TaskCenter, Some("Anova")),
-        KeyBinding::new("alt-down", TaskNext, Some("Anova")),
-        KeyBinding::new("alt-up", TaskPrevious, Some("Anova")),
+        KeyBinding::new("alt-shift-down", TaskNext, Some("Anova")),
+        KeyBinding::new("alt-shift-up", TaskPrevious, Some("Anova")),
         KeyBinding::new("alt-p", TaskPause, Some("Anova")),
         KeyBinding::new("alt-x", TaskCancel, Some("Anova")),
         KeyBinding::new("alt-r", TaskRetry, Some("Anova")),
@@ -252,6 +260,10 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|s, _: &TaskClear, w, cx| s.task_control("Clear history", w, cx)),
             )
+            .on_action(cx.listener(|s, _: &SkipConflict, w, cx| s.command("Skip", w, cx)))
+            .on_action(cx.listener(|s, _: &KeepConflict, w, cx| s.command("Keep both", w, cx)))
+            .on_action(cx.listener(|s, _: &ReplaceConflict, w, cx| s.command("Replace", w, cx)))
+            .on_action(cx.listener(|s, _: &AllConflicts, w, cx| s.command("Apply to all", w, cx)))
             .key_context(if self.conflict() {
                 "ConflictPrompt"
             } else if self.modal() {
