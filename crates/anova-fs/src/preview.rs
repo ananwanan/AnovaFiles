@@ -20,6 +20,10 @@ pub struct Lane {
 }
 impl Lane {
     pub fn spawn(limits: Limits) -> io::Result<(Self, Receiver<Reply>)> {
+        let limits = Limits {
+            cache: limits.cache.min(128 << 20),
+            ..limits
+        };
         let (tx, rx) = bounded::<Job>(1);
         let (out, replies) = bounded(1);
         std::thread::Builder::new()
@@ -82,7 +86,7 @@ impl Cache {
         if charge > budget || matches!(p.content, Content::Image { .. }) && charge > 32 << 20 {
             return;
         }
-        while self.used + charge > budget {
+        while self.used + charge > budget || self.entries.len() >= 256 {
             if let Some((_, _, n)) = self.entries.pop_front() {
                 self.used -= n
             } else {

@@ -236,7 +236,7 @@ impl Shell {
         }
         let n = self.workspace.tabs.len();
         let i = self.workspace.active;
-        let count = ((f32::from(w.viewport_size().width) - 310.) / 145.).max(1.) as usize;
+        let count = ((f32::from(w.viewport_size().width) - 420.) / 145.).max(1.) as usize;
         let start = i.saturating_sub(count / 2).min(n.saturating_sub(count));
         bar.children(
             self.workspace
@@ -316,6 +316,18 @@ impl Shell {
                 t,
             )
             .on_click(cx.listener(|s, _, w, cx| s.split(w, cx))),
+        )
+        .child(
+            button(
+                "preview-toggle",
+                if self.preview.visible {
+                    "Hide preview"
+                } else {
+                    "Preview"
+                },
+                t,
+            )
+            .on_click(cx.listener(|s, _, w, cx| s.toggle_preview(w, cx))),
         )
         .when(n > count, |b| {
             b.child(

@@ -269,6 +269,29 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn old_session_defaults_and_preview_roundtrip() {
+        let mut example = example();
+        example.preview = true;
+        example.preview_width = 438;
+        let mut disk = serde_json::to_value(Disk::encode(example.clone())).unwrap();
+        assert!(
+            serde_json::from_value::<Disk>(disk.clone())
+                .unwrap()
+                .decode()
+                .unwrap()
+                == example
+        );
+        let obj = disk.as_object_mut().unwrap();
+        obj.remove("preview");
+        obj.remove("preview_width");
+        let old = serde_json::from_value::<Disk>(disk)
+            .unwrap()
+            .decode()
+            .unwrap();
+        assert!(!old.preview);
+        assert_eq!(old.preview_width, 0);
+    }
+    #[test]
     fn rejects_future_versions_and_invalid_indices() {
         let mut disk = Disk::encode(example());
         disk.version += 1;

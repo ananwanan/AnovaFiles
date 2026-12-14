@@ -229,6 +229,17 @@ impl Panel {
     }
 }
 impl Shell {
+    pub fn toggle_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.modal() {
+            return;
+        }
+        self.preview.quick = false;
+        self.preview.visible = !self.preview.visible;
+        if !self.preview.visible && self.preview.focus.is_focused(w) {
+            self.files_focus.focus(w)
+        }
+        cx.notify()
+    }
     pub fn preview_size(&self, w: &Window) -> f32 {
         if !self.preview.open() {
             return 0.;

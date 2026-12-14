@@ -254,16 +254,7 @@ impl Render for Shell {
                     cx.notify()
                 }
             }))
-            .on_action(cx.listener(|s, _: &TogglePreview, w, cx| {
-                if !s.modal() {
-                    s.preview.quick = false;
-                    s.preview.visible = !s.preview.visible;
-                    if !s.preview.visible && s.preview.focus.is_focused(w) {
-                        s.files_focus.focus(w)
-                    }
-                    cx.notify()
-                }
-            }))
+            .on_action(cx.listener(|s, _: &TogglePreview, w, cx| s.toggle_preview(w, cx)))
             .on_action(cx.listener(|s, _: &FocusPreview, w, cx| {
                 if !s.modal() && s.preview.visible {
                     s.preview.focus.focus(w);

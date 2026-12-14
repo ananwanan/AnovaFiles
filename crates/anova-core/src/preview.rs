@@ -94,8 +94,8 @@ impl Provider {
         }
         if input.starts_with(b"\x89PNG")
             || input.starts_with(b"\xff\xd8")
-            || input.starts_with(b"BM")
-            || input.get(8..12) == Some(b"WEBP")
+            || (input.starts_with(b"BM") && input.get(6..10) == Some(&[0; 4]))
+            || (input.starts_with(b"RIFF") && input.get(8..12) == Some(b"WEBP"))
         {
             Self::Image
         } else {
