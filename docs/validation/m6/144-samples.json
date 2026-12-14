@@ -1,0 +1,24 @@
+{
+  "dpi": 144,
+  "samples": 331,
+  "fields": [
+    "private_bytes",
+    "threads",
+    "handles"
+  ],
+  "initial": [
+    120360960,
+    48,
+    657
+  ],
+  "peak": [
+    176705536,
+    58,
+    1001
+  ],
+  "final": [
+    172609536,
+    58,
+    999
+  ]
+}

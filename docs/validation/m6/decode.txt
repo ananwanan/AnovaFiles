@@ -1,0 +1,12 @@
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 3.56s
+
+running 1 test
+Ready after 148.2145ms
+test profile_preview_decode ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.06s
+
+Encoded bytes 132383 samples 428
+Private bytes: baseline, peak, ready, dropped
+1339392 130400256 130400256 2146304.0

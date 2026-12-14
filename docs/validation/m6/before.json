@@ -1,0 +1,96 @@
+{
+  "dpi": 192,
+  "samples": 405,
+  "fields": [
+    "private_bytes",
+    "threads",
+    "handles"
+  ],
+  "initial": [
+    159858688,
+    53,
+    971
+  ],
+  "peak": [
+    680054784,
+    57,
+    998
+  ],
+  "final": [
+    292589568,
+    57,
+    996
+  ],
+  "gpu": {
+    "text": {
+      "counters": [
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\dedicated usage",
+          "CookedValue": 43851776.0
+        },
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\shared usage",
+          "CookedValue": 1576960.0
+        }
+      ],
+      "process": [
+        161906688,
+        56,
+        986
+      ]
+    },
+    "private_peak_first_image": 680054784,
+    "seconds_since_selection": 2.650755199996638,
+    "fit": {
+      "counters": [
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\dedicated usage",
+          "CookedValue": 174915584.0
+        },
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\shared usage",
+          "CookedValue": 2670592.0
+        }
+      ],
+      "process": [
+        679227392,
+        56,
+        986
+      ]
+    },
+    "actual": {
+      "counters": [
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\dedicated usage",
+          "CookedValue": 174915584.0
+        },
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\shared usage",
+          "CookedValue": 2670592.0
+        }
+      ],
+      "process": [
+        550854656,
+        55,
+        981
+      ]
+    },
+    "after": {
+      "counters": [
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\dedicated usage",
+          "CookedValue": 43835392.0
+        },
+        {
+          "Path": "\\\\computer\\gpu process memory(pid_23988_luid_0x00000000_0x0000deeb_phys_0)\\shared usage",
+          "CookedValue": 2555904.0
+        }
+      ],
+      "process": [
+        292589568,
+        57,
+        996
+      ]
+    }
+  }
+}
