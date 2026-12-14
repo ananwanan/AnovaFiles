@@ -97,11 +97,41 @@ impl SearchProvider for Recursive {
             }
         };
         let mut stack = vec![(root.clone(), open(root)?)];
-        while let Some((parent, dir)) = stack.last_mut() {
+        // IPC is opt-in. Hints influence ordering only, never path construction.
+        #[cfg(windows)]
+        let hints = if recursive
+            && !o.wildcard
+            && std::env::var_os("ANOVA_EVERYTHING").as_deref() == Some(std::ffi::OsStr::new("1"))
+        {
+            crate::windows::everything::hints(root, &q.pattern, s).unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        #[cfg(not(windows))]
+        let hints = std::collections::HashSet::<std::ffi::OsString>::new();
+        let mut deferred = std::collections::VecDeque::<std::path::PathBuf>::new();
+        while !stack.is_empty() {
+            let depth = stack.len();
+            let Some((parent, dir)) = stack.last_mut() else {
+                break;
+            };
             if s.cancelled() {
                 break;
             }
             let Some(item) = dir.next() else {
+                if depth == 1
+                    && let Some(path) = deferred.pop_front()
+                {
+                    match open(&path) {
+                        Ok(dir) => stack.push((path, dir)),
+                        Err(e) => {
+                            if !s.visit(Err(e)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 stack.pop();
                 continue;
             };
@@ -134,6 +164,14 @@ impl SearchProvider for Recursive {
                 break;
             }
             if let Some(path) = descend {
+                if depth == 1
+                    && !hints.is_empty()
+                    && deferred.len() < 128
+                    && path.file_name().is_some_and(|n| !hints.contains(n))
+                {
+                    deferred.push_back(path);
+                    continue;
+                }
                 if stack.len() >= 128 {
                     if !s.visit(Err(SearchError::new(
                         "Depth limit",

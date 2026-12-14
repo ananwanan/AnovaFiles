@@ -218,3 +218,4 @@ pub fn shell(p: &Path, recycle: bool) -> io::Result<()> {
     }
     Ok(())
 }
+pub(crate) mod everything;
