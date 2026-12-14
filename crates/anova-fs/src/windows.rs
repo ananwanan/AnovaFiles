@@ -24,6 +24,7 @@ pub(crate) mod clipboard;
 pub(crate) mod document;
 pub mod drops;
 pub mod interaction;
+pub(crate) mod media;
 pub(crate) mod watch;
 pub fn bookmarks() -> Vec<Result<Bookmark, FilesystemError>> {
     let mut result: Vec<_> = [

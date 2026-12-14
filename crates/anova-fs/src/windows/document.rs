@@ -7,14 +7,14 @@ use windows::{
 };
 type Result<T> = std::result::Result<T, Error>;
 
-struct Apartment;
+pub(super) struct Apartment;
 impl Drop for Apartment {
     fn drop(&mut self) {
         // SAFETY: This guard is scoped to the worker thread that initialized WinRT.
         unsafe { RoUninitialize() }
     }
 }
-pub fn page(data: &[u8], index: u32, flag: &AtomicBool) -> Result<(Vec<u8>, u32)> {
+pub(super) fn input_stream(data: &[u8]) -> Result<(Apartment, InMemoryRandomAccessStream)> {
     // SAFETY: The dedicated worker uses MTA and balances each successful initialization.
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| Error::Unavailable)?;
     let _apartment = Apartment;
@@ -26,6 +26,10 @@ pub fn page(data: &[u8], index: u32, flag: &AtomicBool) -> Result<(Vec<u8>, u32)
     }
     writer.DetachStream().map_err(native)?;
     input.Seek(0).map_err(native)?;
+    Ok((_apartment, input))
+}
+pub fn page(data: &[u8], index: u32, flag: &AtomicBool) -> Result<(Vec<u8>, u32)> {
+    let (_apartment, input) = input_stream(data)?;
     let doc = PdfDocument::LoadFromStreamAsync(&input)
         .map_err(native)?
         .get()

@@ -5,6 +5,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageGrab, ImageDraw
 
+media = os.environ.get("M6_MEDIA") == "1"
 pdf = os.environ.get("M6_PDF") == "1"
 extra = os.environ.get("M6_EXTRA") == "1"
 profile = os.environ.get("M6_PROFILE") == "1"
@@ -23,6 +24,10 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
     if profile:
         image=image.resize((8000,4000))
     image.save(folder/"beta.png")
+    if media:
+        from imageio_ffmpeg import get_ffmpeg_exe
+        for name,source in (("01.wav","sine=frequency=440:duration=6"),("02.mp4","testsrc2=size=640x360:rate=24:duration=6")):
+            subprocess.run([get_ffmpeg_exe(),"-loglevel","error","-f","lavfi","-i",source,str(folder/name)],check=True)
     if pdf:
         from reportlab.pdfgen.canvas import Canvas
         document = folder/"00.pdf"
@@ -101,6 +106,21 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
         keys(117)
         time.sleep(.25)
         keys(40)
+        if media:
+            for kind in ("wav","mp4"):
+                snap(kind+"-idle")
+                keys(18,117)
+                time.sleep(.3)
+                keys(13)
+                time.sleep(.55)
+                snap(kind+"-play")
+                snap(kind+"-later")
+                keys(13)
+                snap(kind+"-stopped")
+                keys(117)
+                time.sleep(.25)
+                keys(40)
+            raise SystemExit(0)
         if pdf:
             time.sleep(.6)
             snap("pdf-first")

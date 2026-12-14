@@ -13,7 +13,7 @@ use std::{
 type Flag = Arc<AtomicBool>;
 type Output = Result<Preview, Error>;
 pub type Reply = (Request, Output);
-struct Job(Request, Flag);
+struct Job(Request, Flag, bool);
 pub struct Lane {
     tx: Sender<Job>,
     current: Option<Flag>,
@@ -26,14 +26,14 @@ impl Lane {
             .name("anova-preview".into())
             .spawn(move || {
                 let mut cache = Cache::default();
-                while let Ok(Job(req, flag)) = rx.recv_blocking() {
+                while let Ok(Job(req, flag, play)) = rx.recv_blocking() {
                     for _ in 0..10 {
                         if flag.load(Ordering::Relaxed) {
                             break;
                         }
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                    let result = load(&req, &flag, limits, &mut cache);
+                    let result = load_request(&req, &flag, limits, &mut cache, play, &out);
                     if !flag.load(Ordering::Relaxed) && out.force_send((req, result)).is_err() {
                         break;
                     }
@@ -47,11 +47,14 @@ impl Lane {
         }
     }
     pub fn submit(&mut self, r: Request) -> Result<(), Error> {
+        self.schedule(r, false)
+    }
+    pub fn schedule(&mut self, r: Request, play: bool) -> Result<(), Error> {
         self.cancel();
         let flag = Flag::default();
         self.current = Some(flag.clone());
         self.tx
-            .force_send(Job(r, flag))
+            .force_send(Job(r, flag, play))
             .map_err(|_| Error::Unavailable)?;
         Ok(())
     }
@@ -73,6 +76,7 @@ impl Cache {
             + match &p.content {
                 Content::Text { body, lines, .. } => body.len() + std::mem::size_of_val(&**lines),
                 Content::Image { bgra, .. } => bgra.len(),
+                Content::Media { .. } => return,
             };
         // Skip large frames to avoid duplicating a nearly cache-sized texture.
         if charge > budget || matches!(p.content, Content::Image { .. }) && charge > 32 << 20 {
@@ -109,7 +113,18 @@ fn regular(m: &fs::Metadata) -> Result<(), Error> {
     }
     Ok(())
 }
+#[cfg(test)]
 fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Output {
+    load_request(req, flag, l, cache, false, &bounded(1).0)
+}
+fn load_request(
+    req: &Request,
+    flag: &AtomicBool,
+    l: Limits,
+    cache: &mut Cache,
+    play: bool,
+    out: &Sender<Reply>,
+) -> Output {
     check(flag)?;
     let path = &req.path;
     regular(&fs::symlink_metadata(path)?)?;
@@ -153,6 +168,29 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
     } else {
         let mut pages = None;
         let content = match Provider::detect(&data) {
+            #[cfg(windows)]
+            Provider::Media(video) => {
+                if play {
+                    verify_unchanged(path, &before)?;
+                    crate::windows::media::play(&data, video, flag, |content| {
+                        let _ = out.force_send((
+                            req.clone(),
+                            Ok(Preview {
+                                content,
+                                pages: None,
+                                bytes,
+                            }),
+                        ));
+                    })?;
+                }
+                Content::Media {
+                    video,
+                    playing: false,
+                    elapsed_ms: 0,
+                }
+            }
+            #[cfg(not(windows))]
+            Provider::Media(_) => return Err(Error::Unsupported),
             Provider::Text => decode_text(&data, bytes > data.len() as u64, flag)?,
             Provider::Image => decode_image(&data, flag)?,
             #[cfg(windows)]

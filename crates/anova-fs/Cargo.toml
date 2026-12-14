@@ -15,7 +15,12 @@ async-channel.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-core = "=0.61.2"
 windows = { version = "=0.61.3", features = [
-    "Data_Pdf","Storage_Streams","Win32_System_WinRT",
+    "Data_Pdf",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+    "Media_Playback",
+    "Media_Core",
+    "Win32_Media_MediaFoundation",
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

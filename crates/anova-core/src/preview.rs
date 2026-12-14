@@ -40,6 +40,11 @@ impl From<std::io::Error> for Error {
 }
 #[derive(Debug, Clone)]
 pub enum Content {
+    Media {
+        video: bool,
+        playing: bool,
+        elapsed_ms: u64,
+    },
     Text {
         body: Arc<str>,
         lines: Arc<[usize]>,
@@ -68,10 +73,22 @@ pub enum State {
 pub enum Provider {
     Text,
     Pdf,
+    Media(bool),
     Image,
 }
 impl Provider {
     pub fn detect(input: &[u8]) -> Self {
+        if input.starts_with(b"RIFF") && input.get(8..12) == Some(b"WAVE") {
+            return Self::Media(false);
+        }
+        if input.get(4..8) == Some(b"ftyp")
+            && matches!(
+                input.get(8..12),
+                Some(b"isom" | b"mp41" | b"mp42" | b"avc1")
+            )
+        {
+            return Self::Media(true);
+        }
         if input.starts_with(b"%PDF-") {
             return Self::Pdf;
         }

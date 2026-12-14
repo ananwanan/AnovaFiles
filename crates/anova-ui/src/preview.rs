@@ -17,6 +17,7 @@ pub struct Panel {
     serial: u64,
     state: State,
     image: Option<Arc<RenderImage>>,
+    playing: bool,
     zoom: f32,
     column: usize,
     pan: ScrollHandle,
@@ -36,6 +37,16 @@ impl Panel {
                             }
                             if let Some(old) = p.image.take() {
                                 cx.drop_image(old, Some(window))
+                            }
+                            if !matches!(
+                                &result,
+                                Ok(Preview {
+                                    content: Content::Image { .. }
+                                        | Content::Media { playing: true, .. },
+                                    ..
+                                })
+                            ) {
+                                p.playing = false
                             }
                             p.state = match result {
                                 Ok(mut preview) => {
@@ -79,6 +90,7 @@ impl Panel {
             serial: 0,
             state: State::Idle,
             image: None,
+            playing: false,
             zoom: 0.,
             column: 0,
             pan: Default::default(),
@@ -95,6 +107,35 @@ impl Panel {
         self.selection = Some((anchor, index))
     }
     fn key(&mut self, key: &gpui::Keystroke, cx: &mut Context<Shell>) {
+        if key.key == "enter"
+            && (self.playing
+                || matches!(
+                    self.state,
+                    State::Ready(Preview {
+                        content: Content::Media { .. },
+                        ..
+                    })
+                ))
+            && let Some(request) = &mut self.active
+        {
+            self.playing = !self.playing;
+            self.serial = self.serial.wrapping_add(1);
+            request.serial = self.serial;
+            self.state = match self
+                .lane
+                .as_mut()
+                .ok_or(Error::Unavailable)
+                .and_then(|l| l.schedule(request.clone(), self.playing))
+            {
+                Ok(()) => State::Loading,
+                Err(e) => {
+                    self.playing = false;
+                    State::Failed(e)
+                }
+            };
+            cx.notify();
+            return;
+        }
         if let State::Ready(Preview {
             pages: Some(count), ..
         }) = &self.state
@@ -226,6 +267,7 @@ impl Shell {
         }
         p.serial = p.serial.wrapping_add(1);
         p.selection = None;
+        p.playing = false;
         p.zoom = 0.;
         p.column = 0;
         p.pan = Default::default();
@@ -293,6 +335,28 @@ impl Shell {
             State::Loading => panel.child("Loading…"),
             State::Failed(e) => panel.child(format!("Preview unavailable · {e:?}")),
             State::Ready(preview) => match &preview.content {
+                Content::Media {
+                    video,
+                    playing,
+                    elapsed_ms,
+                } => {
+                    let label = if *video {
+                        "MP4 · Silent video"
+                    } else {
+                        "WAV · Audio"
+                    };
+                    panel
+                        .child(
+                            div()
+                                .p_2()
+                                .child(format!("{label} · {} bytes", preview.bytes)),
+                        )
+                        .child(div().p_2().text_color(t.accent).child(if *playing {
+                            format!("Playing · {elapsed_ms} ms · Enter to stop")
+                        } else {
+                            "Enter to preview up to 5 seconds".to_string()
+                        }))
+                }
                 Content::Text {
                     body,
                     lines,
@@ -383,12 +447,11 @@ impl Shell {
                                 .px_2()
                                 .child(format!("{width} × {height} · {} bytes", preview.bytes)),
                         )
-                        .child(
-                            div()
-                                .p_2()
-                                .text_color(t.muted)
-                                .child("0 Fit   1 Actual   +/− Zoom   Arrows Pan"),
-                        );
+                        .child(div().p_2().text_color(t.muted).child(if p.playing {
+                            "Silent video   ·   Enter to stop"
+                        } else {
+                            "0 Fit   1 Actual   +/− Zoom   Arrows Pan"
+                        }));
                     if let Some(image) = &p.image {
                         let image = img(image.clone()).object_fit(gpui::ObjectFit::Contain);
                         if p.zoom == 0. {
