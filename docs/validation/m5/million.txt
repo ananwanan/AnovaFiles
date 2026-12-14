@@ -1,0 +1,10 @@
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running tests\local.rs (target\release\build\anova-fs/235f0e3c2f3e70e3\out\local-235f0e3c2f3e70e3.exe)
+
+running 1 test
+test real_directory_stress has been running for over 60 seconds
+Fixture: 1000000 files in 373.76s
+Real 1000000: first batch 579.60µs, last batch 614.00ms, sorted completion 914.81ms
+test real_directory_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 533.33s

@@ -1,9 +1,27 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. The M4 branch adds
-live directory updates, Shell images, classic menus, Windows clipboard
-transfers and drag and drop. See the [M4 plan](docs/milestones/M4.md)
-and [validation report](docs/milestones/M4-REPORT.md) for remaining checks.
+AnovaFiles is a native Windows file manager built with Rust and GPUI. [M5](docs/milestones/M5.md)
+adds task controls and local history. See the [acceptance report](docs/milestones/M5-REPORT.md)
+for measured results and known limitations.
+
+## Task center
+
+Open Tasks with Ctrl+J. Select a job with Alt+Shift+Up or Down. Alt+P
+pauses or resumes eligible transfers at safe checkpoints. Alt+X cancels
+the selected job, including queued work. A pending native call can delay
+cancellation. Closing a tab leaves the task running.
+
+During a conflict, use Alt+S to skip, Alt+K to keep both, Alt+R to
+replace, Alt+A to toggle apply-to-all for this task or Escape to cancel.
+With the center open and idle, Alt+R retries the displayed failed regular
+file copy. Check its source and destination first. Retries require the
+original source identity and ask again about collisions. Completed
+changes remain on disk.
+
+Alt+Shift+C clears idle history and forgets in-memory retry candidates.
+The latest 32 summaries live in %LOCALAPPDATA%/AnovaFiles/tasks.json.
+An interrupted entry means the final outcome is unknown. Inspect both
+locations before starting another operation.
 
 ## Windows setup
 

@@ -366,6 +366,11 @@ fn cancel_large() {
             Message::Progress(p) if p.bytes > 0 => {
                 events += 1;
                 if events == 2 {
+                    token.pause();
+                    assert_eq!(token.state(), TaskState::Paused);
+                    std::thread::sleep(Duration::from_millis(120));
+                    token.resume();
+                    token.pause();
                     start = Some(Instant::now());
                     token.request();
                     eprintln!("cancel requested at {} bytes", p.bytes)
@@ -451,7 +456,7 @@ fn queue_memory_and_navigation() {
         }
     };
     let mut state = SelectionState::default();
-    for index in 0..100_000 {
+    for index in 0..1_000_000 {
         let name = format!("synthetic-{index}");
         state.select(
             Arc::new(FileEntry {
@@ -629,5 +634,143 @@ fn conflict_is_bound_to_job_after_switch_and_close() -> std::io::Result<()> {
     }
     assert_eq!(fs::read(target)?, b"existing");
     assert_eq!(fs::read(dest.join("item (2)"))?, b"new");
+    Ok(())
+}
+
+#[test]
+fn remove_queued_during_conflict() {
+    let temp = tempdir().unwrap();
+    let src = temp.path().join("src");
+    let dst = temp.path().join("dst");
+    fs::create_dir(&dst).unwrap();
+    fs::write(&src, b"a").unwrap();
+    fs::write(dst.join("src"), b"b").unwrap();
+    let (mut w, out) = Operations::spawn().unwrap();
+    let (first, c) = w.submit(paste(&[&src], &dst, false)).unwrap();
+    let _conflict = loop {
+        if let Message::Conflict(x) = out.recv_blocking().unwrap().1 {
+            break x;
+        }
+    };
+    assert_eq!(c.state(), TaskState::Waiting);
+    let (second, token) = w
+        .submit(Create {
+            parent: dst.clone(),
+            name: "never".into(),
+            directory: false,
+        })
+        .unwrap();
+    assert!(!token.pausable());
+    assert!(w.remove(second));
+    assert_eq!(token.state(), TaskState::Cancelled);
+    c.request();
+    for id in [second, first] {
+        let TaskEvent(actual, Message::Finished(r)) = out.recv_blocking().unwrap() else {
+            panic!()
+        };
+        assert_eq!(actual, id);
+        assert_eq!(r.state, TaskState::Cancelled);
+    }
+    assert!(!dst.join("never").exists());
+    assert_eq!(fs::read(dst.join("src")).unwrap(), b"b");
+}
+#[test]
+fn retry_requires_original_file() {
+    let root = tempdir().unwrap();
+    let src = root.path().join("data");
+    let dst = root.path().join("absent");
+    fs::write(&src, b"old").unwrap();
+    let mut r = run(paste(&[&src], &dst, false), Skip);
+    assert_eq!(r.progress.failed, 1);
+    let spec = r.retries.pop().unwrap();
+    fs::create_dir(&dst).unwrap();
+    fs::rename(&src, root.path().join("backup")).unwrap();
+    fs::write(&src, b"new").unwrap();
+    assert_eq!(run(Retry(spec.clone()), Skip).state, TaskState::Failed);
+    fs::remove_file(&src).unwrap();
+    fs::rename(root.path().join("backup"), &src).unwrap();
+    fs::write(dst.join("data"), b"external").unwrap();
+    assert_eq!(run(Retry(spec), Skip).progress.skipped, 1);
+    assert_eq!(fs::read(dst.join("data")).unwrap(), b"external");
+}
+
+#[test]
+fn root_outcomes_and_destination_loss() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&dst)?;
+    fs::write(&a, b"original")?;
+    fs::write(&b, b"second")?;
+    fs::write(dst.join("b"), b"existing")?;
+    let (mut w, rx) = Operations::spawn()?;
+    let (_, token) = w.submit(paste(&[&a, &b], &dst, false))?;
+    let gone = tmp.path().join("offline");
+    let r = loop {
+        match rx.recv_blocking().unwrap().1 {
+            Message::Conflict(c) => {
+                assert_eq!(token.state(), TaskState::Waiting);
+                fs::rename(&dst, &gone)?;
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: Replace,
+                        all: true,
+                    })
+                    .unwrap();
+            }
+            Message::Progress(_) => {}
+            Message::Finished(r) => break r,
+        }
+    };
+    assert_eq!(r.state, TaskState::Partial);
+    assert_eq!(r.progress.items, 2);
+    assert_eq!(r.progress.succeeded(), 1);
+    assert_eq!(r.progress.failed, 1);
+    assert_eq!(r.outcomes[0].status, ItemStatus::Succeeded);
+    assert_eq!(r.outcomes[1].status, ItemStatus::Failed);
+    assert_eq!(r.retries.len(), 1);
+    assert_eq!(r.retries[0].source, b);
+    fs::rename(&gone, &dst)?;
+    let new = run(Retry(r.retries[0].clone()), KeepBoth);
+    assert_eq!(new.state, TaskState::Completed);
+    assert_eq!(fs::read(dst.join("b"))?, b"existing");
+    assert_eq!(fs::read(dst.join("b (2)"))?, b"second");
+    Ok(())
+}
+#[test]
+#[ignore = "Writes a 2 GiB disposable copy"]
+fn large_slow_receiver() -> std::io::Result<()> {
+    let tmp = tempdir()?;
+    let p = tmp.path().join("large");
+    let dst = tmp.path().join("dst");
+    fs::create_dir(&dst)?;
+    let size = 2u64 << 30;
+    fs::File::create(&p)?.set_len(size)?;
+    let (mut w, rx) = Operations::spawn()?;
+    let (id, token) = w.submit(paste(&[&p], &dst, false))?;
+    let start = Instant::now();
+    while !matches!(token.state(), TaskState::Completed | TaskState::Failed) {
+        assert!(start.elapsed() < Duration::from_secs(180));
+        std::thread::sleep(Duration::from_millis(40))
+    }
+    assert!(rx.len() <= 2);
+    let TaskEvent(actual, Message::Progress(_)) = rx.recv_blocking().unwrap() else {
+        panic!()
+    };
+    assert_eq!(actual, id);
+    let TaskEvent(actual, Message::Finished(r)) = rx.recv_blocking().unwrap() else {
+        panic!()
+    };
+    assert_eq!(actual, id);
+    assert_eq!(r.state, TaskState::Completed);
+    assert_eq!(r.progress.bytes, size);
+    assert_eq!(r.progress.size, Some(size));
+    assert_eq!(fs::metadata(dst.join("large"))?.len(), size);
+    eprintln!(
+        "2 GiB copy {:?}, {:.1} MiB/s",
+        r.progress.elapsed,
+        r.progress.speed().unwrap() / 1048576.
+    );
     Ok(())
 }

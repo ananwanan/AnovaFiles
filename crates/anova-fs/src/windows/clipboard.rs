@@ -169,7 +169,7 @@ fn preferred() -> io::Result<u32> {
     }
     Ok(format)
 }
-pub fn publish(owner: isize, board: &ClipboardState, version: Option<u32>) -> io::Result<()> {
+pub fn publish(owner: isize, board: &ClipboardState, version: Option<u32>) -> io::Result<u32> {
     let format = preferred()?;
     let files = Block::new(&encode(board)?)?;
     let effect = Block::new(&[
@@ -189,7 +189,7 @@ pub fn publish(owner: isize, board: &ClipboardState, version: Option<u32>) -> io
         files.put(HDROP)?;
         effect.put(format)?
     }
-    Ok(())
+    Ok(sequence())
 }
 pub fn read(owner: isize, version: u32) -> io::Result<(ClipboardState, u32)> {
     let format = preferred()?;

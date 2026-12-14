@@ -1,0 +1,19 @@
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 3.33s
+     Running tests\operations.rs (target\release\build\anova-fs/11f11f6835f42b5a\out\operations-11f11f6835f42b5a.exe)
+
+running 6 tests
+cancel requested at 458227712 bytes
+cancel latency 36.1278ms, 3 byte updates
+test cancel_large ... ok
+test cross_volume ... ok
+2 GiB copy 1.7640059s, 1161.0 MiB/s
+test large_slow_receiver ... ok
+queue checkpoint empty
+queue checkpoint full
+queue checkpoint rejected
+test queue_memory_and_navigation ... ok
+test recycle ... ok
+test symbolic ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 6.84s

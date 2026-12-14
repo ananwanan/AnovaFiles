@@ -1,6 +1,6 @@
 # M4 validation on Windows
 
-**Open for review.** Do not use this report as a release sign-off.
+**PASS under revised scope.** The maintainer approved option B after the post-merge review. Real third-party owner drawing remains unverified and non-blocking. Retain the reproduction below for follow-up.
 [Stage plan](M4.md) · [design](../ARCHITECTURE.md#m4-platform-ownership) ·
 [raw files and captures](../validation/m4/).
 
@@ -8,6 +8,27 @@ Windows 11 x64 MSVC, VS 2026, pinned Rust 1.100.0, GPUI 0.2.2 and
 gpui-component 0.5.1. Local D: fixtures, Release GUI, disposable
 process-local LOCALAPPDATA and native keyboard and pointer injection.
 No other OS was tested. Main 519f794 was verified before coding.
+
+## Post-merge gate review
+
+**Previously BLOCKED** pending a real third-party owner-drawn menu trial or an
+explicit maintainer decision to defer that requirement. The frame
+target is exploratory. All other mandatory rows below have PASS evidence.
+
+* **PASS** Hosted Windows checks for [PR #7](https://github.com/ananwanan/AnovaFiles/actions/runs/49119955513)
+  and [merged main](https://github.com/ananwanan/AnovaFiles/actions/runs/49122059377)
+  at `dc22eef0e4b50f0c57d74f62f49251ffb8b3b587d631fa79faff4b7aec2bff23`.
+  The merge tree matches the tested branch tip `2616e73`.
+* **PASS** On that merge, reran
+  `cargo test -p anova-fs --release --locked --lib native_owner_draw -- --ignored`.
+  One passed, zero failed, ten filtered out (0.76 s). This exercises
+  controlled callbacks only.
+* **BLOCKED** Registration of handlers such as 7-Zip does not establish
+  how they paint. The [sampled menus](../validation/m4/closure/menu-types.txt)
+  and [WinRAR trial](#winrar-723-x64-follow-up) supplied no qualifying item.
+  No new third-party GUI trial was run during this review. To retest,
+  follow [Shell trials](#shell-trials) with a known compatible x64 handler
+  and record its version, item flags, sizing, painting and dismissal.
 
 ## Acceptance register
 
@@ -26,7 +47,7 @@ No other OS was tested. Main 519f794 was verified before coding.
 | 3 Million paths and clipboard replacement during partial cut | PASS | [Clipboard trials](#clipboard-trials) |
 | 4 Classic single/multi menu binding, message routing and keyboard invocation | PASS | shell_binds_single_and_multiple_file_selections populated both menus and queried CF_HDROP. [Shift+F10](../validation/m4/m4-gui-classic.png) is cropped to the app bounds. |
 | 4 Pointer menus, submenu, stale selection fallback and owner-draw dispatch | PASS | [Shell trials](#shell-trials) |
-| 4 Third-party owner-drawn item | BLOCKED | No sampled extension exposed MFT_OWNERDRAW. |
+| 4 Third-party owner-drawn item (deferred) | BLOCKED | No sampled extension exposed MFT_OWNERDRAW. |
 | 5 Explorer bidirectional drag, copy, move and source retention | PASS | [Default](../validation/m4/result-drag.txt) moved out and copied in. [Ctrl out and Shift in](../validation/m4/result-dragmod.txt) copied out and moved in. Each direction checked both endpoints. |
 | 5 Pane copy, Shift move, tab copy, conflict and Escape | PASS | [Internal](../validation/m4/result-internal.txt), [cancellation](../validation/m4/result-cancel.txt), [conflict](../validation/m4/m4-gui-dropconflict.png) |
 | 5 External Escape, virtual descriptor rejection and alternate source | PASS | [Drag trials](#drag-trials) |
