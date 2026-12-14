@@ -15,4 +15,3 @@ Real 1000000: first batch 573.90µs, last batch 598.55ms, sorted completion 852.
 test real_directory_stress ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 565.29s
-

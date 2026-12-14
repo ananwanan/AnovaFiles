@@ -1,0 +1,14 @@
+2026-12-14T12:50:30.580888Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+2026-12-14T12:50:31.355671Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-14T12:50:31.358053Z  INFO anova_app: Opened the main window
+2026-12-14T12:50:41.631727Z  INFO anova_app: AnovaFiles exited
+192 [61, 177, 1986, 1406]
+App audio peak 0.12497753649950027 samples 20

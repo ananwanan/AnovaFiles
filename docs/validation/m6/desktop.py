@@ -5,6 +5,9 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageGrab, ImageDraw
 
+retention = os.environ.get("M6_RETENTION")=="1"
+resize = os.environ.get("M6_RESIZE")=="1"
+stress = os.environ.get("M6_STRESS")=="1"
 quick = os.environ.get("M6_QUICK")=="1"
 media = os.environ.get("M6_MEDIA") == "1"
 pdf = os.environ.get("M6_PDF") == "1"
@@ -44,6 +47,18 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
     session.parent.mkdir()
     pane = dict(paths=[list(map(ord,str(folder)))],cursor=0,column=0,descending=False,hidden=False,query="")
     session.write_text(json.dumps(dict(version=1,light=False,active=0,tabs=[dict(side=0,ratio=.5,panes=[pane])])))
+    if stress:
+        target=root/"Million"
+        target.mkdir()
+        begin=time.monotonic()
+        for index in range(1000000):
+            with (target/f"{index:07}.txt").open("xb"):
+                pass
+        print("Fixture seconds",time.monotonic()-begin,flush=True)
+        with (folder/"000.bin").open("xb") as data:
+            data.truncate(2<<30)
+        other=dict(pane,paths=[list(map(ord,str(target)))])
+        session.write_text(json.dumps(dict(version=1,light=False,preview=True,active=0,tabs=[dict(side=0,ratio=.5,panes=[pane,other])])))
     app = subprocess.Popen(["target/release/anova-app.exe"],env=dict(os.environ,LOCALAPPDATA=temp))
     proc = psutil.Process(app.pid)
     samples = []
@@ -102,6 +117,39 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
                 return
             if not extra or name.startswith("check"):
                 ImageGrab.grab(tuple(rect),all_screens=True).save(out/f"{dpi}-{name}.png")
+        if stress:
+            time.sleep(5)
+            keys(117)
+            time.sleep(.3)
+            keys(40)
+            snap("stress-start")
+            begin=time.monotonic()
+            keys(17,16,67)
+            time.sleep(.2)
+            keys(40)
+            for _ in range(14):
+                time.sleep(.035)
+                keys(40)
+                time.sleep(.035)
+                keys(38)
+            snap("stress-busy")
+            for _ in range(4):
+                keys(17,18,80)
+                time.sleep(.2)
+            copied=target/"000.bin"
+            while not copied.exists() and time.monotonic()-begin<60:
+                time.sleep(.1)
+            print("First destination check with file, seconds",time.monotonic()-begin,flush=True)
+            time.sleep(5)
+            snap("stress-copied")
+            assert copied.stat().st_size==2<<30
+            keys(17,84)
+            time.sleep(1)
+            keys(17,9)
+            time.sleep(6)
+            snap("stress-restored")
+            (out/"stress.json").write_text(json.dumps(dict(samples=len(samples),fields=["private_bytes","threads","handles"],peak=list(map(max,zip(*samples))),final=samples[-1]),indent=2))
+            raise SystemExit(0)
         if quick:
             keys(117)
             time.sleep(.2)
@@ -111,6 +159,14 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
             snap("quick")
             keys(27)
             snap("quick-close")
+            keys(113)
+            time.sleep(.45)
+            keys(32)
+            snap("quick-modal")
+            keys(27)
+            time.sleep(.3)
+            keys(117)
+            time.sleep(.25)
             keys(16,40)
             time.sleep(.25)
             keys(32)
@@ -127,6 +183,46 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
         keys(117)
         time.sleep(.25)
         keys(40)
+        if retention:
+            readings = []
+            for cycle in range(101):
+                keys(40)
+                time.sleep(.23)
+                keys(38)
+                time.sleep(.23)
+                if cycle%5==0:
+                    keys(17,18,80)
+                    time.sleep(.2)
+                    keys(17,18,80)
+                    time.sleep(.3)
+                if cycle%10==0:
+                    time.sleep(.5)
+                    readings.append([cycle,*samples[-1]])
+            snap("retention")
+            (out/"retention.json").write_text(json.dumps(dict(fields=["cycle","private_bytes","threads","handles"],peak=list(map(max,zip(*samples))),readings=readings),indent=2))
+            raise SystemExit(0)
+        if resize:
+            snap("before-drag")
+            pt=(c.c_long*2)()
+            u.GetCursorPos(pt)
+            try:
+                x=rect[2]-round(357*dpi/96)
+                y=(rect[1]+rect[3])//2
+                u.SetCursorPos(x,y)
+                time.sleep(.2)
+                assert u.GetForegroundWindow()==hwnd
+                u.mouse_event(2,0,0,0,0)
+                for i in range(18):
+                    u.SetCursorPos(x+i*6,y)
+                    time.sleep(.03)
+            finally:
+                u.mouse_event(4,0,0,0,0)
+                u.SetCursorPos(*pt)
+            snap("after-drag")
+            saved=json.loads(session.read_text())
+            print("preview",saved.get("preview"),"width",saved.get("preview_width"))
+            assert saved["preview"] and 200<=saved["preview_width"]<360
+            raise SystemExit(0)
         if media:
             for kind in ("wav","mp4"):
                 snap(kind+"-idle")
@@ -135,6 +231,14 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
                 keys(13)
                 time.sleep(.55)
                 snap(kind+"-play")
+                if kind=="wav" and os.environ.get("M6_METER")=="1":
+                    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+                    meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in AudioUtilities.GetAllSessions() if s.ProcessId==app.pid]
+                    peaks=[]
+                    for _ in range(20):
+                        peaks.extend(m.GetPeakValue() for m in meters)
+                        time.sleep(.02)
+                    print("App audio peak",max(peaks,default=0),"samples",len(peaks))
                 snap(kind+"-later")
                 keys(13)
                 snap(kind+"-stopped")

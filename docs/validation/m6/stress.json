@@ -1,0 +1,18 @@
+{
+  "samples": 444,
+  "fields": [
+    "private_bytes",
+    "threads",
+    "handles"
+  ],
+  "peak": [
+    281280512,
+    58,
+    1050
+  ],
+  "final": [
+    251084800,
+    58,
+    1045
+  ]
+}
