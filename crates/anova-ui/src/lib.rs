@@ -31,6 +31,7 @@ actions!(
         TaskCenter,
         TaskNext,
         TaskPrevious,
+        QuickLook,
         TogglePreview,
         FocusPreview,
         TaskPause,
@@ -143,6 +144,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-down", ExtendNext, Some("FileList")),
         KeyBinding::new("escape", ClearSelection, Some("FileList")),
         KeyBinding::new("ctrl-a", SelectAll, Some("FileList")),
+        KeyBinding::new("space", QuickLook, Some("FileList")),
         KeyBinding::new("enter", OpenSelected, Some("FileList")),
     ]);
 }
@@ -239,8 +241,22 @@ impl Render for Shell {
                     }
                 }),
             )
+            .on_action(cx.listener(|s, _: &QuickLook, w, cx| {
+                if !s.modal()
+                    && s.tab_menu.is_none()
+                    && s.files_focus.is_focused(w)
+                    && s.selection
+                        .single()
+                        .is_some_and(|f| f.kind == anova_core::EntryKind::File)
+                {
+                    s.preview.quick = true;
+                    s.preview.focus.focus(w);
+                    cx.notify()
+                }
+            }))
             .on_action(cx.listener(|s, _: &TogglePreview, w, cx| {
                 if !s.modal() {
+                    s.preview.quick = false;
                     s.preview.visible = !s.preview.visible;
                     if !s.preview.visible && s.preview.focus.is_focused(w) {
                         s.files_focus.focus(w)
@@ -383,7 +399,7 @@ impl Render for Shell {
                             .child(self.file_browser(self, t, window, cx))
                     })
                     .when(dual, |d| d.children(self.pair(t, window, cx)))
-                    .when(self.preview.visible, |d| {
+                    .when(self.preview.open(), |d| {
                         d.child(self.preview_panel(t, window, cx))
                     }),
             )

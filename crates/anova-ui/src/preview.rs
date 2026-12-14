@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 pub struct Panel {
     pub visible: bool,
+    pub quick: bool,
     pub width: u16,
     pub drag: bool,
     pub focus: FocusHandle,
@@ -25,6 +26,9 @@ pub struct Panel {
     selection: Option<(usize, usize)>,
 }
 impl Panel {
+    pub fn open(&self) -> bool {
+        self.visible || self.quick
+    }
     pub fn new(w: &mut Window, cx: &mut Context<Shell>) -> Self {
         let lane = Lane::spawn(Default::default()).ok().map(|(lane, rx)| {
             cx.spawn_in(w, async move |shell, cx| {
@@ -82,6 +86,7 @@ impl Panel {
         });
         Self {
             visible: false,
+            quick: false,
             width: 360,
             drag: false,
             focus: cx.focus_handle(),
@@ -225,7 +230,7 @@ impl Panel {
 }
 impl Shell {
     pub fn preview_size(&self, w: &Window) -> f32 {
-        if !self.preview.visible {
+        if !self.preview.open() {
             return 0.;
         }
         let available = f32::from(w.viewport_size().width) - crate::panes::inset(w);
@@ -239,7 +244,15 @@ impl Shell {
         )
     }
     pub fn sync_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let next = if self.preview.visible && self.pending.is_none() && !self.enumerating {
+        if self.preview.quick
+            && (!self.preview.focus.is_focused(w) || self.modal() || self.selection.count() != 1)
+        {
+            self.preview.quick = false;
+            if !self.modal() && !self.preview.visible && self.preview.focus.is_focused(w) {
+                self.files_focus.focus(w)
+            }
+        }
+        let next = if self.preview.open() && self.pending.is_none() && !self.enumerating {
             self.selection.single().map(|entry| {
                 (
                     Request {
@@ -316,7 +329,10 @@ impl Shell {
             )
             .on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
                 if !s.modal() {
-                    if e.keystroke.key == "escape" {
+                    if e.keystroke.key == "escape"
+                        || (s.preview.quick && e.keystroke.key == "space")
+                    {
+                        s.preview.quick = false;
                         s.files_focus.focus(w);
                         cx.notify()
                     } else {
@@ -328,7 +344,11 @@ impl Shell {
                 div()
                     .p_2()
                     .text_color(if focused { t.accent } else { t.muted })
-                    .child("Preview   ·   Alt+F6"),
+                    .child(if p.quick {
+                        "Quick Look   ·   Escape to return"
+                    } else {
+                        "Preview   ·   Alt+F6"
+                    }),
             );
         panel = match &p.state {
             State::Idle => panel.child("Select one file"),
@@ -367,11 +387,14 @@ impl Shell {
                     let lines = lines.clone();
                     let count = lines.len();
                     let selection = p.selection;
-                    let header = format!(
+                    let mut header = format!(
                         "{encoding} · {} bytes{}",
                         preview.bytes,
                         if *truncated { " · Truncated" } else { "" }
                     );
+                    if p.column > 0 {
+                        header.push_str(&format!(" · +{} B", p.column));
+                    }
                     if body.is_empty() {
                         panel.child("Empty file")
                     } else {

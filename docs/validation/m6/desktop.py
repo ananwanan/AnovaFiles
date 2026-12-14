@@ -5,6 +5,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageGrab, ImageDraw
 
+quick = os.environ.get("M6_QUICK")=="1"
 media = os.environ.get("M6_MEDIA") == "1"
 pdf = os.environ.get("M6_PDF") == "1"
 extra = os.environ.get("M6_EXTRA") == "1"
@@ -101,6 +102,26 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
                 return
             if not extra or name.startswith("check"):
                 ImageGrab.grab(tuple(rect),all_screens=True).save(out/f"{dpi}-{name}.png")
+        if quick:
+            keys(117)
+            time.sleep(.2)
+            keys(40)
+            time.sleep(.3)
+            keys(32)
+            snap("quick")
+            keys(27)
+            snap("quick-close")
+            keys(16,40)
+            time.sleep(.25)
+            keys(32)
+            snap("quick-multiple")
+            keys(17,70)
+            time.sleep(.3)
+            keys(65)
+            keys(32)
+            keys(66)
+            snap("quick-input")
+            raise SystemExit(0)
         keys(17,18,80)
         time.sleep(.3)
         keys(117)
