@@ -14,6 +14,10 @@ const LIMIT: u64 = 8 * 1024 * 1024;
 struct Disk {
     version: u32,
     light: bool,
+    #[serde(default)]
+    preview: bool,
+    #[serde(default)]
+    preview_width: u16,
     active: usize,
     tabs: Vec<Page>,
 }
@@ -48,6 +52,8 @@ impl Disk {
         Self {
             version: 1,
             light: s.light,
+            preview: s.preview,
+            preview_width: s.preview_width,
             active: s.active,
             tabs: s
                 .tabs
@@ -130,6 +136,8 @@ impl Disk {
         Ok(Session {
             tabs,
             light: self.light,
+            preview: self.preview,
+            preview_width: self.preview_width,
             active: self.active,
         })
     }
@@ -241,6 +249,8 @@ mod tests {
                 100
             ],
             light: true,
+            preview: false,
+            preview_width: 0,
             active: 88,
         }
     }

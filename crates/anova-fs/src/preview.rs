@@ -174,8 +174,8 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
 fn decode_text(data: &[u8], truncated: bool, flag: &AtomicBool) -> Result<Content, Error> {
     let (body, encoding) = if data.starts_with(&[255, 254]) || data.starts_with(&[254, 255]) {
         let le = data[0] == 255;
-        let mut words = data[2..].chunks_exact(2);
-        let mut text: String = char::decode_utf16(words.by_ref().map(|b| {
+        let (words, tail) = data[2..].as_chunks::<2>();
+        let mut text: String = char::decode_utf16(words.iter().map(|b| {
             if le {
                 u16::from_le_bytes([b[0], b[1]])
             } else {
@@ -184,7 +184,7 @@ fn decode_text(data: &[u8], truncated: bool, flag: &AtomicBool) -> Result<Conten
         }))
         .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect();
-        if !words.remainder().is_empty() {
+        if !tail.is_empty() {
             text.push(char::REPLACEMENT_CHARACTER)
         }
         (text, if le { "UTF-16LE" } else { "UTF-16BE" })
@@ -303,7 +303,7 @@ fn decode_image(data: &[u8], flag: &AtomicBool) -> Result<Content, Error> {
     let mut bgra = pixels.into_raw();
     for chunk in bgra.chunks_mut(65536) {
         check(flag)?;
-        for pixel in chunk.chunks_exact_mut(4) {
+        for pixel in chunk.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2)
         }
     }

@@ -30,6 +30,10 @@ impl Shell {
                         s.ready = true;
                         match state {
                             Ok(Some(session)) => {
+                                s.preview.visible = session.preview;
+                                if session.preview_width > 0 {
+                                    s.preview.width = session.preview_width.clamp(200, 800)
+                                }
                                 if session.light {
                                     s.toggle_theme(w, cx)
                                 }
@@ -106,6 +110,7 @@ impl Shell {
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
+            preview: crate::preview::Panel::new(window, cx),
             icons: crate::icons::Icons::new(window, cx),
             lanes,
             _updates: tasks,
@@ -478,7 +483,9 @@ impl Shell {
         let light = matches!(self.theme, ThemeMode::Light);
         let w = &self.workspace;
         if self.last.as_ref().is_some_and(|s| {
-            s.light == light
+            s.preview == self.preview.visible
+                && s.preview_width == self.preview.width
+                && s.light == light
                 && s.active == w.active
                 && s.tabs.len() == w.tabs.len()
                 && s.tabs.iter().zip(&w.tabs).all(|(a, b)| {
@@ -496,6 +503,8 @@ impl Shell {
         let session = anova_core::Session {
             tabs: w.tabs.iter().map(Self::saved_tab).collect(),
             active: w.active,
+            preview: self.preview.visible,
+            preview_width: self.preview.width,
             light,
         };
         let _ = store.changes.force_send(session.clone());

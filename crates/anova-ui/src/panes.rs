@@ -49,8 +49,8 @@ impl Shell {
     }
     pub fn pair(&self, t: Tokens, w: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tab = self.workspace.current();
-        let width = f32::from(w.viewport_size().width) - 8. - inset(w);
-        let left = (width * tab.ratio).max(300.).min(width - 300.);
+        let width = f32::from(w.viewport_size().width) - 8. - inset(w) - self.preview_size(w);
+        let left = (width * tab.ratio).clamp(width.min(600.) / 2., width - width.min(600.) / 2.);
         let mut children = vec![];
         if inset(w) > 0. {
             children.push(self.sidebar(t, w.scale_factor(), cx).into_any_element());

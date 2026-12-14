@@ -81,6 +81,8 @@ pub struct Session {
     pub tabs: Vec<SavedTab>,
     pub active: usize,
     pub light: bool,
+    pub preview: bool,
+    pub preview_width: u16,
 }
 #[derive(Clone, PartialEq)]
 pub struct SavedTab {
