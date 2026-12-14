@@ -329,3 +329,40 @@ association launch, script evaluation or external player. Only selected MP4
 brands are recognized. [System codec availability](https://learn.microsoft.com/en-us/windows/win32/medfound/supported-media-formats-in-media-foundation)
 and audio output are required. Native parsers run in process without hard
 time or memory isolation. Keep Windows updated.
+
+## M7 filename search
+
+One window owns one replaceable search lane. Submission cancels the
+previous token and replaces the capacity-one pending request. A detached
+thread walks one root depth first with up to 128 open iterators. It checks
+non-following metadata before descent, prunes hidden directories and skips
+reparse points. A failed root is fatal. Later failures retain one example
+and a counter. Link swaps between checks and OS calls remain possible.
+
+The provider streams into a collector. It publishes the first hit immediately,
+then up to 512 at a time or progress at a 60 ms checkpoint. Four events fit
+in the channel. A full queue retries after 2 ms while checking cancellation.
+Stop invalidates delivery immediately. A native call can outlast cancellation.
+Closing the window drops the sender and cancels without joining. Pane and
+search IDs reject obsolete events. The worker caps accepted entries at
+50,000 or 32 MiB per snapshot, counting path and name capacities, FileEntry
+and a 64-byte allowance. Projection maps, temporary sort keys, queued
+snapshots and allocator overhead add memory outside that budget.
+
+The focused pane streams rows into its virtual list. At completion or Stop
+the ordinary background projection sorts and filters shared entries without
+arming a watcher. The other pane can browse independently. A new search
+stops the previous one even across panes. Switching tabs evicts results.
+The form is shared within the window. Only normal browsing history and
+view preferences persist. File-list bindings stay outside editor and modal
+contexts. Existing preview generation checks continue to apply.
+
+Operations retain the original native paths. Search clipboard transfers,
+deletion, rename, Shell menu construction and file opening check live
+metadata on workers. Size, type and modification time cannot identify
+every replacement. Clipboard paste reuses the existing live path checks.
+Completed mutations affecting overlapping paths invalidate results. More
+than 128 affected parents invalidate conservatively. External changes,
+case aliases and Shell changes may still require a fresh query. Display
+matching uses Unicode lowercase and replacement characters for malformed
+input. Native path clipboard text uses UTF-16 directly.
