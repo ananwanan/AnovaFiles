@@ -161,6 +161,11 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
         p
     };
     check(flag)?;
+    verify_unchanged(path, &before)?;
+    Ok(p)
+}
+fn verify_unchanged(path: &std::path::Path, before: &fs::Metadata) -> Result<(), Error> {
+    let bytes = before.len();
     let after = fs::symlink_metadata(path)?;
     regular(&after)?;
     if after.len() != bytes
@@ -169,7 +174,7 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
     {
         return Err(Error::Changed);
     }
-    Ok(p)
+    Ok(())
 }
 
 fn decode_text(data: &[u8], truncated: bool, flag: &AtomicBool) -> Result<Content, Error> {
@@ -403,6 +408,77 @@ mod tests {
 mod regression {
     use super::*;
     use anova_core::PaneId;
+    #[test]
+    fn replacement_between_read_and_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("test");
+        fs::write(&file, b"first").unwrap();
+        let before = fs::metadata(&file).unwrap();
+        fs::write(&file, b"second").unwrap();
+        assert_eq!(verify_unchanged(&file, &before), Err(Error::Changed));
+        fs::remove_file(&file).unwrap();
+        assert_eq!(
+            verify_unchanged(&file, &before),
+            Err(Error::Io(io::ErrorKind::NotFound))
+        );
+    }
+    #[test]
+    fn orientation() {
+        let mut jpeg = io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 3)
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        // APP1 with a little-endian TIFF orientation of 6 (90 degrees clockwise).
+        let exif=b"\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+        jpeg.get_mut().splice(2..2, exif.iter().copied());
+        assert!(matches!(
+            decode_image(jpeg.get_ref(), &AtomicBool::new(false)),
+            Ok(Content::Image {
+                width: 3,
+                height: 2,
+                ..
+            })
+        ));
+    }
+    #[test]
+    #[cfg(windows)]
+    fn denied_file() {
+        use std::process::Command;
+        let dir = tempfile::tempdir().unwrap();
+        let r = Request {
+            path: dir.path().join("private"),
+            ..tests::request()
+        };
+        fs::write(&r.path, b"secret").unwrap();
+        let user = Command::new("whoami")
+            .args(["/user", "/fo", "csv", "/nh"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&user.stdout);
+        let sid = text.trim().rsplit('"').nth(1).unwrap();
+        assert!(sid.starts_with("S-1-"));
+        let acl = |action: &str, rule: String| {
+            Command::new("icacls")
+                .arg(&r.path)
+                .args([action, &rule])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(acl("/deny", format!("*{sid}:(RD)")));
+        let result = load(
+            &r,
+            &AtomicBool::new(false),
+            Limits::default(),
+            &mut Cache::default(),
+        );
+        assert!(acl("/remove:d", format!("*{sid}")));
+        assert!(matches!(
+            result,
+            Err(Error::Io(io::ErrorKind::PermissionDenied))
+        ));
+    }
     #[test]
     fn stale_identity() {
         let r = tests::request();
