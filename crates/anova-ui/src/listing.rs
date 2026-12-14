@@ -154,7 +154,11 @@ impl crate::Pane {
                             .truncate()
                             .text_size(Tokens::HEADING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(heading),
+                            .child(if self.results.is_some() {
+                                "Search results".into()
+                            } else {
+                                heading
+                            }),
                     )
                     .child(
                         button(

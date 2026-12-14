@@ -902,3 +902,33 @@ fn checked_search_snapshot_rejects_changed_renamed_and_deleted_hits() {
     fail(Delete(snapshot, DeleteMode::PermanentConfirmed));
     assert_eq!(fs::read(other).unwrap(), b"old");
 }
+
+#[test]
+fn checked_search_actions_keep_original_target() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempdir()?;
+    let mut selection = SelectionState::default();
+    let mut snapshots = vec![];
+    for name in ["one", "two"] {
+        let directory = root.path().join(name);
+        fs::create_dir(&directory)?;
+        fs::write(directory.join("same.txt"), name)?;
+        let hit = anova_fs::LocalFilesystem
+            .open(&Location(directory))
+            .unwrap()
+            .next()
+            .unwrap()?;
+        selection.select(Arc::new(hit), false);
+        snapshots.push(selection.snapshot().checked(true));
+    }
+    for mode in [ClipboardMode::Copy, ClipboardMode::Cut] {
+        let result = run(Clipboard(snapshots[0].clone(), mode), Cancel);
+        assert_eq!(
+            result.clipboard.unwrap().paths.as_ref(),
+            &snapshots[0].paths()
+        );
+    }
+    ok(Delete(snapshots[0].clone(), DeleteMode::PermanentConfirmed));
+    assert!(!root.path().join("one/same.txt").exists());
+    assert_eq!(fs::read(root.path().join("two/same.txt"))?, b"two");
+    Ok(())
+}

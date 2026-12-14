@@ -332,6 +332,31 @@ fn million_path_clipboard() -> io::Result<()> {
         )?
         .0 as isize
     };
+    let mut selection = anova_core::SelectionState::default();
+    let units = [68, 58, 92, 0xd800, 0x4e2d];
+    let native = PathBuf::from(OsString::from_wide(&units));
+    selection.select(
+        Arc::new(anova_core::FileEntry {
+            id: anova_core::EntryId(native),
+            name: Default::default(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            hidden: false,
+        }),
+        false,
+    );
+    publish_paths(owner, selection.snapshot(), None)?;
+    {
+        let guard = open(owner, Some(sequence()))?;
+        let bytes = get(&guard, 13)?;
+        let expected: Vec<_> = units
+            .into_iter()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(bytes.starts_with(&expected));
+    }
     let make = |prefix: &str| ClipboardState {
         mode: ClipboardMode::Cut,
         paths: Arc::new(

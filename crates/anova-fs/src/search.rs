@@ -114,7 +114,9 @@ impl SearchSink for Collector<'_> {
             return false;
         }
         let p = &mut self.summary.progress;
-        p.scanned += 1;
+        if item.is_ok() {
+            p.scanned += 1;
+        }
         match item {
             Ok(Some(hit)) => {
                 p.matched += 1;

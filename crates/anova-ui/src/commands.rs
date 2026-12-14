@@ -289,7 +289,17 @@ impl Shell {
                         let here = r.affects(p.history.current());
                         let target =
                             r.affects(p.pending.as_ref().and_then(|n| p.history.target(n)));
-                        if !here && !target && !(p.results.is_some() && !r.affected.is_empty()) {
+                        // Scan only a bounded number of affected parents on the UI thread.
+                        let invalidated = if let Some(results) = &p.results {
+                            r.affected.len() > 128
+                                || r.affected.iter().any(|path| {
+                                    path.starts_with(&results.root)
+                                        || results.root.starts_with(path)
+                                })
+                        } else {
+                            here || target
+                        };
+                        if !invalidated {
                             continue;
                         }
                         if here
@@ -363,6 +373,7 @@ impl Shell {
                     }
                     use anova_fs::interaction::MenuOutcome;
                     match result {
+                        Ok(Ok(MenuOutcome::Dismissed)) => {}
                         Ok(Ok(MenuOutcome::Finished)) => {
                             if this.results.is_some() {
                                 this.navigate(Navigation::Refresh, cx)

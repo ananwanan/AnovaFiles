@@ -20,6 +20,7 @@ pub struct Form {
     _enter: gpui::Subscription,
 }
 pub struct Results {
+    pub root: PathBuf,
     id: SearchId,
     description: String,
     progress: SearchProgress,
@@ -205,7 +206,7 @@ impl Shell {
                         }
                         .to_string();
                         if let Some(e) = v.first_error {
-                            label.push_str(&format!(" · {} errors · {e}", v.progress.errors))
+                            label.push_str(&format!(" · Errors: {} · {e}", v.progress.errors))
                         }
                         label
                     }
@@ -234,6 +235,7 @@ impl Shell {
         let root = match &query.scope {
             SearchScope::Tree(p) | SearchScope::Directory(p) => p,
         };
+        let root = root.clone();
         let description = format!(
             "{} in {}",
             if query.pattern.is_empty() {
@@ -265,6 +267,7 @@ impl Shell {
         }
         self.suspend_results(cx);
         self.results = Some(Results {
+            root,
             description,
             id,
             progress: Default::default(),
