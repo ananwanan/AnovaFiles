@@ -128,3 +128,4 @@ mod tasks;
 #[cfg(windows)]
 pub use tasks::*;
 pub mod preview;
+pub mod search;
