@@ -170,8 +170,99 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
     }
     Ok(p)
 }
-fn decode_text(_: &[u8], _: bool, _: &AtomicBool) -> Result<Content, Error> {
-    Err(Error::Unsupported)
+
+fn decode_text(data: &[u8], truncated: bool, flag: &AtomicBool) -> Result<Content, Error> {
+    let (body, encoding) = if data.starts_with(&[255, 254]) || data.starts_with(&[254, 255]) {
+        let le = data[0] == 255;
+        let mut words = data[2..].chunks_exact(2);
+        let mut text: String = char::decode_utf16(words.by_ref().map(|b| {
+            if le {
+                u16::from_le_bytes([b[0], b[1]])
+            } else {
+                u16::from_be_bytes([b[0], b[1]])
+            }
+        }))
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
+        if !words.remainder().is_empty() {
+            text.push(char::REPLACEMENT_CHARACTER)
+        }
+        (text, if le { "UTF-16LE" } else { "UTF-16BE" })
+    } else {
+        let text = String::from_utf8_lossy(data.strip_prefix(&[239, 187, 191]).unwrap_or(data));
+        let encoding = if matches!(text, std::borrow::Cow::Owned(_)) {
+            "UTF-8 (replacement)"
+        } else {
+            "UTF-8"
+        };
+        (text.into_owned(), encoding)
+    };
+    check(flag)?;
+    if body.contains('\0')
+        || body
+            .chars()
+            .filter(|c| c.is_control() && !c.is_whitespace() || *c == char::REPLACEMENT_CHARACTER)
+            .count()
+            > body.len() / 10 + 1
+    {
+        return Err(Error::Binary);
+    }
+    let mut lines = vec![0];
+    lines.extend(body.match_indices('\n').map(|(i, _)| i + 1));
+    Ok(Content::Text {
+        body: body.into(),
+        lines: lines.into(),
+        encoding,
+        truncated,
+    })
+}
+#[test]
+fn encodings() {
+    let flag = AtomicBool::new(false);
+    for data in [&[255, 254, 65, 0], &[254, 255, 0, 65]] {
+        assert!(matches!(decode_text(data,false,&flag),Ok(Content::Text{body,..}) if &*body=="A"));
+    }
+    assert!(matches!(
+        decode_text(b"a\xff", false, &flag),
+        Ok(Content::Text {
+            encoding: "UTF-8 (replacement)",
+            ..
+        })
+    ));
+    assert!(matches!(
+        decode_text(b"a\0", false, &flag),
+        Err(Error::Binary)
+    ));
+}
+#[test]
+fn reload_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("试验.txt");
+    let r = Request {
+        path: path.clone(),
+        ..tests::request()
+    };
+    let mut c = Cache::default();
+    let flag = AtomicBool::new(false);
+    let mut read = || {
+        load(
+            &r,
+            &flag,
+            Limits {
+                text: 16,
+                ..Default::default()
+            },
+            &mut c,
+        )
+    };
+    for ch in ["a", "b"] {
+        fs::write(&path, ch.repeat(64)).unwrap();
+        assert!(
+            matches!(read().unwrap().content,Content::Text{body,truncated:true,..} if body.starts_with(ch)&&body.len()==16)
+        );
+    }
+    fs::remove_file(path).unwrap();
+    assert!(matches!(read(), Err(Error::Io(io::ErrorKind::NotFound))));
 }
 fn decode_image(_: &[u8], _: &AtomicBool) -> Result<Content, Error> {
     Err(Error::Unsupported)
@@ -179,7 +270,7 @@ fn decode_image(_: &[u8], _: &AtomicBool) -> Result<Content, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn request() -> Request {
+    pub(super) fn request() -> Request {
         Request {
             pane: anova_core::PaneId(1),
             generation: Default::default(),
