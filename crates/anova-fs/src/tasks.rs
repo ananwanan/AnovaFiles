@@ -7,7 +7,9 @@ fn kind(op: &FileOperation) -> &'static str {
     match op {
         Retry(_) => "Retry copy",
         Create { .. } => "Create",
-        Rename(..) => "Rename",
+        CopyPaths(..) => "Copy paths",
+        OpenHit(..) => "Open",
+        RenameHit(..) | Rename(..) => "Rename",
         Clipboard(..) => "Clipboard",
         Transfer(_, ClipboardMode::Copy, _) => "Copy",
         Transfer(..) => "Move",
@@ -301,7 +303,11 @@ impl Operations {
         if self.wake.is_closed() || self.events.is_closed() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let version = if self.native && matches!(op, FileOperation::Clipboard(..)) {
+        let version = if self.native
+            && matches!(
+                op,
+                FileOperation::Clipboard(..) | FileOperation::CopyPaths(..)
+            ) {
             Some(crate::sequence())
         } else {
             None

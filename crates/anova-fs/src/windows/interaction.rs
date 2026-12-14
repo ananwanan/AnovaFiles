@@ -124,6 +124,12 @@ pub fn menu(
     y: i32,
     selection: SelectionSnapshot,
 ) -> windows::core::Result<MenuOutcome> {
+    if selection.requires_validation() {
+        for entry in selection.entries() {
+            crate::operations::check_hit(entry)
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?
+        }
+    }
     // SAFETY: all COM objects, the popup and the subclass are scoped to this STA.
     // Only ClientToScreen and the OS owner relationship borrow the app HWND.
     unsafe {

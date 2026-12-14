@@ -873,3 +873,32 @@ fn preview_during_large_copy() {
     assert!(measured);
     assert_eq!(fs::metadata(dest.join("large")).unwrap().len(), 1 << 30);
 }
+
+#[test]
+fn checked_search_snapshot_rejects_changed_renamed_and_deleted_hits() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("hit");
+    fs::write(&path, "old").unwrap();
+    let hit = Arc::new(
+        anova_fs::LocalFilesystem
+            .open(&Location(root.path().into()))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap(),
+    );
+    let mut state = SelectionState::default();
+    state.select(hit.clone(), false);
+    let snapshot = state.snapshot().checked(true);
+    state.clear();
+    let other = root.path().join("other");
+    fs::rename(&path, &other).unwrap();
+    fail(RenameHit(hit.clone(), "wrong".into()));
+    fs::write(&path, "replacement").unwrap();
+    fail(Delete(snapshot.clone(), DeleteMode::PermanentConfirmed));
+    fail(Clipboard(snapshot.clone(), ClipboardMode::Cut));
+    assert_eq!(fs::read(&path).unwrap(), b"replacement");
+    fs::remove_file(&path).unwrap();
+    fail(Delete(snapshot, DeleteMode::PermanentConfirmed));
+    assert_eq!(fs::read(other).unwrap(), b"old");
+}

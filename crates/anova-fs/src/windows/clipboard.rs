@@ -169,6 +169,34 @@ fn preferred() -> io::Result<u32> {
     }
     Ok(format)
 }
+pub fn publish_paths(
+    owner: isize,
+    snapshot: anova_core::SelectionSnapshot,
+    version: Option<u32>,
+) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut bytes = Vec::new();
+    for path in snapshot.iter_paths() {
+        if !bytes.is_empty() {
+            bytes.extend_from_slice(&[13, 0, 10, 0]);
+        }
+        for unit in path.as_os_str().encode_wide() {
+            if bytes.len() >= LIMIT - 2 || unit == 0 {
+                return Err(io::Error::other("Invalid or oversized path list"));
+            }
+            bytes.extend_from_slice(&unit.to_le_bytes())
+        }
+    }
+    if bytes.is_empty() {
+        return Err(io::Error::other("Select paths first"));
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    let text = Block::new(&bytes)?;
+    let _guard = open(owner, version)?;
+    // SAFETY: The clipboard is exclusively open and its version was checked.
+    unsafe { EmptyClipboard() }?;
+    text.put(13) // CF_UNICODETEXT
+}
 pub fn publish(owner: isize, board: &ClipboardState, version: Option<u32>) -> io::Result<u32> {
     let format = preferred()?;
     let files = Block::new(&encode(board)?)?;

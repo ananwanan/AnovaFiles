@@ -102,6 +102,7 @@ impl Shell {
         Self {
             store,
             ready,
+            find: crate::find::Form::new(window, cx),
             editors: Vec::new(),
             last: None,
             closed: Default::default(),
@@ -187,6 +188,7 @@ impl Shell {
             history: Default::default(),
             selection: Default::default(),
             options: Default::default(),
+            results: None,
             view: Default::default(),
             source: None,
             load,
@@ -258,6 +260,10 @@ impl crate::Pane {
             return;
         };
         if let Some(worker) = lane.as_mut() {
+            if self.results.is_some() {
+                self.suspend(cx);
+                self.restore_row = None;
+            }
             self.refreshing = self.history.current() == Some(&location) && self.source.is_some();
             self.pending = Some(navigation);
             self.enumerating = true;
@@ -284,7 +290,11 @@ impl crate::Pane {
             worker.schedule(
                 self.id,
                 self.generation.advance(),
-                Work::Project(entries.clone(), self.options.clone()),
+                if self.results.is_some() {
+                    Work::SearchView(entries.clone(), self.options.clone())
+                } else {
+                    Work::Project(entries.clone(), self.options.clone())
+                },
             );
         }
         cx.notify();
@@ -352,6 +362,7 @@ impl crate::Pane {
     ) {
         match event {
             Event::Bookmarks(_) => return,
+            Event::Changed if self.results.is_some() => return,
             Event::Changed => self.navigate(Navigation::Refresh, lane, cx),
             Event::WatchFailed(reason) => {
                 self.listing_notice = Some(format!("Live updates unavailable: {reason}. Press F5."))
