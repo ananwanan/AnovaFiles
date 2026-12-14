@@ -134,7 +134,7 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
             break;
         }
         data.extend_from_slice(&buf[..n]);
-        if data.len() >= 12 && Provider::detect(&data) == Provider::Image {
+        if data.len() >= 12 && Provider::detect(&data) != Provider::Text {
             limit = 32 << 20;
             if bytes > limit as u64 {
                 return Err(Error::TooLarge);
@@ -151,13 +151,28 @@ fn load(req: &Request, flag: &AtomicBool, l: Limits, cache: &mut Cache) -> Outpu
     let p = if let Some((_, p, _)) = hit {
         p.clone()
     } else {
+        let mut pages = None;
         let content = match Provider::detect(&data) {
             Provider::Text => decode_text(&data, bytes > data.len() as u64, flag)?,
             Provider::Image => decode_image(&data, flag)?,
+            #[cfg(windows)]
+            Provider::Pdf => {
+                let (png, count) = crate::windows::document::page(&data, req.page, flag)?;
+                pages = Some(count);
+                decode_image(&png, flag)?
+            }
+            #[cfg(not(windows))]
+            Provider::Pdf => return Err(Error::Unsupported),
         };
         check(flag)?;
-        let p = Preview { bytes, content };
-        cache.insert(data, &p, l.cache);
+        let p = Preview {
+            bytes,
+            content,
+            pages,
+        };
+        if pages.is_none() {
+            cache.insert(data, &p, l.cache);
+        }
         p
     };
     check(flag)?;
@@ -361,6 +376,7 @@ mod tests {
             pane: anova_core::PaneId(1),
             generation: Default::default(),
             serial: 0,
+            page: 0,
             path: "missing".into(),
         }
     }
@@ -389,6 +405,7 @@ mod tests {
         let mut c = Cache::default();
         let p = Preview {
             bytes: 4,
+            pages: None,
             content: Content::Image {
                 width: 1,
                 height: 1,

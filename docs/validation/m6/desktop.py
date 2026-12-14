@@ -5,6 +5,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageGrab, ImageDraw
 
+pdf = os.environ.get("M6_PDF") == "1"
 extra = os.environ.get("M6_EXTRA") == "1"
 profile = os.environ.get("M6_PROFILE") == "1"
 out = Path(__file__).parent
@@ -22,6 +23,17 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
     if profile:
         image=image.resize((8000,4000))
     image.save(folder/"beta.png")
+    if pdf:
+        from reportlab.pdfgen.canvas import Canvas
+        document = folder/"00.pdf"
+        canvas = Canvas(str(document),pagesize=(480,640))
+        for i in (1,2):
+            canvas.setFont("Helvetica-Bold",40)
+            canvas.drawString(40,500,f"Preview page {i}")
+            canvas.setFillColorRGB(.08,.3*i,.65)
+            canvas.rect(40,100,400,320,fill=1,stroke=0)
+            canvas.showPage()
+        canvas.save()
     session = root/"AnovaFiles/session.json"
     session.parent.mkdir()
     pane = dict(paths=[list(map(ord,str(folder)))],cursor=0,column=0,descending=False,hidden=False,query="")
@@ -89,6 +101,19 @@ with tempfile.TemporaryDirectory(prefix="anova-m6-") as temp:
         keys(117)
         time.sleep(.25)
         keys(40)
+        if pdf:
+            time.sleep(.6)
+            snap("pdf-first")
+            keys(18,117)
+            time.sleep(.2)
+            keys(34)
+            snap("pdf-next")
+            keys(33)
+            snap("pdf-back")
+            document.write_bytes(b"%PDF-1.7 invalid")
+            time.sleep(1)
+            snap("pdf-corrupt")
+            raise SystemExit(0)
         snap("text")
         if not profile:
             keys(18,117)

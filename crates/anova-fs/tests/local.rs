@@ -463,6 +463,7 @@ fn profile_preview_decode() {
     lane.submit(anova_core::preview::Request {
         pane: anova_core::PaneId(1),
         serial: 1,
+        page: 0,
         generation: Default::default(),
         path,
     })

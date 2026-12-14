@@ -6,6 +6,7 @@ pub struct Request {
     pub pane: PaneId,
     pub generation: RequestId,
     pub serial: u64,
+    pub page: u32,
     pub path: PathBuf,
 }
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +55,7 @@ pub enum Content {
 #[derive(Debug, Clone)]
 pub struct Preview {
     pub bytes: u64,
+    pub pages: Option<u32>,
     pub content: Content,
 }
 pub enum State {
@@ -65,10 +67,14 @@ pub enum State {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Provider {
     Text,
+    Pdf,
     Image,
 }
 impl Provider {
     pub fn detect(input: &[u8]) -> Self {
+        if input.starts_with(b"%PDF-") {
+            return Self::Pdf;
+        }
         if input.starts_with(b"\x89PNG")
             || input.starts_with(b"\xff\xd8")
             || input.starts_with(b"BM")

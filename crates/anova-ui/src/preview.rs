@@ -29,10 +29,13 @@ impl Panel {
             cx.spawn_in(w, async move |shell, cx| {
                 while let Ok((request, result)) = rx.recv().await {
                     if !matches!(
-                        cx.update(|_, cx| shell.update(cx, |s, cx| {
+                        cx.update(|window, cx| shell.update(cx, |s, cx| {
                             let p = &mut s.preview;
                             if p.active.as_ref() != Some(&request) {
                                 return;
+                            }
+                            if let Some(old) = p.image.take() {
+                                cx.drop_image(old, Some(window))
                             }
                             p.state = match result {
                                 Ok(mut preview) => {
@@ -92,6 +95,34 @@ impl Panel {
         self.selection = Some((anchor, index))
     }
     fn key(&mut self, key: &gpui::Keystroke, cx: &mut Context<Shell>) {
+        if let State::Ready(Preview {
+            pages: Some(count), ..
+        }) = &self.state
+            && let Some(request) = &mut self.active
+            && matches!(key.key.as_str(), "pageup" | "pagedown")
+        {
+            let next = if key.key == "pageup" {
+                request.page.saturating_sub(1)
+            } else {
+                (request.page + 1).min(count - 1)
+            };
+            if next != request.page {
+                self.serial = self.serial.wrapping_add(1);
+                request.serial = self.serial;
+                request.page = next;
+                self.state = match self
+                    .lane
+                    .as_mut()
+                    .ok_or(Error::Unavailable)
+                    .and_then(|l| l.submit(request.clone()))
+                {
+                    Ok(()) => State::Loading,
+                    Err(e) => State::Failed(e),
+                };
+                cx.notify()
+            }
+            return;
+        }
         match &self.state {
             State::Ready(Preview {
                 content: Content::Text { body, lines, .. },
@@ -174,6 +205,7 @@ impl Shell {
                         pane: self.id,
                         generation: self.generation,
                         serial: self.preview.serial,
+                        page: self.preview.active.as_ref().map_or(0, |r| r.page),
                         path: entry.id.0.clone(),
                     },
                     entry.kind == anova_core::EntryKind::File,
@@ -202,6 +234,7 @@ impl Shell {
         p.state = State::Idle;
         if let Some((mut request, file)) = next {
             request.serial = p.serial;
+            request.page = 0;
             p.active = Some(request.clone());
             p.state = if !file {
                 State::Failed(Error::Unsupported)
@@ -337,6 +370,12 @@ impl Shell {
                     }
                 }
                 Content::Image { width, height, .. } => {
+                    if let (Some(count), Some(request)) = (preview.pages, &p.active) {
+                        panel = panel.child(div().px_2().child(format!(
+                            "Page {} / {count}   ·   PgUp / PgDn",
+                            request.page + 1
+                        )));
+                    }
                     let scale = w.scale_factor();
                     panel = panel
                         .child(

@@ -21,6 +21,7 @@ use anova_core::{Bookmark, EntryKind, FilesystemError, Location};
 
 pub mod artwork;
 pub(crate) mod clipboard;
+pub(crate) mod document;
 pub mod drops;
 pub mod interaction;
 pub(crate) mod watch;

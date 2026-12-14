@@ -798,6 +798,7 @@ fn preview_during_copy_conflict() {
     lane.submit(Request {
         pane: PaneId(1),
         serial: 1,
+        page: 0,
         generation: Default::default(),
         path: source,
     })
@@ -839,6 +840,7 @@ fn preview_during_large_copy() {
                     lane.submit(Request {
                         pane: PaneId(1),
                         serial,
+                        page: 0,
                         generation: Default::default(),
                         path: text.clone(),
                     })
