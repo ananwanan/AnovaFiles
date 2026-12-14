@@ -264,8 +264,88 @@ fn reload_and_delete() {
     fs::remove_file(path).unwrap();
     assert!(matches!(read(), Err(Error::Io(io::ErrorKind::NotFound))));
 }
-fn decode_image(_: &[u8], _: &AtomicBool) -> Result<Content, Error> {
-    Err(Error::Unsupported)
+
+fn validate(w: u32, h: u32) -> Result<(), Error> {
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || u64::from(w) * u64::from(h) > 32_000_000 {
+        return Err(Error::TooLarge);
+    }
+    Ok(())
+}
+fn decode_image(data: &[u8], flag: &AtomicBool) -> Result<Content, Error> {
+    use image::{DynamicImage, ImageDecoder, ImageFormat::*, ImageReader};
+    let format = match image::guess_format(data) {
+        Ok(f @ (Png | Jpeg | Bmp | WebP)) => f,
+        _ => return Err(Error::Corrupt),
+    };
+    let mut reader = ImageReader::with_format(io::Cursor::new(data), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 << 20);
+    reader.limits(limits);
+    let convert = |e| match e {
+        image::ImageError::Limits(_) => Error::TooLarge,
+        _ => Error::Corrupt,
+    };
+    let mut decoder = reader.into_decoder().map_err(convert)?;
+    let (w, h) = decoder.dimensions();
+    validate(w, h)?;
+    if decoder.total_bytes() > 256 << 20 {
+        return Err(Error::TooLarge);
+    }
+    let orientation = decoder.orientation().map_err(convert)?;
+    check(flag)?;
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(convert)?;
+    check(flag)?;
+    decoded.apply_orientation(orientation);
+    let pixels = decoded.into_rgba8();
+    let (width, height) = pixels.dimensions();
+    let mut bgra = pixels.into_raw();
+    for chunk in bgra.chunks_mut(65536) {
+        check(flag)?;
+        for pixel in chunk.chunks_exact_mut(4) {
+            pixel.swap(0, 2)
+        }
+    }
+    Ok(Content::Image {
+        width,
+        height,
+        bgra,
+    })
+}
+#[test]
+fn image_limits() {
+    assert!(validate(8000, 4000).is_ok());
+    assert!(validate(8000, 4001).is_err());
+    assert!(validate(u32::MAX, u32::MAX).is_err());
+    let flag = AtomicBool::new(false);
+    assert!(decode_image(b"BM", &flag).is_err());
+    for format in [
+        image::ImageFormat::Png,
+        image::ImageFormat::Jpeg,
+        image::ImageFormat::WebP,
+        image::ImageFormat::Bmp,
+    ] {
+        let mut data = io::Cursor::new(vec![]);
+        let input = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            3,
+            image::Rgba([1, 2, 3, 4]),
+        ));
+        input.write_to(&mut data, format).unwrap();
+        let Content::Image {
+            width,
+            height,
+            bgra,
+        } = decode_image(data.get_ref(), &flag).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((width, height), (2, 3));
+        if format == image::ImageFormat::Png {
+            assert_eq!(bgra[..4], [3, 2, 1, 4])
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
