@@ -397,3 +397,98 @@ mod tests {
         assert!(c.used <= 300)
     }
 }
+
+#[cfg(test)]
+mod regression {
+    use super::*;
+    use anova_core::PaneId;
+    #[test]
+    fn stale_identity() {
+        let r = tests::request();
+        let mut newer = r.clone();
+        newer.generation.advance();
+        for stale in [
+            newer,
+            Request {
+                pane: PaneId(2),
+                ..r.clone()
+            },
+            Request {
+                serial: 1,
+                ..r.clone()
+            },
+            Request {
+                path: "other".into(),
+                ..r.clone()
+            },
+        ] {
+            assert_ne!(Some(&r), Some(&stale))
+        }
+    }
+    #[test]
+    fn permission_and_cancel() {
+        assert_eq!(
+            Error::from(io::Error::from(io::ErrorKind::PermissionDenied)),
+            Error::Io(io::ErrorKind::PermissionDenied)
+        );
+        assert!(matches!(
+            load(
+                &tests::request(),
+                &AtomicBool::new(true),
+                Limits::default(),
+                &mut Cache::default()
+            ),
+            Err(Error::Cancelled)
+        ));
+    }
+    #[test]
+    #[cfg(windows)]
+    fn long_locked_path() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("资料".repeat(64)).join("测试".repeat(64));
+        fs::create_dir_all(&dir).unwrap();
+        let r = Request {
+            path: dir.join("文.txt"),
+            ..tests::request()
+        };
+        fs::write(&r.path, b"preview").unwrap();
+        let read = || {
+            load(
+                &r,
+                &AtomicBool::new(false),
+                Limits::default(),
+                &mut Cache::default(),
+            )
+        };
+        assert!(read().is_ok());
+        let _lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&r.path)
+            .unwrap();
+        assert!(matches!(read(), Err(Error::Io(_))));
+    }
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires Windows developer mode or symlink privileges"]
+    fn link() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("file");
+        fs::write(&file, b"private").unwrap();
+        let r = Request {
+            path: root.path().join("link"),
+            ..tests::request()
+        };
+        std::os::windows::fs::symlink_file(file, &r.path).unwrap();
+        assert!(matches!(
+            load(
+                &r,
+                &AtomicBool::new(false),
+                Limits::default(),
+                &mut Cache::default()
+            ),
+            Err(Error::Unsupported)
+        ));
+    }
+}

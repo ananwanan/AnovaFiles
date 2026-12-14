@@ -774,3 +774,44 @@ fn large_slow_receiver() -> std::io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn preview_during_copy_conflict() {
+    use anova_core::preview::{Content, Request};
+    let root = tempdir().unwrap();
+    let source = root.path().join("read.txt");
+    let dest = root.path().join("target");
+    fs::create_dir(&dest).unwrap();
+    fs::write(&source, b"source").unwrap();
+    fs::write(dest.join("read.txt"), b"existing").unwrap();
+    let (mut operations, events) = Operations::spawn().unwrap();
+    operations.submit(paste(&[&source], &dest, false)).unwrap();
+    let conflict = loop {
+        match events.recv_blocking().unwrap().1 {
+            Message::Conflict(c) => break c,
+            Message::Finished(_) => panic!("expected conflict"),
+            _ => {}
+        }
+    };
+    let (mut lane, rx) = anova_fs::preview::Lane::spawn(Default::default()).unwrap();
+    let start = Instant::now();
+    lane.submit(Request {
+        pane: PaneId(1),
+        serial: 1,
+        generation: Default::default(),
+        path: source,
+    })
+    .unwrap();
+    let (_, result) = rx.recv_blocking().unwrap();
+    eprintln!("Preview while copy blocked: {:?}", start.elapsed());
+    assert!(matches!(result.unwrap().content,Content::Text{body,..} if &*body=="source"));
+    conflict
+        .reply
+        .send_blocking(ConflictPolicy {
+            resolution: Skip,
+            all: false,
+        })
+        .unwrap();
+    while !matches!(events.recv_blocking().unwrap().1, Message::Finished(_)) {}
+    assert_eq!(fs::read(dest.join("read.txt")).unwrap(), b"existing");
+}
