@@ -18,6 +18,7 @@ pub struct Panel {
     state: State,
     image: Option<Arc<RenderImage>>,
     zoom: f32,
+    column: usize,
     pan: ScrollHandle,
     scroll: UniformListScrollHandle,
     selection: Option<(usize, usize)>,
@@ -76,6 +77,7 @@ impl Panel {
             state: State::Idle,
             image: None,
             zoom: 0.,
+            column: 0,
             pan: Default::default(),
             scroll: Default::default(),
             selection: None,
@@ -95,6 +97,15 @@ impl Panel {
                 content: Content::Text { body, lines, .. },
                 ..
             }) => {
+                if matches!(key.key.as_str(), "left" | "right") {
+                    self.column = if key.key == "left" {
+                        self.column.saturating_sub(8)
+                    } else {
+                        (self.column + 8).min(body.len())
+                    };
+                    cx.notify();
+                    return;
+                }
                 let row = self.selection.map_or(0, |s| s.1);
                 let next = match key.key.as_str() {
                     "c" if key.modifiers.control => {
@@ -184,6 +195,7 @@ impl Shell {
         p.serial = p.serial.wrapping_add(1);
         p.selection = None;
         p.zoom = 0.;
+        p.column = 0;
         p.pan = Default::default();
         p.scroll = Default::default();
         p.active = None;
@@ -266,21 +278,62 @@ impl Shell {
                     if body.is_empty() {
                         panel.child("Empty file")
                     } else {
-                        panel.child(div().px_2().text_color(t.muted).child(header)).child(uniform_list(("preview-lines",p.serial as usize),count,cx.processor(move|_,range:std::ops::Range<usize>,_,cx|{
- range.map(|i|{
- let line=&body[lines[i]..lines.get(i+1).copied().unwrap_or(body.len())];
- let end=line.floor_char_boundary(4096.min(line.len()));
- let text=line[..end].trim_end();
- let first=text.trim_start();
- let color=if first.starts_with("//")||first.starts_with('#'){t.muted}else if matches!(first.split_whitespace().next(),Some("fn"|"pub"|"let"|"use"|"class"|"def"|"import"|"return"|"const"|"function")){t.accent}else{t.text};
- div().id(("line",i)).flex().h(px(21.)).overflow_hidden().whitespace_nowrap()
- .when(selection.is_some_and(|(a,b)|(a.min(b)..=a.max(b)).contains(&i)),|d|d.bg(t.selection))
- .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&gpui::MouseDownEvent,_,cx|{s.preview.select(i,e.modifiers.shift);cx.notify()}))
- .child(div().w(px(60.)).flex_shrink_0().text_color(t.muted).child(format!("{:>6}",i+1)))
- .child(div().text_color(color).child(format!("{text}{}",if end<line.len(){"…"}else{""})))
- }).collect()
- })).track_scroll(p.scroll.clone()).line_height(px(21.)).flex_1().min_h_0())
- .child(div().p_2().text_color(t.muted).child("Shift+Click range   ·   Ctrl+C copy"))
+                        let column = p.column;
+                        let rows = cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                            range
+                                .map(|i| {
+                                    let line = &body
+                                        [lines[i]..lines.get(i + 1).copied().unwrap_or(body.len())];
+                                    let start = line.floor_char_boundary(column.min(line.len()));
+                                    let end =
+                                        line.floor_char_boundary((start + 1024).min(line.len()));
+                                    let mut text =
+                                        line[start..end].trim_end().replace('\t', "    ");
+                                    if end < line.len() {
+                                        text.push('…')
+                                    }
+                                    let selected = selection
+                                        .is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&i));
+                                    let choose =
+                                        cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
+                                            s.preview.select(i, e.modifiers.shift);
+                                            cx.notify()
+                                        });
+                                    div()
+                                        .id(("line", i))
+                                        .flex()
+                                        .h(px(21.))
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .when(selected, |d| d.bg(t.selection))
+                                        .on_mouse_down(MouseButton::Left, choose)
+                                        .child(
+                                            div()
+                                                .w(px(60.))
+                                                .flex_shrink_0()
+                                                .text_color(t.muted)
+                                                .child(format!("{:>7}", i + 1)),
+                                        )
+                                        .child(
+                                            div().font_family("Consolas").child(highlight(text, t)),
+                                        )
+                                })
+                                .collect()
+                        });
+                        let list = uniform_list(("preview-lines", p.serial as usize), count, rows)
+                            .track_scroll(p.scroll.clone())
+                            .line_height(px(21.))
+                            .flex_1()
+                            .min_h_0();
+                        panel
+                            .child(div().px_2().text_color(t.muted).child(header))
+                            .child(list)
+                            .child(
+                                div()
+                                    .p_2()
+                                    .text_color(t.muted)
+                                    .child("Shift+Click range   ·   Ctrl+C copy"),
+                            )
                     }
                 }
                 Content::Image { width, height, .. } => {
@@ -340,4 +393,87 @@ impl Shell {
             )
             .child(panel)
     }
+}
+
+// Highlight visible slices only. Never scan a whole file during layout.
+fn highlight(text: String, t: Tokens) -> gpui::StyledText {
+    let mut spans = Vec::new();
+    let mut pos = 0;
+    while pos < text.len() {
+        let rest = &text[pos..];
+        let start = pos;
+        let color = match rest.as_bytes()[0] {
+            b'#' | b'/' if rest.starts_with('#') || rest.starts_with("//") => {
+                pos = text.len();
+                t.muted
+            }
+            b'"' | b'\'' => {
+                let quote = rest.as_bytes()[0];
+                pos += 1;
+                while pos < text.len() {
+                    let byte = text.as_bytes()[pos];
+                    pos += 1;
+                    if byte == quote {
+                        break;
+                    }
+                    if byte == b'\\' && pos < text.len() {
+                        pos += 1
+                    }
+                }
+                t.accent
+            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                pos += rest
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count();
+                if !matches!(
+                    &text[start..pos],
+                    "fn" | "let"
+                        | "mut"
+                        | "pub"
+                        | "use"
+                        | "impl"
+                        | "struct"
+                        | "enum"
+                        | "const"
+                        | "var"
+                        | "function"
+                        | "class"
+                        | "def"
+                        | "import"
+                        | "if"
+                        | "else"
+                        | "match"
+                        | "while"
+                        | "for"
+                        | "return"
+                        | "true"
+                        | "false"
+                        | "null"
+                        | "async"
+                        | "await"
+                ) {
+                    continue;
+                }
+                t.focus
+            }
+            b'0'..=b'9' => {
+                pos += rest.bytes().take_while(u8::is_ascii_digit).count();
+                t.accent
+            }
+            _ => {
+                pos += rest.chars().next().map_or(1, char::len_utf8);
+                continue;
+            }
+        };
+        spans.push((
+            start..pos,
+            gpui::HighlightStyle {
+                color: Some(color),
+                ..Default::default()
+            },
+        ))
+    }
+    gpui::StyledText::new(text).with_highlights(spans)
 }

@@ -74,7 +74,8 @@ impl Cache {
                 Content::Text { body, lines, .. } => body.len() + std::mem::size_of_val(&**lines),
                 Content::Image { bgra, .. } => bgra.len(),
             };
-        if charge > budget {
+        // Skip large frames to avoid duplicating a nearly cache-sized texture.
+        if charge > budget || matches!(p.content, Content::Image { .. }) && charge > 32 << 20 {
             return;
         }
         while self.used + charge > budget {

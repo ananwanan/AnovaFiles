@@ -815,3 +815,59 @@ fn preview_during_copy_conflict() {
     while !matches!(events.recv_blocking().unwrap().1, Message::Finished(_)) {}
     assert_eq!(fs::read(dest.join("read.txt")).unwrap(), b"existing");
 }
+
+#[test]
+#[ignore = "writes a disposable 1 GiB copy"]
+fn preview_during_large_copy() {
+    use anova_core::preview::{Content, Request};
+    let root = tempdir().unwrap();
+    let a = root.path().join("large");
+    let dest = root.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    fs::File::create(&a).unwrap().set_len(1 << 30).unwrap();
+    let text = root.path().join("preview.rs");
+    fs::write(&text, "let x = 42;\n".repeat(200000)).unwrap();
+    let (mut w, events) = Operations::spawn().unwrap();
+    let (mut lane, rx) = anova_fs::preview::Lane::spawn(Default::default()).unwrap();
+    let (_, token) = w.submit(paste(&[&a], &dest, false)).unwrap();
+    let mut measured = false;
+    loop {
+        match events.recv_blocking().unwrap().1 {
+            Message::Progress(p) if p.bytes > 0 && !measured => {
+                let start = Instant::now();
+                for serial in 1..=500 {
+                    lane.submit(Request {
+                        pane: PaneId(1),
+                        serial,
+                        generation: Default::default(),
+                        path: text.clone(),
+                    })
+                    .unwrap();
+                }
+                let (r, result) = rx.recv_blocking().unwrap();
+                assert_eq!(r.serial, 500);
+                assert!(matches!(
+                    result.unwrap().content,
+                    Content::Text {
+                        truncated: true,
+                        ..
+                    }
+                ));
+                eprintln!(
+                    "Latest of 500, elapsed {:?}, submitted at {} bytes, copy state {:?}",
+                    start.elapsed(),
+                    p.bytes,
+                    token.state()
+                );
+                measured = true;
+            }
+            Message::Finished(r) => {
+                assert_eq!(r.state, TaskState::Completed);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(measured);
+    assert_eq!(fs::metadata(dest.join("large")).unwrap().len(), 1 << 30);
+}
