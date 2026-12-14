@@ -452,3 +452,33 @@ fn watcher_recovers_after_directory_loss() -> io::Result<()> {
     refresh(Some(2));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires M6_SAMPLE_PNG from the isolated decode benchmark"]
+fn profile_preview_decode() {
+    let path = std::env::var_os("M6_SAMPLE_PNG").unwrap().into();
+    let (mut lane, replies) = anova_fs::preview::Lane::spawn(Default::default()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let start = std::time::Instant::now();
+    lane.submit(anova_core::preview::Request {
+        pane: anova_core::PaneId(1),
+        serial: 1,
+        page: 0,
+        generation: Default::default(),
+        path,
+    })
+    .unwrap();
+    let preview = replies.recv_blocking().unwrap().1.unwrap();
+    eprintln!("Ready after {:?}", start.elapsed());
+    assert!(matches!(
+        preview.content,
+        anova_core::preview::Content::Image {
+            width: 8000,
+            height: 4000,
+            ..
+        }
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    drop(preview);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+}

@@ -11,3 +11,4 @@ pub use operation::*;
 pub use selection::*;
 pub use view::*;
 pub use workspace::*;
+pub mod preview;

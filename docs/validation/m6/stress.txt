@@ -1,0 +1,15 @@
+Fixture seconds 446.9598915999959
+2026-12-14T12:52:14.815270Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+2026-12-14T12:52:15.587560Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-14T12:52:15.590116Z  INFO anova_app: Opened the main window
+192 [61, 177, 1986, 1406]
+First destination check with file, seconds 2.765305000008084
+2026-12-14T12:52:39.119269Z  INFO anova_app: AnovaFiles exited

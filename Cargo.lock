@@ -91,6 +91,7 @@ version = "0.1.0"
 dependencies = [
  "anova-core",
  "async-channel 2.5.0",
+ "image",
  "serde",
  "serde_json",
  "tempfile",

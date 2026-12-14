@@ -277,3 +277,55 @@ Invalid history stays untouched until explicit idle clearing. The UI
 holds up to 32 error or skip details and 32 retry candidates in memory.
 Retry checks file ID, volume, size and modification time before copying
 with fresh conflict state. These checks cannot eliminate filesystem races.
+
+## M6 preview
+
+The shell owns one active-pane preview lane. The lane runs independently
+of the task queue, Shell artwork extraction and navigation. Each render
+compares the focused pane, generation and native file path with the active
+request. A changing selection, suspended pane, tab switch or closed panel
+cancels the token. Each submission advances a serial including page changes
+and media controls. The receiver compares the complete request before
+publishing. Panel and receiver release images through GPUI's drop_image.
+Only explicit visibility and width persist. Version 1 sessions without the
+new fields default to hidden and 360 logical pixels.
+
+One worker uses replaceable capacity-one request and result channels.
+A 100 ms debounce precedes reads. Cancellation is cooperative between
+chunks, decode stages and samples. A blocking OS or codec call can delay
+a newer request. Shutdown cancels without joining on the render thread.
+The worker checks regular-file metadata, uses OPEN_REPARSE_POINT on Windows
+and rechecks length and timestamps before publishing. A directory watcher
+advances the navigation generation. Ancestor substitution and equal-stamp
+races remain possible. Normalization is not relied on for security.
+
+The FIFO cache compares exact bounded bytes and original length, so a hit
+still requires reading the prefix. Up to 256 entries share 128 MiB of
+accounted input, decoded content, line indices and per-entry overhead.
+Images over 32 MiB including input bypass admission. PDF and media bypass it.
+This is a payload budget. Decoder temporaries, display buffers, GPU textures
+and platform overhead are separate. The image crate (already locked at
+0.25.10, MIT OR Apache-2.0) receives a 256 MiB decoder allocation limit.
+Some codecs apply best-effort limits. Syntax coloring is lexical and runs
+on bounded slices of visible rows only. Long lines pan in eight-byte steps.
+
+### Windows providers
+
+The existing windows 0.61.3 bindings (MIT OR Apache-2.0) expose OS components.
+[Windows.Data.Pdf](https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfdocument)
+accepts an in-memory stream and supports [page render options](https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfpagerenderoptions).
+It avoids a separate [PDFium build](https://pdfium.googlesource.com/pdfium/+/main/README.md),
+binary servicing and [redistribution notices](https://pdfium.googlesource.com/pdfium/+/main/LICENSE).
+Each page request reopens a bounded snapshot. Render at most 800 requested
+units on the long edge and reject actual PNG output above 16 MiB or 1600
+pixels per edge. These post-render checks cannot constrain WinRT internals.
+
+[MediaPlayer](https://learn.microsoft.com/en-us/uwp/api/windows.media.playback.mediaplayer)
+handles WAV playback at player volume 0.3. The [Media Foundation Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/source-reader)
+returns RGB32 for H.264 video from an in-memory stream. Validate format changes,
+crop bounded macroblock padding and deliver at most one frame every 80 ms of
+media time, up to 300 source samples. No codec distribution, autoplay, file
+association launch, script evaluation or external player. Only selected MP4
+brands are recognized. [System codec availability](https://learn.microsoft.com/en-us/windows/win32/medfound/supported-media-formats-in-media-foundation)
+and audio output are required. Native parsers run in process without hard
+time or memory isolation. Keep Windows updated.

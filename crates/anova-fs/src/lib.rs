@@ -127,3 +127,4 @@ pub mod storage;
 mod tasks;
 #[cfg(windows)]
 pub use tasks::*;
+pub mod preview;

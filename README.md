@@ -4,6 +4,25 @@ AnovaFiles is a native Windows file manager built with Rust and GPUI. [M5](docs/
 adds task controls and local history. See the [acceptance report](docs/milestones/M5-REPORT.md)
 for measured results and known limitations.
 
+## File preview
+
+Click **Preview** beside Split or use **Ctrl+Alt+P**. Drag the divider to resize.
+The active pane supplies one selected file. The panel width and visibility
+are saved in the existing session. In the file list, **Space** opens a temporary
+Quick Look for one regular file. Escape or Space returns to the list.
+**Alt+F6** focuses preview, **F6** returns to files. Alt+P still pauses tasks.
+
+| Content | Controls and limits |
+| --- | --- |
+| Text, source, logs and configuration | UTF-8 or BOM UTF-16. Invalid sequences use replacement characters. Binary data is rejected heuristically. Only the first 2 MiB are read for text. Click a line, Shift+click to extend, Ctrl+C to copy complete lines. Use arrows, Shift+Up/Down, Page Up/Down, Home and End. Left/Right shift the visible byte window. |
+| PNG, JPEG, BMP and WebP | Fit with 0, actual pixels with 1, zoom with + or -, pan with arrows. Up to 32 million pixels, 8192 per axis. |
+| PDF | Page Up/Down loads one page at a time. Image controls also work. Password prompts and interactive content are unsupported. |
+| WAV and H.264 MP4 | Press Enter in preview to play or stop up to five seconds. MP4 is silent, up to 1280 × 720, with sampled video frames. Codec availability varies. |
+
+Image, PDF and supported media inputs are limited to 32 MiB each.
+Preview is read-only. See [M6](docs/milestones/M6.md) and its
+[validation report](docs/milestones/M6-REPORT.md) for tested configurations and risks.
+
 ## Task center
 
 Open Tasks with Ctrl+J. Select a job with Alt+Shift+Up or Down. Alt+P

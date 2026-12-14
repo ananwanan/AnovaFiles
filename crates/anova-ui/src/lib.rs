@@ -3,6 +3,7 @@ mod commands;
 mod icons;
 mod listing;
 mod panes;
+mod preview;
 mod session;
 mod tabs;
 mod theme;
@@ -30,6 +31,9 @@ actions!(
         TaskCenter,
         TaskNext,
         TaskPrevious,
+        QuickLook,
+        TogglePreview,
+        FocusPreview,
         TaskPause,
         TaskCancel,
         TaskRetry,
@@ -89,6 +93,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-j", TaskCenter, Some("Anova")),
         KeyBinding::new("alt-shift-down", TaskNext, Some("Anova")),
         KeyBinding::new("alt-shift-up", TaskPrevious, Some("Anova")),
+        KeyBinding::new("ctrl-alt-p", TogglePreview, Some("Anova")),
+        KeyBinding::new("alt-f6", FocusPreview, Some("Anova")),
         KeyBinding::new("alt-p", TaskPause, Some("Anova")),
         KeyBinding::new("alt-x", TaskCancel, Some("Anova")),
         KeyBinding::new("alt-r", TaskRetry, Some("Anova")),
@@ -138,6 +144,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-down", ExtendNext, Some("FileList")),
         KeyBinding::new("escape", ClearSelection, Some("FileList")),
         KeyBinding::new("ctrl-a", SelectAll, Some("FileList")),
+        KeyBinding::new("space", QuickLook, Some("FileList")),
         KeyBinding::new("enter", OpenSelected, Some("FileList")),
     ]);
 }
@@ -164,6 +171,7 @@ struct Shell {
     workspace: anova_core::Workspace<Pane>,
     bookmarks: Vec<Bookmark>,
     places_notice: Option<String>,
+    preview: preview::Panel,
     icons: icons::Icons,
     lanes: [Option<Worker>; 2],
     _updates: Vec<Task<()>>,
@@ -217,6 +225,7 @@ impl Render for Shell {
                 .into_any_element();
         }
         self.writes.zones.clear();
+        self.sync_preview(window, cx);
         self.persist();
         self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);
@@ -232,15 +241,48 @@ impl Render for Shell {
                     }
                 }),
             )
+            .on_action(cx.listener(|s, _: &QuickLook, w, cx| {
+                if !s.modal()
+                    && s.tab_menu.is_none()
+                    && s.files_focus.is_focused(w)
+                    && s.selection
+                        .single()
+                        .is_some_and(|f| f.kind == anova_core::EntryKind::File)
+                {
+                    s.preview.quick = true;
+                    s.preview.focus.focus(w);
+                    cx.notify()
+                }
+            }))
+            .on_action(cx.listener(|s, _: &TogglePreview, w, cx| s.toggle_preview(w, cx)))
+            .on_action(cx.listener(|s, _: &FocusPreview, w, cx| {
+                if !s.modal() && s.preview.visible {
+                    s.preview.focus.focus(w);
+                    cx.notify()
+                }
+            }))
             .on_action(cx.listener(|s, _: &SplitPane, w, cx| s.split(w, cx)))
             .on_action(cx.listener(|s, _: &OtherPane, w, cx| s.other(w, cx)))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|s, _, _, _| s.dragging = false),
+                cx.listener(|s, _, _, _| {
+                    s.dragging = false;
+                    s.preview.drag = false
+                }),
             )
             .on_mouse_move(cx.listener(|s, e: &gpui::MouseMoveEvent, w, cx| {
+                if s.preview.drag && e.pressed_button == Some(MouseButton::Left) {
+                    s.preview.width =
+                        f32::from(w.viewport_size().width - e.position.x).clamp(200., 800.) as u16;
+                    cx.notify()
+                } else {
+                    s.preview.drag = false
+                }
                 if s.dragging && e.pressed_button == Some(MouseButton::Left) {
-                    let width = f32::from(w.viewport_size().width) - 8. - panes::inset(w);
+                    let width = f32::from(w.viewport_size().width)
+                        - 8.
+                        - panes::inset(w)
+                        - s.preview_size(w);
                     let pos = f32::from(e.position.x) - 4. - panes::inset(w);
                     s.workspace.tabs[s.workspace.active].ratio =
                         (pos / width).max(300. / width).min(1. - 300. / width);
@@ -347,7 +389,10 @@ impl Render for Shell {
                         d.child(self.sidebar(t, window.scale_factor(), cx))
                             .child(self.file_browser(self, t, window, cx))
                     })
-                    .when(dual, |d| d.children(self.pair(t, window, cx))),
+                    .when(dual, |d| d.children(self.pair(t, window, cx)))
+                    .when(self.preview.open(), |d| {
+                        d.child(self.preview_panel(t, window, cx))
+                    }),
             )
             .children(self.task_center(t, cx))
             .child(self.task_panel(t, cx))

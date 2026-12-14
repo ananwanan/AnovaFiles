@@ -33,7 +33,7 @@ impl crate::Pane {
         cx: &mut Context<Shell>,
     ) -> impl IntoElement + use<> {
         let id = self.id;
-        let compact = shell.workspace.current().panes.len() == 2;
+        let compact = shell.preview.open() || shell.workspace.current().panes.len() == 2;
         let cols = self.columns();
         let count = self.view.entries.len().div_ceil(cols);
         let scale = window.scale_factor();

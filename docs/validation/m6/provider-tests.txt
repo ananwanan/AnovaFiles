@@ -1,0 +1,39 @@
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 13.32s
+     Running unittests src\lib.rs (target\release\build\anova-fs/f4b47f06141e6866\out\anova_fs-f4b47f06141e6866.exe)
+
+running 12 tests
+test preview::encodings ... ok
+test preview::image_limits ... ok
+test preview::regression::orientation ... ok
+test preview::regression::permission_and_cancel ... ok
+test preview::regression::link ... ok
+test preview::tests::eviction ... ok
+test preview::regression::replacement_between_read_and_delivery ... ok
+test preview::tests::saturated_lane_keeps_only_last ... ok
+test preview::regression::stale_identity ... ok
+test preview::regression::long_locked_path ... ok
+test preview::reload_and_delete ... ok
+test preview::regression::denied_file ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.09s
+
+    Finished `release` profile [optimized] target(s) in 0.47s
+     Running unittests src\lib.rs (target\release\build\anova-fs/f4b47f06141e6866\out\anova_fs-f4b47f06141e6866.exe)
+
+running 1 test
+test windows::media::test_movie ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 1.09s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 14.28s
+     Running tests\operations.rs (target\release\build\anova-fs/b437670a8b3daf9f\out\operations-b437670a8b3daf9f.exe)
+
+running 2 tests
+Preview while copy blocked: 105.0878ms
+test preview_during_copy_conflict ... ok
+Latest of 500, elapsed 128.3453ms, submitted at 128974848 bytes, copy state Running
+test preview_during_large_copy ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 1.65s

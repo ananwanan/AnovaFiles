@@ -14,6 +14,10 @@ const LIMIT: u64 = 8 * 1024 * 1024;
 struct Disk {
     version: u32,
     light: bool,
+    #[serde(default)]
+    preview: bool,
+    #[serde(default)]
+    preview_width: u16,
     active: usize,
     tabs: Vec<Page>,
 }
@@ -48,6 +52,8 @@ impl Disk {
         Self {
             version: 1,
             light: s.light,
+            preview: s.preview,
+            preview_width: s.preview_width,
             active: s.active,
             tabs: s
                 .tabs
@@ -130,6 +136,8 @@ impl Disk {
         Ok(Session {
             tabs,
             light: self.light,
+            preview: self.preview,
+            preview_width: self.preview_width,
             active: self.active,
         })
     }
@@ -241,6 +249,8 @@ mod tests {
                 100
             ],
             light: true,
+            preview: false,
+            preview_width: 0,
             active: 88,
         }
     }
@@ -257,6 +267,29 @@ mod tests {
         fs::write(&p, b"{")?;
         assert!(read(&p).is_err());
         Ok(())
+    }
+    #[test]
+    fn old_session_defaults_and_preview_roundtrip() {
+        let mut example = example();
+        example.preview = true;
+        example.preview_width = 438;
+        let mut disk = serde_json::to_value(Disk::encode(example.clone())).unwrap();
+        assert!(
+            serde_json::from_value::<Disk>(disk.clone())
+                .unwrap()
+                .decode()
+                .unwrap()
+                == example
+        );
+        let obj = disk.as_object_mut().unwrap();
+        obj.remove("preview");
+        obj.remove("preview_width");
+        let old = serde_json::from_value::<Disk>(disk)
+            .unwrap()
+            .decode()
+            .unwrap();
+        assert!(!old.preview);
+        assert_eq!(old.preview_width, 0);
     }
     #[test]
     fn rejects_future_versions_and_invalid_indices() {

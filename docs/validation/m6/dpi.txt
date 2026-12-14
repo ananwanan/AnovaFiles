@@ -1,0 +1,20 @@
+2026-12-14T12:47:26.863587Z  INFO anova_app: Initialized native window scale=1.0
+2026-12-14T12:47:26.866312Z  INFO anova_app: Opened the main window
+2026-12-14T12:47:44.143407Z  INFO anova_app: AnovaFiles exited
+96 [424, 380, 1624, 1180]
+0 True
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+2026-12-14T12:48:07.676248Z  INFO anova_app: AnovaFiles exited
+120 [274, 283, 1774, 1283]
+0 True
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+2026-12-14T12:48:34.982902Z  INFO anova_app: AnovaFiles exited
+144 [124, 185, 1924, 1385]
+0 True
+2026-12-14T12:48:40.393575Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-14T12:48:40.405602Z  INFO anova_app: Opened the main window
+2026-12-14T12:48:58.609323Z  INFO anova_app: AnovaFiles exited
+192 [61, 177, 1986, 1406]
+0 True
