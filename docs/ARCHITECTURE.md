@@ -366,3 +366,43 @@ than 128 affected parents invalidate conservatively. External changes,
 case aliases and Shell changes may still require a fresh query. Display
 matching uses Unicode lowercase and replacement characters for malformed
 input. Native path clipboard text uses UTF-16 directly.
+
+### Everything and persistent indexing
+
+The optional Windows adapter uses the documented
+[IPC](https://www.voidtools.com/support/everything/sdk/ipc/) directly.
+The [SDK](https://www.voidtools.com/support/everything/sdk/) describes
+x86 and x64 clients and a running background instance. The
+[author's licensing statement](https://www.voidtools.com/forum/viewtopic.php?t=6687)
+identifies the SDK as MIT. No SDK code, DLL or executable ships with the app.
+The reviewed SDK ZIP had SHA-256
+`F5716D9513CCE6B462B5170A0A2E7E081E191D9BCAC6774F5DECC061497DF443`.
+Only Windows x64 was exercised.
+
+With explicit opt-in the worker looks for the default notification window,
+checks version 1.4 or newer within major version 1 and database readiness,
+then requests at most 128 Unicode records using COPYDATAQUERYW. Each
+synchronous send has at most 60 ms of requested wait within a 200 ms
+budget. The message-only reply window is destroyed on return. The poll
+checks cancellation every 2 ms. OS dispatch can extend the wall time.
+The endpoint is discovered by class name and is not authenticated.
+Enable only on a trusted local desktop. It sees the root and search term.
+Unsupported syntax, no endpoint, malformed data, timeout or no useful
+matches leave the ordinary traversal order in place.
+
+Only parent paths within the root contribute first-component hints.
+Replies over 1 MiB are discarded. Up to 128 non-priority top-level
+directories can be postponed. No returned path becomes a result or an
+argument to a file operation. Every subtree still needs live enumeration,
+including those omitted by the index. The same filters and budgets apply.
+This hybrid cannot guarantee a speedup or instant indexed results.
+
+SQLite was evaluated and deferred. This workload needs streaming current
+metadata even where an index omits files. A private path database adds
+retention, migration, rebuild, watcher overflow and crash recovery costs.
+Flat, warm, single-query measurements do not establish a benefit for
+repeated searches on cold, nested roots. Before adding a store, compare
+such workloads and test bounded transactions, explicit roots, disclosure,
+removal and a durable dirty marker that forces recovery after interruption.
+There is no index file or background indexing. Roadmap index acceptance
+remains open.

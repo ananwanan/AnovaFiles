@@ -27,6 +27,13 @@ the browsing directory. A search is a snapshot. Rerun it after external
 changes. A truncated search stops early at 50,000 hits or 32 MiB of
 accounted payload. A partial search skipped unreadable entries or subtrees.
 Search does not read file contents or resume after restart.
+Optional Windows acceleration is off by default. Set
+`$env:ANOVA_EVERYTHING='1'` before starting AnovaFiles to send eligible
+drive-rooted search paths and simple filename terms to the local Everything
+IPC endpoint. It may change traversal order. Full enumeration still runs
+and may be slower with the extra IPC. No SDK installation, new index or
+network service is required.
+
 See [M7 validation](docs/milestones/M7-REPORT.md).
 
 ## File preview

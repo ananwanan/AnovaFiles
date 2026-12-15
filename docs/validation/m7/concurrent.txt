@@ -1,0 +1,14 @@
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 9.51s
+     Running tests\operations.rs (target\release\build\anova-fs/b437670a8b3daf9f\out\operations-b437670a8b3daf9f.exe)
+
+running 1 test
+test concurrent_search_load has been running for over 60 seconds
+Created million in 476.8584161s
+First Some(1.3087ms), copy Running, browsing true
+Preview received Some(246.9218ms) at 113130 scanned
+Search 1.7211405s, SearchProgress { scanned: 1000000, matched: 1180, errors: 0, stored: 1180, bytes: 331580 }
+Browser 2.2602578s
+test concurrent_search_load ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 904.99s

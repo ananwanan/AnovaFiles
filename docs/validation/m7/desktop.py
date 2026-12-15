@@ -57,15 +57,19 @@ with tempfile.TemporaryDirectory(prefix="anova-m7-") as temp:
             u.keybd_event(code,0,0,0)
         for code in reversed(codes):
             u.keybd_event(code,0,2,0)
+    handles = []
     try:
         time.sleep(2)
-        handles = []
         @c.WINFUNCTYPE(c.c_bool,c.c_void_p,c.c_void_p)
         def collect(handle, _):
             if pid(handle)==app.pid and u.IsWindowVisible(handle):
                 handles.append(handle)
             return True
-        u.EnumWindows(collect,0)
+        deadline=time.monotonic()+25
+        while not handles and app.poll() is None and time.monotonic()<deadline:
+            u.EnumWindows(collect,0)
+            time.sleep(.25)
+        time.sleep(.75)
         if handles and pid(u.GetForegroundWindow())!=app.pid:
             u.keybd_event(18,0,0,0)
             u.keybd_event(18,0,2,0)
@@ -74,6 +78,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m7-") as temp:
         hwnd = u.GetForegroundWindow()
         assert pid(hwnd)==app.pid
         dpi = u.GetDpiForWindow(hwnd)
+        if "M7_DPI" in os.environ:
+            assert dpi==int(os.environ["M7_DPI"]),dpi
+            if dpi>=192:
+                assert u.MoveWindow(hwnd,32,32,2440,1300,1)
+                time.sleep(.5)
         rect = (c.c_long*4)()
         u.GetClientRect(hwnd,rect)
         u.ClientToScreen(hwnd,c.byref(rect))
@@ -144,6 +153,15 @@ with tempfile.TemporaryDirectory(prefix="anova-m7-") as temp:
         snap("quick")
         keys(27)
         time.sleep(.3)
+        if "M7_DPI" in os.environ:
+            keys(113)
+            snap("rename")
+            keys(27)
+            time.sleep(.3)
+            keys(17,16,83)
+            snap("split")
+            print("Peak private, threads, handles",list(map(max,zip(*samples))))
+            raise SystemExit(0)
         keys(16,121)
         time.sleep(3)
         assert pid(u.GetForegroundWindow())==app.pid

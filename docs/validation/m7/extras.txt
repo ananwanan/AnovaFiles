@@ -1,0 +1,53 @@
+cargo test -p anova-fs --lib --locked everything:: -- --include-ignored --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running unittests src\lib.rs (target\debug\build\anova-fs/03566c151a2c7388\out\anova_fs-03566c151a2c7388.exe)
+
+running 3 tests
+test windows::everything::tests::absent_instance_returns_no_priorities ... ok
+test windows::everything::tests::malformed ... ok
+Reply count Some(0)
+Reply count Some(1)
+test windows::everything::tests::live ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.77s
+
+cargo test -p anova-fs --lib --locked million_path_clipboard -- --ignored --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src\lib.rs (target\debug\build\anova-fs/03566c151a2c7388\out\anova_fs-03566c151a2c7388.exe)
+
+running 1 test
+
+running 1 test
+Million paths read and compared in 12.885713s
+test windows::clipboard::million_path_clipboard ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 29 filtered out; finished in 20.36s
+
+test windows::clipboard::million_path_clipboard ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 29 filtered out; finished in 20.41s
+
+cargo test -p anova-fs --test operations --locked recycle -- --ignored
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.02s
+     Running tests\operations.rs (target\debug\build\anova-fs/bab70bd0d8c59982\out\operations-bab70bd0d8c59982.exe)
+
+running 1 test
+test recycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.25s
+
+ANOVA_EVERYTHING=1
+cargo test -p anova-fs --test search --locked
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running tests\search.rs (target\debug\build\anova-fs/31df00a5475c5ce8\out\search-31df00a5475c5ce8.exe)
+
+running 4 tests
+test measure_search ... ignored, Run via docs/validation/m7/bench.py
+test boundaries ... ok
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpoWNZLv\cycle <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpoWNZLv
+test denied_directory_reports_permission_error ... ok
+test cycle_and_hidden ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.21s
