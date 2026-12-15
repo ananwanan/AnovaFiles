@@ -93,6 +93,14 @@ pub(crate) fn hints(
     pattern: &str,
     sink: &dyn SearchSink,
 ) -> Option<HashSet<OsString>> {
+    query_instance(root, pattern, sink, w!("EVERYTHING_TASKBAR_NOTIFICATION"))
+}
+fn query_instance(
+    root: &Path,
+    pattern: &str,
+    sink: &dyn SearchSink,
+    class: PCWSTR,
+) -> Option<HashSet<OsString>> {
     if pattern.is_empty()
         || !pattern
             .chars()
@@ -114,7 +122,7 @@ pub(crate) fn hints(
     // SendMessageTimeoutW marshals WM_COPYDATA synchronously across processes.
     // No handle or pointer from the response escapes the callback.
     unsafe {
-        let server = FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None).ok()?;
+        let server = FindWindowW(class, None).ok()?;
         let send = |msg, key, param| {
             let mut value = 0;
             let remaining = deadline
@@ -195,6 +203,17 @@ mod tests {
         fn visit(&mut self, _: Result<Option<anova_core::FileEntry>, FilesystemError>) -> bool {
             false
         }
+    }
+    #[test]
+    fn absent_instance_returns_no_priorities() {
+        let dirs = query_instance(
+            Path::new(r"C:\"),
+            "sample",
+            &Probe,
+            w!("Anova.Missing.IPC.Test.8375"),
+        )
+        .unwrap_or_default();
+        assert!(dirs.is_empty());
     }
     #[test]
     fn malformed() {

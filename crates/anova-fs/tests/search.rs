@@ -187,3 +187,76 @@ fn denied_directory_reports_permission_error() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "Run via docs/validation/m7/bench.py"]
+fn measure_search() -> io::Result<()> {
+    use std::time::Instant;
+    let root = std::path::PathBuf::from(std::env::var_os("M7_ROOT").unwrap());
+    let count: usize = std::env::var("M7_COUNT").unwrap().parse().unwrap();
+    let empty = tempfile::tempdir()?;
+    let (mut lane, rx) = Lane::spawn(Recursive)?;
+    let query = |path: &Path| SearchQuery {
+        scope: SearchScope::Tree(path.into()),
+        pattern: "hit".into(),
+        options: Default::default(),
+    };
+    println!("M7 begin");
+    let start = Instant::now();
+    let id = lane.submit(query(&root))?;
+    let mut first = None;
+    let mut hits = vec![];
+    loop {
+        let (key, event) = rx.recv_blocking().unwrap();
+        assert_eq!(key, id);
+        match event {
+            SearchEvent::Batch(batch, _) => {
+                if !batch.is_empty() {
+                    first.get_or_insert(start.elapsed());
+                }
+                hits.extend(batch)
+            }
+            SearchEvent::Finished(r) => {
+                let seconds = start.elapsed().as_secs_f64();
+                let result = r.unwrap();
+                assert!(!result.truncated && result.first_error.is_none());
+                assert_eq!(result.progress.scanned, count as u64);
+                assert_eq!(hits.len(), count / 25);
+                println!(
+                    "M7 full {} {} {} {} {}",
+                    first.unwrap().as_secs_f64() * 1000.,
+                    seconds * 1000.,
+                    count as f64 / seconds,
+                    hits.len(),
+                    result.progress.bytes
+                );
+                break;
+            }
+        }
+    }
+    drop(hits);
+    for cycle in 0..500 {
+        let id = lane.submit(query(&root))?;
+        loop {
+            let (key, event) = rx.recv_blocking().unwrap();
+            if key == id && matches!(event,SearchEvent::Batch(v,_) if !v.is_empty()) {
+                break;
+            }
+        }
+        if [0, 49, 499].contains(&cycle) {
+            println!("M7 cycle {}", cycle + 1);
+        }
+    }
+    let cancelled = Instant::now();
+    lane.cancel();
+    let last = lane.submit(query(empty.path()))?;
+    loop {
+        let (key, event) = rx.recv_blocking().unwrap();
+        if key == last && matches!(event, SearchEvent::Finished(Ok(_))) {
+            break;
+        }
+    }
+    println!("M7 cancel {}", cancelled.elapsed().as_secs_f64() * 1000.);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    Ok(())
+}
