@@ -114,6 +114,7 @@ fn is_delete(menu: &IContextMenu, offset: usize) -> bool {
 }
 
 pub enum MenuOutcome {
+    Dismissed,
     Finished,
     ConfirmRecycle,
 }
@@ -124,6 +125,12 @@ pub fn menu(
     y: i32,
     selection: SelectionSnapshot,
 ) -> windows::core::Result<MenuOutcome> {
+    if selection.requires_validation() {
+        for entry in selection.entries() {
+            crate::operations::check_hit(entry)
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?
+        }
+    }
     // SAFETY: all COM objects, the popup and the subclass are scoped to this STA.
     // Only ClientToScreen and the OS owner relationship borrow the app HWND.
     unsafe {
@@ -165,7 +172,10 @@ pub fn menu(
         .0;
         let _ = RemoveWindowSubclass(host.0, Some(messages), 1);
         let _ = SetForegroundWindow(hwnd);
-        if id > 0 {
+        if id <= 0 {
+            return Ok(MenuOutcome::Dismissed);
+        }
+        {
             let offset = (id - 1) as usize;
             if is_delete(&menu, offset) {
                 return Ok(MenuOutcome::ConfirmRecycle);

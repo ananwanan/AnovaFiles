@@ -1,0 +1,55 @@
+{
+  "entries": 10000,
+  "sample_fields": [
+    "monotonic_s",
+    "private_bytes",
+    "threads",
+    "handles",
+    "cpu_s"
+  ],
+  "retention": {
+    "1": [
+      89754.5232998,
+      1482752,
+      6,
+      76,
+      0.03125
+    ],
+    "50": [
+      89754.5264923,
+      1482752,
+      6,
+      76,
+      0.03125
+    ],
+    "500": [
+      89754.5638697,
+      1482752,
+      6,
+      76,
+      0.0625
+    ]
+  },
+  "first_ms": 0.3206,
+  "total_ms": 8.4969,
+  "entries_s": 1176899.8105191304,
+  "hits": 400.0,
+  "accounted_bytes": 124000.0,
+  "cpu_percent_one_core": 244.43853457064117,
+  "cancel_to_empty_completion_ms": 0.1604,
+  "peak_private_threads_handles": [
+    1531904,
+    6,
+    76
+  ],
+  "render_intervals_ms": [
+    4.129,
+    6.533,
+    11.681
+  ],
+  "render_p50_p95_p99_ms": [
+    6.533,
+    11.681,
+    11.681
+  ]
+}

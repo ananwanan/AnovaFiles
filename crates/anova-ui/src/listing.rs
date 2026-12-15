@@ -154,7 +154,11 @@ impl crate::Pane {
                             .truncate()
                             .text_size(Tokens::HEADING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(heading),
+                            .child(if self.results.is_some() {
+                                "Search results".into()
+                            } else {
+                                heading
+                            }),
                     )
                     .child(
                         button(
@@ -193,6 +197,7 @@ impl crate::Pane {
                     .child(
                         columns(
                             compact,
+                            self.results.as_ref().map(|_| "Location".to_string()),
                             self.sort_button(SortColumn::Name, "name", "Name", t, cx),
                             self.sort_button(
                                 SortColumn::Modified,
@@ -280,6 +285,9 @@ impl crate::Pane {
     }
 
     fn empty_message(&self) -> &'static str {
+        if self.results.is_some() {
+            return "See search status above";
+        }
         if self.projecting {
             return "Updating view…";
         }
@@ -352,6 +360,15 @@ impl crate::Pane {
         } else {
             columns(
                 compact,
+                self.results
+                    .as_ref()
+                    .and_then(|_| entry.id.0.parent())
+                    .map(|p| {
+                        p.file_name().map_or_else(
+                            || p.display().to_string(),
+                            |n| format!("{} · {}", n.to_string_lossy(), p.display()),
+                        )
+                    }),
                 div()
                     .flex()
                     .min_w_0()
@@ -451,13 +468,17 @@ impl Shell {
         cx.notify();
     }
 
-    fn open_entry(&mut self, entry: &FileEntry, cx: &mut Context<Self>) {
+    fn open_entry(&mut self, entry: &Arc<FileEntry>, cx: &mut Context<Self>) {
         if entry.kind.is_directory() {
             self.navigate(Navigation::Open(Location(entry.id.0.clone())), cx);
         } else if entry.kind == anova_core::EntryKind::File {
             self.submit(
                 "Open",
-                anova_core::FileOperation::Open(entry.id.0.clone()),
+                if self.results.is_some() {
+                    anova_core::FileOperation::OpenHit(entry.clone())
+                } else {
+                    anova_core::FileOperation::Open(entry.id.0.clone())
+                },
                 cx,
             );
         }
@@ -533,6 +554,7 @@ fn format_size(bytes: u64) -> String {
 
 fn columns(
     compact: bool,
+    location: Option<String>,
     name: impl IntoElement,
     date: impl IntoElement,
     kind: impl IntoElement,
@@ -547,6 +569,7 @@ fn columns(
         .pl(Tokens::GAP)
         .pr(Tokens::GAP + Tokens::SCROLLBAR)
         .child(div().flex_1().min_w_0().truncate().child(name))
+        .children(location.map(|l| div().flex_1().min_w_0().truncate().child(l)))
         .when(!compact, |d| {
             d.child(div().w(px(140.0)).flex_shrink_0().truncate().child(date))
                 .child(div().w(px(112.0)).flex_shrink_0().truncate().child(kind))

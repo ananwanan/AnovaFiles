@@ -873,3 +873,183 @@ fn preview_during_large_copy() {
     assert!(measured);
     assert_eq!(fs::metadata(dest.join("large")).unwrap().len(), 1 << 30);
 }
+
+#[test]
+fn checked_search_snapshot_rejects_changed_renamed_and_deleted_hits() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("hit");
+    fs::write(&path, "old").unwrap();
+    let hit = Arc::new(
+        anova_fs::LocalFilesystem
+            .open(&Location(root.path().into()))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap(),
+    );
+    let mut state = SelectionState::default();
+    state.select(hit.clone(), false);
+    let snapshot = state.snapshot().checked(true);
+    state.clear();
+    let other = root.path().join("other");
+    fs::rename(&path, &other).unwrap();
+    fail(RenameHit(hit.clone(), "wrong".into()));
+    fs::write(&path, "replacement").unwrap();
+    fail(Delete(snapshot.clone(), DeleteMode::PermanentConfirmed));
+    fail(Clipboard(snapshot.clone(), ClipboardMode::Cut));
+    assert_eq!(fs::read(&path).unwrap(), b"replacement");
+    fs::remove_file(&path).unwrap();
+    fail(Delete(snapshot, DeleteMode::PermanentConfirmed));
+    assert_eq!(fs::read(other).unwrap(), b"old");
+}
+
+#[test]
+fn checked_search_actions_keep_original_target() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempdir()?;
+    let mut selection = SelectionState::default();
+    let mut snapshots = vec![];
+    for name in ["one", "two"] {
+        let directory = root.path().join(name);
+        fs::create_dir(&directory)?;
+        fs::write(directory.join("same.txt"), name)?;
+        let hit = anova_fs::LocalFilesystem
+            .open(&Location(directory))
+            .unwrap()
+            .next()
+            .unwrap()?;
+        selection.select(Arc::new(hit), false);
+        snapshots.push(selection.snapshot().checked(true));
+    }
+    for mode in [ClipboardMode::Copy, ClipboardMode::Cut] {
+        let result = run(Clipboard(snapshots[0].clone(), mode), Cancel);
+        assert_eq!(
+            result.clipboard.unwrap().paths.as_ref(),
+            &snapshots[0].paths()
+        );
+    }
+    ok(Delete(snapshots[0].clone(), DeleteMode::PermanentConfirmed));
+    assert!(!root.path().join("one/same.txt").exists());
+    assert_eq!(fs::read(root.path().join("two/same.txt"))?, b"two");
+    Ok(())
+}
+
+#[test]
+#[ignore = "Creates one million temporary entries, a 1 GiB copy and a large PNG"]
+fn concurrent_search_load() -> Result<(), Box<dyn std::error::Error>> {
+    use anova_core::search::*;
+    use anova_fs::{Event, Work, Worker, recursive::Recursive, search::Lane};
+    let temp = tempdir()?;
+    let root = temp.path().join("million");
+    fs::create_dir(&root)?;
+    let clock = Instant::now();
+    std::thread::scope(|scope| {
+        for worker in 0..8 {
+            let path = &root;
+            scope.spawn(move || {
+                for i in (worker..1_000_000).step_by(8) {
+                    fs::File::create_new(path.join(format!("{i:07}.txt"))).unwrap();
+                }
+            });
+        }
+    });
+    println!("Created million in {:?}", clock.elapsed());
+    let png = temp.path().join("preview.png");
+    image::RgbaImage::new(6000, 4000).save(&png)?;
+    let dest = temp.path().join("dest");
+    fs::create_dir(&dest)?;
+    let src = temp.path().join("large");
+    fs::File::create(&src)?.set_len(1 << 30)?;
+    let (mut browser, updates) = Worker::lane(false)?;
+    let (mut operations, events) = Operations::spawn()?;
+    let (mut preview, decoded) = anova_fs::preview::Lane::spawn(Default::default())?;
+    let (mut lane, rx) = Lane::spawn(Recursive)?;
+    let (_, token) = operations.submit(paste(&[&src], &dest, false))?;
+    loop {
+        match events.recv_blocking()?.1 {
+            Message::Progress(p) if p.bytes > 0 => break,
+            Message::Finished(_) => panic!("No active copy"),
+            _ => {}
+        }
+    }
+    let started = Instant::now();
+    browser.submit(
+        RequestId::default().advance(),
+        Work::Open(Location(root.clone()), Default::default()),
+    );
+    let browse = std::thread::spawn(move || {
+        while let Ok(update) = updates.recv_blocking() {
+            match update.event {
+                Event::Complete { view, warnings, .. } => {
+                    assert_eq!(warnings.count, 0);
+                    assert_eq!(view.entries.len(), 1_000_000);
+                    return started.elapsed();
+                }
+                Event::Failed(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+        panic!("Browser stopped")
+    });
+    preview
+        .submit(anova_core::preview::Request {
+            pane: PaneId(1),
+            generation: Default::default(),
+            serial: 1,
+            page: 0,
+            path: png,
+        })
+        .unwrap();
+    lane.submit(SearchQuery {
+        scope: SearchScope::Tree(root),
+        pattern: "0000".into(),
+        options: Default::default(),
+    })?;
+    let mut first = None;
+    let mut loaded = None;
+    let mut during = false;
+    loop {
+        let (_, event) = rx.recv_blocking()?;
+        if first.is_none() && matches!(&event,SearchEvent::Batch(v,_) if !v.is_empty()) {
+            first = Some(started.elapsed());
+            println!(
+                "First {:?}, copy {:?}, browsing {}",
+                first,
+                token.state(),
+                !browse.is_finished()
+            );
+            assert_eq!(token.state(), TaskState::Running);
+            assert!(!browse.is_finished());
+        }
+        if let SearchEvent::Batch(_, p) = &event {
+            if loaded.is_none()
+                && let Ok((_, result)) = decoded.try_recv()
+            {
+                assert!(matches!(
+                    result.unwrap().content,
+                    anova_core::preview::Content::Image { .. }
+                ));
+                loaded = Some(started.elapsed());
+                println!("Preview received {:?} at {} scanned", loaded, p.scanned);
+            } else if loaded.is_some() {
+                during = true
+            }
+        }
+        if let SearchEvent::Finished(summary) = event {
+            let result = summary?;
+            println!("Search {:?}, {:?}", started.elapsed(), result.progress);
+            assert_eq!(result.progress.scanned, 1_000_000);
+            assert!(result.first_error.is_none() && !result.truncated);
+            break;
+        }
+    }
+    println!("Browser {:?}", browse.join().unwrap());
+    while let Ok(event) = events.recv_blocking() {
+        if let Message::Finished(r) = event.1 {
+            assert_eq!(r.state, TaskState::Completed);
+            break;
+        }
+    }
+    assert_eq!(fs::metadata(dest.join("large"))?.len(), 1 << 30);
+    assert!(during && first.is_some());
+    Ok(())
+}

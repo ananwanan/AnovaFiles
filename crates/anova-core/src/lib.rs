@@ -12,3 +12,4 @@ pub use selection::*;
 pub use view::*;
 pub use workspace::*;
 pub mod preview;
+pub mod search;

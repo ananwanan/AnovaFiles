@@ -110,8 +110,13 @@ impl Icons {
                 .iter()
                 .filter_map(|(_, (image, _))| image.as_ref()?.as_bytes(0).map(<[u8]>::len))
                 .sum();
+            static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            let us = ORIGIN
+                .get_or_init(std::time::Instant::now)
+                .elapsed()
+                .as_micros();
             let _ = tx.try_send(format!(
-                "ready={counts:?} cache={} bitmap_bytes={bytes} pending={}",
+                "render_us={us} ready={counts:?} cache={} bitmap_bytes={bytes} pending={}",
                 cache.len(),
                 self.pending.borrow().len()
             ));

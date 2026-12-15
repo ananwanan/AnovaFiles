@@ -1,5 +1,6 @@
 mod chrome;
 mod commands;
+mod find;
 mod icons;
 mod listing;
 mod panes;
@@ -59,6 +60,7 @@ actions!(
         ToggleTheme,
         FocusAddress,
         FocusSearch,
+        FindFiles,
         FocusFiles,
         PreviousFile,
         NextFile,
@@ -132,6 +134,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-n", NewItem, Some("FileList")),
         KeyBinding::new("ctrl-shift-t", ToggleTheme, Some("Anova")),
         KeyBinding::new("ctrl-l", FocusAddress, Some("Anova")),
+        KeyBinding::new("ctrl-shift-f", FindFiles, Some("Anova")),
         KeyBinding::new("ctrl-f", FocusSearch, Some("Anova")),
         KeyBinding::new("f6", FocusFiles, Some("Anova")),
         KeyBinding::new("f5", Refresh, Some("Anova")),
@@ -157,6 +160,7 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
 
 type Editors = [Entity<InputState>; 2];
 struct Shell {
+    find: find::Form,
     // Component 0.5.1 input menus hold strong editor entities. Reuse the
     // entities up to the high-water mark, with fresh state and subscriptions.
     editors: Vec<Editors>,
@@ -190,6 +194,7 @@ impl std::ops::DerefMut for Shell {
 }
 
 struct Pane {
+    results: Option<find::Results>,
     id: anova_core::PaneId,
     refresh: bool,
     select: Option<std::path::PathBuf>,
@@ -224,6 +229,7 @@ impl Render for Shell {
                 .child("Opening session...")
                 .into_any_element();
         }
+        self.check_search();
         self.writes.zones.clear();
         self.sync_preview(window, cx);
         self.persist();
@@ -351,6 +357,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &FocusAddress, window, cx| {
                 this.address.update(cx, |input, cx| input.focus(window, cx))
             }))
+            .on_action(cx.listener(|s, _: &FindFiles, w, cx| s.focus_find(w, cx)))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |input, cx| input.focus(window, cx))
             }))
@@ -376,6 +383,10 @@ impl Render for Shell {
             .text_color(t.text)
             .text_size(Tokens::TEXT)
             .child(self.tab_bar(t, window, cx))
+            .when(
+                self.find.owner == Some(self.id) || self.results.is_some(),
+                |d| d.child(self.find_bar(t, cx)),
+            )
             .when(!dual, |d| {
                 d.child(self.navigation(self.theme, false, t, cx))
             })

@@ -4,6 +4,38 @@ AnovaFiles is a native Windows file manager built with Rust and GPUI. [M5](docs/
 adds task controls and local history. See the [acceptance report](docs/milestones/M5-REPORT.md)
 for measured results and known limitations.
 
+## Search by filename
+
+**Ctrl+Shift+F** opens advanced search. Leave the root blank for the current
+folder or enter an absolute folder or drive such as `D:\`. Toggle **Tree**
+to **Folder only** to skip descendants. Press Enter in Filename or click
+**Search**. **Stop** keeps results already delivered. **Close** or F5
+returns to browsing. **Ctrl+F** still filters the displayed list.
+
+By default a name contains the typed text, ignoring case. **Case** makes
+matching case-sensitive. **Glob** matches the whole filename with `*` for
+any sequence and `?` for one character. For example, try `report-??.csv`.
+Use **All** to cycle files and folders. Extension takes one suffix. Size
+limits are inclusive bytes for files. Dates include both UTC days. Set
+Show hidden files before searching to enter hidden folders.
+
+The status line describes the submitted search. Editing fields does not
+change the current results until Search. Select a row for **Locate** or
+**Copy paths**, or use the usual file commands and Space for Quick Look.
+Stop or finish before renaming or deleting. Paste and New still target
+the browsing directory. A search is a snapshot. Rerun it after external
+changes. A truncated search stops early at 50,000 hits or 32 MiB of
+accounted payload. A partial search skipped unreadable entries or subtrees.
+Search does not read file contents or resume after restart.
+Optional Windows acceleration is off by default. Set
+`$env:ANOVA_EVERYTHING='1'` before starting AnovaFiles to send eligible
+drive-rooted search paths and simple filename terms to the local Everything
+IPC endpoint. It may change traversal order. Full enumeration still runs
+and may be slower with the extra IPC. No SDK installation, new index or
+network service is required.
+
+See [M7 validation](docs/milestones/M7-REPORT.md).
+
 ## File preview
 
 Click **Preview** beside Split or use **Ctrl+Alt+P**. Drag the divider to resize.

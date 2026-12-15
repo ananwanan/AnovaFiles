@@ -118,6 +118,16 @@ fn stamp(p: &Path) -> io::Result<Stamp> {
         modified: m.modified()?,
     })
 }
+pub(crate) fn check_hit(entry: &FileEntry) -> io::Result<()> {
+    let current = stamp(&entry.id.0)?;
+    if entry.kind.is_directory() != current.dir
+        || entry.size.is_some_and(|n| n != current.len)
+        || entry.modified != Some(current.modified)
+    {
+        return Err(invalid("Search result changed. Search again"));
+    }
+    Ok(())
+}
 fn existing(p: &Path) -> io::Result<Option<Stamp>> {
     match stamp(p) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -157,7 +167,11 @@ impl Task<'_> {
         snapshot: &SelectionSnapshot,
     ) -> Result<std::collections::BTreeSet<PathBuf>, OperationError> {
         let mut paths = std::collections::BTreeSet::new();
-        for (i, path) in snapshot.iter_paths().enumerate() {
+        for (i, entry) in snapshot.entries().enumerate() {
+            let path = &entry.id.0;
+            if snapshot.requires_validation() {
+                check_hit(entry).map_err(|e| context("Validate result", path, e))?;
+            }
             if i % 128 == 0 {
                 self.check().map_err(|e| context("Prepare", path, e))?;
             }
@@ -227,6 +241,25 @@ impl Task<'_> {
                     .map_err(|e| context("Create", &path, e))?;
                 self.result.effects.push(path.clone());
                 self.result.select = Some(path)
+            }
+            RenameHit(hit, name) => {
+                check_hit(&hit).map_err(|e| context("Validate rename", &hit.id.0, e))?;
+                return self.execute(Rename(hit.id.0.clone(), name));
+            }
+            OpenHit(hit) => {
+                check_hit(&hit).map_err(|e| context("Validate open", &hit.id.0, e))?;
+                return self.execute(Open(hit.id.0.clone()));
+            }
+            CopyPaths(snapshot) => {
+                let owner = self.owner.ok_or_else(|| {
+                    OperationError::new(
+                        "Clipboard unavailable",
+                        None,
+                        io::ErrorKind::Unsupported.into(),
+                    )
+                })?;
+                windows::clipboard::publish_paths(owner, snapshot, self.version)
+                    .map_err(|e| OperationError::new("Copy paths", None, e))?;
             }
             Rename(src, name) => {
                 name_ok(&name).map_err(|e| context("Rename", &src, e))?;

@@ -81,10 +81,10 @@ impl SelectionState {
 }
 
 #[derive(Clone)]
-pub struct SelectionSnapshot(Arc<HashMap<Arc<FileEntry>, usize>>);
+pub struct SelectionSnapshot(Arc<HashMap<Arc<FileEntry>, usize>>, bool);
 impl SelectionState {
     pub fn snapshot(&self) -> SelectionSnapshot {
-        SelectionSnapshot(self.selected.clone())
+        SelectionSnapshot(self.selected.clone(), false)
     }
     pub fn single(&self) -> Option<&Arc<FileEntry>> {
         if self.count() == 1 {
@@ -95,6 +95,16 @@ impl SelectionState {
     }
 }
 impl SelectionSnapshot {
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.1 = checked;
+        self
+    }
+    pub fn entries(&self) -> impl Iterator<Item = &Arc<FileEntry>> {
+        self.0.keys()
+    }
+    pub fn requires_validation(&self) -> bool {
+        self.1
+    }
     pub fn iter_paths(&self) -> impl Iterator<Item = &std::path::Path> {
         self.0.keys().map(|entry| entry.id.0.as_path())
     }

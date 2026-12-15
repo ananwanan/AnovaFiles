@@ -35,3 +35,9 @@ native Windows interaction at all four scales, stress regression evidence and
 passing local and hosted validation.
 
 M4 passed under the revised scope (third-party owner drawing deferred). [M5](milestones/M5.md) validation is recorded in the [M5 report](milestones/M5-REPORT.md).
+
+[M6](milestones/M6-REPORT.md) passed on the declared Windows subset.
+[M7](milestones/M7.md) delivers recursive search with optional Everything
+ordering hints. [Evidence and outstanding limits](milestones/M7-REPORT.md)
+track the deferred SQLite index. M7 remains open for indexing. M8 has
+not started.

@@ -10,6 +10,7 @@ impl Pane {
         }
     }
     pub fn suspend(&mut self, cx: &mut Context<Shell>) {
+        self.results = None;
         self.generation.advance();
         self.artwork = Default::default();
         if self.source.is_some() {

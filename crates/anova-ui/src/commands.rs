@@ -8,7 +8,7 @@ use std::{collections::VecDeque, path::PathBuf};
 pub const TOOLS: [&str; 6] = ["New", "Cut", "Copy", "Paste", "Rename", "Delete"];
 enum Prompt {
     Menu(Point<Pixels>),
-    Name(Option<PathBuf>, PathBuf),
+    Name(Option<(std::sync::Arc<FileEntry>, bool)>, PathBuf),
     Delete(DeleteMode, SelectionSnapshot, usize),
 }
 pub struct Writes {
@@ -289,7 +289,17 @@ impl Shell {
                         let here = r.affects(p.history.current());
                         let target =
                             r.affects(p.pending.as_ref().and_then(|n| p.history.target(n)));
-                        if !here && !target {
+                        // Scan only a bounded number of affected parents on the UI thread.
+                        let invalidated = if let Some(results) = &p.results {
+                            r.affected.len() > 128
+                                || r.affected.iter().any(|path| {
+                                    path.starts_with(&results.root)
+                                        || results.root.starts_with(path)
+                                })
+                        } else {
+                            here || target
+                        };
+                        if !invalidated {
                             continue;
                         }
                         if here
@@ -329,7 +339,7 @@ impl Shell {
         if self.selection.count() > 2048 {
             return self.menu(point, window, cx);
         }
-        let selection = self.selection.snapshot();
+        let selection = self.selection.snapshot().checked(self.results.is_some());
         let menu_selection = selection.clone();
         let count = self.selection.count();
         let origin = (self.id, self.generation);
@@ -363,7 +373,12 @@ impl Shell {
                     }
                     use anova_fs::interaction::MenuOutcome;
                     match result {
-                        Ok(Ok(MenuOutcome::Finished)) => {}
+                        Ok(Ok(MenuOutcome::Dismissed)) => {}
+                        Ok(Ok(MenuOutcome::Finished)) => {
+                            if this.results.is_some() {
+                                this.navigate(Navigation::Refresh, cx)
+                            }
+                        }
                         Ok(Ok(MenuOutcome::ConfirmRecycle)) => {
                             if this.pending.is_some() || this.source.is_none() {
                                 this.writes.notice = "Wait for the folder to load".into();
@@ -399,8 +414,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if let Some(Prompt::Name(src, parent)) = self.writes.prompt.take() {
-            if let Some(p) = src {
-                self.submit("Rename", FileOperation::Rename(p, name), cx)
+            if let Some((entry, checked)) = src {
+                self.submit(
+                    "Rename",
+                    if checked {
+                        FileOperation::RenameHit(entry, name)
+                    } else {
+                        FileOperation::Rename(entry.id.0.clone(), name)
+                    },
+                    cx,
+                )
             } else {
                 self.submit(
                     "Create",
@@ -504,7 +527,7 @@ impl Shell {
                         cx.notify();
                         return;
                     };
-                    src = Some(entry.id.0.clone());
+                    src = Some((entry.clone(), self.results.is_some()));
                     name = entry.name.to_str().unwrap_or_default().into()
                 }
                 let Some(parent) = self.history.current().map(|l| l.0.clone()) else {
@@ -533,7 +556,11 @@ impl Shell {
                     };
                     self.submit(
                         label,
-                        FileOperation::Transfer(self.selection.snapshot(), mode, dest.0.clone()),
+                        FileOperation::Transfer(
+                            self.selection.snapshot().checked(self.results.is_some()),
+                            mode,
+                            dest.0.clone(),
+                        ),
                         cx,
                     )
                 } else {
@@ -543,7 +570,7 @@ impl Shell {
             "Copy" | "Cut" => self.submit(
                 label,
                 FileOperation::Clipboard(
-                    self.selection.snapshot(),
+                    self.selection.snapshot().checked(self.results.is_some()),
                     if label == "Copy" {
                         ClipboardMode::Copy
                     } else {
@@ -559,7 +586,7 @@ impl Shell {
                     } else {
                         DeleteMode::PermanentConfirmed
                     },
-                    self.selection.snapshot(),
+                    self.selection.snapshot().checked(self.results.is_some()),
                     self.selection.count(),
                 ));
                 self.writes.focus.focus(window)

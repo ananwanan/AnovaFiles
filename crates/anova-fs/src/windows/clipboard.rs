@@ -169,6 +169,34 @@ fn preferred() -> io::Result<u32> {
     }
     Ok(format)
 }
+pub fn publish_paths(
+    owner: isize,
+    snapshot: anova_core::SelectionSnapshot,
+    version: Option<u32>,
+) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut bytes = Vec::new();
+    for path in snapshot.iter_paths() {
+        if !bytes.is_empty() {
+            bytes.extend_from_slice(&[13, 0, 10, 0]);
+        }
+        for unit in path.as_os_str().encode_wide() {
+            if bytes.len() >= LIMIT - 2 || unit == 0 {
+                return Err(io::Error::other("Invalid or oversized path list"));
+            }
+            bytes.extend_from_slice(&unit.to_le_bytes())
+        }
+    }
+    if bytes.is_empty() {
+        return Err(io::Error::other("Select paths first"));
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    let text = Block::new(&bytes)?;
+    let _guard = open(owner, version)?;
+    // SAFETY: The clipboard is exclusively open and its version was checked.
+    unsafe { EmptyClipboard() }?;
+    text.put(13) // CF_UNICODETEXT
+}
 pub fn publish(owner: isize, board: &ClipboardState, version: Option<u32>) -> io::Result<u32> {
     let format = preferred()?;
     let files = Block::new(&encode(board)?)?;
@@ -304,6 +332,31 @@ fn million_path_clipboard() -> io::Result<()> {
         )?
         .0 as isize
     };
+    let mut selection = anova_core::SelectionState::default();
+    let units = [68, 58, 92, 0xd800, 0x4e2d];
+    let native = PathBuf::from(OsString::from_wide(&units));
+    selection.select(
+        Arc::new(anova_core::FileEntry {
+            id: anova_core::EntryId(native),
+            name: Default::default(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            hidden: false,
+        }),
+        false,
+    );
+    publish_paths(owner, selection.snapshot(), None)?;
+    {
+        let guard = open(owner, Some(sequence()))?;
+        let bytes = get(&guard, 13)?;
+        let expected: Vec<_> = units
+            .into_iter()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(bytes.starts_with(&expected));
+    }
     let make = |prefix: &str| ClipboardState {
         mode: ClipboardMode::Cut,
         paths: Arc::new(

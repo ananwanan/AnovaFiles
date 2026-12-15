@@ -1,0 +1,24 @@
+Scale 100
+
+2026-12-15T13:47:51.698296Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-15T13:47:54.521304Z  INFO anova_app: Initialized native window scale=1.0
+2026-12-15T13:47:54.533842Z  INFO anova_app: Opened the main window
+2026-12-15T13:48:01.361736Z  INFO anova_app: AnovaFiles exited
+96 [680, 332, 1880, 1132]
+Peak private, threads, handles [136708096, 58, 1013]
+Scale 150
+2026-12-15T13:48:09.501463Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-15T13:48:12.039990Z  INFO anova_app: Initialized native window scale=1.5
+2026-12-15T13:48:12.048204Z  INFO anova_app: Opened the main window
+2026-12-15T13:48:18.745380Z  INFO anova_app: AnovaFiles exited
+144 [380, 161, 2180, 1313]
+Peak private, threads, handles [169480192, 59, 1045]
+Scale 200
+2026-12-15T13:48:26.846120Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-15T13:48:29.471075Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-15T13:48:29.504060Z  INFO anova_app: Opened the main window
+2026-12-15T13:48:37.172667Z  INFO anova_app: AnovaFiles exited
+192 [45, 90, 2459, 1319]
+Peak private, threads, handles [256393216, 60, 1049]
+Scale 125
+Restored 120

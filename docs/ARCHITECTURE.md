@@ -329,3 +329,80 @@ association launch, script evaluation or external player. Only selected MP4
 brands are recognized. [System codec availability](https://learn.microsoft.com/en-us/windows/win32/medfound/supported-media-formats-in-media-foundation)
 and audio output are required. Native parsers run in process without hard
 time or memory isolation. Keep Windows updated.
+
+## M7 filename search
+
+One window owns one replaceable search lane. Submission cancels the
+previous token and replaces the capacity-one pending request. A detached
+thread walks one root depth first with up to 128 open iterators. It checks
+non-following metadata before descent, prunes hidden directories and skips
+reparse points. A failed root is fatal. Later failures retain one example
+and a counter. Link swaps between checks and OS calls remain possible.
+
+The provider streams into a collector. It publishes the first hit immediately,
+then up to 512 at a time or progress at a 60 ms checkpoint. Four events fit
+in the channel. A full queue retries after 2 ms while checking cancellation.
+Stop invalidates delivery immediately. A native call can outlast cancellation.
+Closing the window drops the sender and cancels without joining. Pane and
+search IDs reject obsolete events. The worker caps accepted entries at
+50,000 or 32 MiB per snapshot, counting path and name capacities, FileEntry
+and a 64-byte allowance. Projection maps, temporary sort keys, queued
+snapshots and allocator overhead add memory outside that budget.
+
+The focused pane streams rows into its virtual list. At completion or Stop
+the ordinary background projection sorts and filters shared entries without
+arming a watcher. The other pane can browse independently. A new search
+stops the previous one even across panes. Switching tabs evicts results.
+The form is shared within the window. Only normal browsing history and
+view preferences persist. File-list bindings stay outside editor and modal
+contexts. Existing preview generation checks continue to apply.
+
+Operations retain the original native paths. Search clipboard transfers,
+deletion, rename, Shell menu construction and file opening check live
+metadata on workers. Size, type and modification time cannot identify
+every replacement. Clipboard paste reuses the existing live path checks.
+Completed mutations affecting overlapping paths invalidate results. More
+than 128 affected parents invalidate conservatively. External changes,
+case aliases and Shell changes may still require a fresh query. Display
+matching uses Unicode lowercase and replacement characters for malformed
+input. Native path clipboard text uses UTF-16 directly.
+
+### Everything and persistent indexing
+
+The optional Windows adapter uses the documented
+[IPC](https://www.voidtools.com/support/everything/sdk/ipc/) directly.
+The [SDK](https://www.voidtools.com/support/everything/sdk/) describes
+x86 and x64 clients and a running background instance. The
+[author's licensing statement](https://www.voidtools.com/forum/viewtopic.php?t=6687)
+identifies the SDK as MIT. No SDK code, DLL or executable ships with the app.
+The reviewed SDK ZIP had SHA-256
+`F5716D9513CCE6B462B5170A0A2E7E081E191D9BCAC6774F5DECC061497DF443`.
+Only Windows x64 was exercised.
+
+With explicit opt-in the worker looks for the default notification window,
+checks version 1.4 or newer within major version 1 and database readiness,
+then requests at most 128 Unicode records using COPYDATAQUERYW. Each
+synchronous send has at most 60 ms of requested wait within a 200 ms
+budget. The message-only reply window is destroyed on return. The poll
+checks cancellation every 2 ms. OS dispatch can extend the wall time.
+The endpoint is discovered by class name and is not authenticated.
+Enable only on a trusted local desktop. It sees the root and search term.
+Unsupported syntax, no endpoint, malformed data, timeout or no useful
+matches leave the ordinary traversal order in place.
+
+Only parent paths within the root contribute first-component hints.
+Replies over 1 MiB are discarded. Up to 128 non-priority top-level
+directories can be postponed. No returned path becomes a result or an
+argument to a file operation. Every subtree still needs live enumeration,
+including those omitted by the index. The same filters and budgets apply.
+This hybrid cannot guarantee a speedup or instant indexed results.
+
+SQLite was evaluated and deferred. This workload needs streaming current
+metadata even where an index omits files. A private path database adds
+retention, migration, rebuild, watcher overflow and crash recovery costs.
+Flat, warm, single-query measurements do not establish a benefit for
+repeated searches on cold, nested roots. Before adding a store, compare
+such workloads and test bounded transactions, explicit roots, disclosure,
+removal and a durable dirty marker that forces recovery after interruption.
+There is no index file or background indexing. Roadmap index acceptance
+remains open.

@@ -21,6 +21,7 @@ pub type DirectoryEntries = Arc<Vec<Arc<FileEntry>>>;
 pub enum Work {
     Open(Location, ViewOptions),
     Project(DirectoryEntries, ViewOptions),
+    SearchView(DirectoryEntries, ViewOptions),
 }
 
 pub struct Update {
@@ -212,9 +213,13 @@ fn process(
         return;
     }
     #[cfg(windows)]
-    watch.retarget(pane, id, token);
+    if matches!(work, Work::SearchView(..)) {
+        *watch = Default::default()
+    } else {
+        watch.retarget(pane, id, token)
+    }
     let (location, options) = match work {
-        Work::Project(entries, options) => {
+        Work::SearchView(entries, options) | Work::Project(entries, options) => {
             if let Some(view) = options.project(&entries, cancelled) {
                 send(Event::Projected(view));
             }
