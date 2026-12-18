@@ -406,3 +406,55 @@ such workloads and test bounded transactions, explicit roots, disclosure,
 removal and a durable dirty marker that forces recovery after interruption.
 There is no index file or background indexing. Roadmap index acceptance
 remains open.
+
+## M8.1 ZIP browsing
+
+The physical pane remains the return location. Its ZIP browser holds a
+separate cursor over at most 256 directory node IDs. Forward can reenter
+the retained snapshot from disk. A new physical Open or Back discards
+that branch. Session persistence stores physical locations only. ZIP mode
+takes over the tab, including in split view. Its virtual list handles
+navigation and selection locally. Physical command submission and drop
+targets reject active ZIP panes. A member never becomes a FileEntry.
+
+The snapshot owns one same-file handle and all raw members in ordinal
+order. Directory keys use parent node and raw component bytes. The first
+explicit directory supplies the ordinal for a merged node. Files always
+get separate nodes. The temporary key map borrows bytes. Two sorted
+child-ID lists support direct traversal in either direction. Each load
+gets a fresh Arc token. Results and row clicks require that generation.
+GPUI background work admits two simultaneous scans or checks, coalesces
+progress in one slot per load and returns one complete catalog. Closing
+or replacing the pane retires its token. Cancellation checks run between
+read chunks, members and nodes. A blocking OS read or individual sort
+can delay cancellation.
+
+The original handle supplies size and modification time before parsing
+and at validation. Reopening the path checks file identity and metadata
+after indexing and about every two seconds thereafter. Detection clears
+the listing and selection. Polling has a race window. In-place edits
+preserving length and timestamps, delayed timestamp updates and weak
+filesystem IDs can escape detection. No payload hashes or integrity
+checks are performed. These snapshots cannot authorize extraction.
+
+## M8 ZIP writes
+
+PackZip and UnpackZip carry immutable selections into the M5 operations queue.
+The worker opens inputs read-only with write and delete sharing denied.
+Directory browsing metadata never supplies write authorization. The worker
+reparses the source, validates both header sets, rejects unsupported
+features and plans a bounded tree before creating the destination.
+Each directory ID has an earlier parent. A native relative lookup receives
+one validated component. Drive ancestors and job-created folders stay open
+without delete sharing. Existing directories are never adopted for extraction.
+
+Exclusive temporary files are staged next to the archive or inside the new
+extraction root. Their handles deny sharing. Decompression checks actual
+output before each write, requires stream end and matches lengths and CRC.
+The Store writer seeks back to set CRCs, flushes and reads the catalog and
+payloads again through the same exclusive handle, comparing against fresh
+source CRCs. Publication uses handle-relative rename with replacement off.
+On failure only still-owned handles are marked for deletion, children first.
+The task reports published paths and cleanup errors. There is no job-wide
+transaction, crash scavenging, ACL isolation from administrators or integrity
+guarantee against hostile processes running as the same user.

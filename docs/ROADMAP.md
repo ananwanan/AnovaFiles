@@ -20,6 +20,11 @@ M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPO
 | M13 | Remote providers | SFTP/WebDAV/SMB with credentials, capability model, cancellation and error handling |
 | M14 | Extensions | Versioned plugin/command/provider interfaces, permissions and extension lifecycle |
 
+M8 delivers classic ZIP browsing, bounded Store/Deflate extraction and
+Store creation on Windows. See [acceptance](milestones/M8-REPORT.md)
+for supported inputs, evidence and outstanding gates. Other formats remain
+outside the supported set.
+
 ## Priority
 
 P0: reliable browsing, navigation, selection, file operations, tabs and change notifications. P1: dual-pane, system integration, task management, previews and search. P2: archives and advanced tools. P3: remote providers and extensions. Optional local AI features require a separate design proposal; they are not core requirements.

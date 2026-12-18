@@ -1,0 +1,24 @@
+Compiling windows-sys v0.61.2
+   Compiling winapi-util v0.1.11
+   Compiling tempfile v3.27.0
+   Compiling same-file v1.0.6
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 5.86s
+     Running unittests src\lib.rs (target\release\build\anova-fs/8f57afe0bb325cf4\out\anova_fs-8f57afe0bb325cf4.exe)
+
+running 1 test
+100 first progress Some(240.8µs)
+100 open 586µs reindex 59.4µs 10k lookups 8.4µs cancel 17.3µs
+1000 first progress Some(303.9µs)
+1000 open 693.7µs reindex 208µs 10k lookups 8.4µs cancel 27.4µs
+10000 first progress Some(1.056ms)
+10000 open 3.0724ms reindex 1.7376ms 10k lookups 8.3µs cancel 69.3µs
+30000 first progress Some(2.6297ms)
+30000 open 7.9232ms reindex 5.4881ms 10k lookups 8.3µs cancel 96.1µs
+32768 first progress Some(3.0674ms)
+32768 open 10.1949ms reindex 6.6322ms 10k lookups 8.3µs cancel 118.2µs
+32769 first progress None
+32769 rejected 301.5µs
+test archive::catalog_scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.05s

@@ -4,6 +4,37 @@ AnovaFiles is a native Windows file manager built with Rust and GPUI. [M5](docs/
 adds task controls and local history. See the [acceptance report](docs/milestones/M5-REPORT.md)
 for measured results and known limitations.
 
+## ZIP archives on Windows (M8)
+
+Double-click a local .zip or press Enter. Use Enter on folders, Backspace
+or Alt+Up for the parent, Alt+Left/Right for history and F5 to reopen at
+the root. Escape cancels loading. Use Name or Size to reverse order,
+Ctrl+click for multiple items and Ctrl+A for all. Grid and Details show
+central-directory metadata only. Member opening, Quick Look, nested
+archives and editing are unavailable inside this view.
+
+Return to the physical folder to use the following commands. The single-pane
+toolbar also has **Create ZIP** and **Extract ZIP** buttons.
+
+* **Ctrl+Alt+Z** packs 1–256 regular files from this folder, using Store
+  (no compression). The first filename in native path order gets a .zip
+  suffix for the new archive. Folders and links are rejected.
+* **Ctrl+Alt+E** extracts one classic ZIP into a new sibling directory
+  named after the ZIP with an additional .extracted suffix. Supports Store
+  and Deflate with ordinary files and directories, ASCII or marked UTF-8
+  names, up to 256 members, 64 MiB per file, 256 MiB total and 100:1
+  expansion. Extra fields, descriptors, encryption, split archives,
+  ZIP64, links and ambiguous paths are refused. TAR, 7z and RAR have
+  no built-in archive commands.
+* Open Tasks with **Ctrl+J** and press **Alt+X** to cancel. Existing
+  outputs block the operation. Retry by submitting again with a free
+  output name. A partial result can leave committed files. A crash
+  can leave .anova-*.tmp files. Inspect the destination before retrying.
+
+Only extract trusted files. The app does not propagate Windows Internet
+zone information or scan contents for malware. See the
+[M8 report](docs/milestones/M8-REPORT.md) for validation and limits.
+
 ## Search by filename
 
 **Ctrl+Shift+F** opens advanced search. Leave the root blank for the current
