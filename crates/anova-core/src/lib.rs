@@ -11,5 +11,8 @@ pub use operation::*;
 pub use selection::*;
 pub use view::*;
 pub use workspace::*;
+pub mod batch;
 pub mod preview;
+pub mod rename;
 pub mod search;
+pub use batch::*;
