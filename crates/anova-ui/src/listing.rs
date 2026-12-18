@@ -194,28 +194,30 @@ impl crate::Pane {
                             t.border
                         },
                     )
-                    .child(
-                        columns(
-                            compact,
-                            self.results.as_ref().map(|_| "Location".to_string()),
-                            self.sort_button(SortColumn::Name, "name", "Name", t, cx),
-                            self.sort_button(
-                                SortColumn::Modified,
-                                "modified",
-                                "Date modified",
-                                t,
-                                cx,
-                            ),
-                            self.sort_button(SortColumn::Kind, "kind", "Type", t, cx),
-                            self.sort_button(SortColumn::Size, "size", "Size", t, cx),
+                    .when(!self.options.grid, |table| {
+                        table.child(
+                            columns(
+                                compact,
+                                self.results.as_ref().map(|_| "Location".to_string()),
+                                self.sort_button(SortColumn::Name, "name", "Name", t, cx),
+                                self.sort_button(
+                                    SortColumn::Modified,
+                                    "modified",
+                                    "Date modified",
+                                    t,
+                                    cx,
+                                ),
+                                self.sort_button(SortColumn::Kind, "kind", "Type", t, cx),
+                                self.sort_button(SortColumn::Size, "size", "Size", t, cx),
+                            )
+                            .flex_shrink_0()
+                            .bg(t.surface)
+                            .border_b_1()
+                            .border_color(t.border)
+                            .text_size(Tokens::SMALL)
+                            .text_color(t.muted),
                         )
-                        .flex_shrink_0()
-                        .bg(t.surface)
-                        .border_b_1()
-                        .border_color(t.border)
-                        .text_size(Tokens::SMALL)
-                        .text_color(t.muted),
-                    )
+                    })
                     .when(count == 0, |table| {
                         table.child(
                             div()

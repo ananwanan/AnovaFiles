@@ -68,3 +68,7 @@ PASS all six commands in docs/validation/m7/checks.ps1, 64 tests passed,
 120 DPI Release search, Locate and Quick Look smoke using the M7.6
 interaction trial. The selected needle.txt preview showed North.
 NOT RUN archive GUI (no commands exposed yet) and hosted M8 CI.
+
+## File view regression
+
+PASS on Windows Release. Switch from Details to Grid in a populated folder. The first icon row replaces the column headings without a blank strip. Switch back to Details and verify that Name, Date modified, Type and Size return.
