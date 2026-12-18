@@ -193,6 +193,10 @@ impl Shell {
         self.writes.prompt.is_some() || self.writes.conflict.is_some()
     }
     pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
+        if self.zip.active {
+            return;
+        }
+
         match self
             .writes
             .worker
@@ -440,6 +444,10 @@ impl Shell {
         cx.notify()
     }
     pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zip.active {
+            return;
+        }
+
         if let Some(c) = self.writes.conflict.as_ref() {
             use ConflictResolution::*;
             let resolution = match label {
@@ -492,6 +500,38 @@ impl Shell {
                     )
                 {
                     self.submit(label, FileOperation::Delete(snapshot, mode), cx)
+                }
+            }
+            "Create ZIP" | "Extract ZIP" => {
+                if self
+                    .selection
+                    .snapshot()
+                    .entries()
+                    .take(257)
+                    .any(|entry| entry.kind.is_directory())
+                {
+                    self.writes.notice = "ZIP operations require regular files".into();
+                } else if self.pending.is_some()
+                    || self.results.is_some()
+                    || self.source.is_none()
+                    || self.selection.count() == 0
+                    || self.selection.count() > 256
+                    || (label == "Extract ZIP" && self.selection.count() != 1)
+                {
+                    self.writes.notice =
+                        "Select one ZIP to extract or 1-256 files to pack in a loaded folder"
+                            .into();
+                } else {
+                    let snap = self.selection.snapshot();
+                    self.submit(
+                        label,
+                        if label == "Create ZIP" {
+                            FileOperation::PackZip(snap)
+                        } else {
+                            FileOperation::UnpackZip(snap)
+                        },
+                        cx,
+                    );
                 }
             }
             "Paste" | "New" | "Rename" | "Delete" | "Permanent" | "Move across" | "Copy across"
@@ -912,7 +952,7 @@ impl Shell {
             .tabs
             .iter()
             .flat_map(|t| &t.panes)
-            .find(|p| p.id == id && p.pending.is_none())?
+            .find(|p| p.id == id && !p.zip.active && p.pending.is_none())?
             .history
             .current()
             .map(|l| l.0.clone())

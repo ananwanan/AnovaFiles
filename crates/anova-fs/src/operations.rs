@@ -1,3 +1,4 @@
+mod zip_job;
 use super::{tasks::Task, windows};
 use anova_core::*;
 use std::{
@@ -185,6 +186,8 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            PackZip(snapshot) => return self.zip_job(snapshot, false),
+            UnpackZip(snapshot) => return self.zip_job(snapshot, true),
             Retry(expected) => {
                 let p = &expected.source;
                 let result = (|| {

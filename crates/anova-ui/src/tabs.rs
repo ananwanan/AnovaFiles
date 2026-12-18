@@ -14,10 +14,10 @@ impl Pane {
         self.generation.advance();
         self.artwork = Default::default();
         if self.source.is_some() {
-            self.restore_row = Some(
-                (-f32::from(self.scroll.0.borrow().base_handle.offset().y)
-                    / f32::from(self.row_height())) as usize,
-            );
+            let first = -f32::from(self.scroll.0.borrow().base_handle.offset().y)
+                / f32::from(self.row_height());
+            // A partially clipped first row must not push the ZIP off the bottom on return.
+            self.restore_row = Some(if self.zip.active { first.ceil() } else { first } as usize);
         }
         let retired = evict(&mut self.view, &mut self.source, &mut self.selection);
         cx.background_executor()
@@ -248,16 +248,20 @@ impl Shell {
                 .map(|tab| {
                     let id = tab.id;
                     let target = tab.panes[tab.side].id;
-                    let name = tab.panes[tab.side]
-                        .history
-                        .current()
-                        .map(|l| {
-                            l.0.file_name()
-                                .unwrap_or(l.0.as_os_str())
-                                .to_string_lossy()
-                                .into_owned()
-                        })
-                        .unwrap_or_else(|| "Local Files".into());
+                    let name = if tab.panes[tab.side].zip.active {
+                        tab.panes[tab.side].zip.title()
+                    } else {
+                        tab.panes[tab.side]
+                            .history
+                            .current()
+                            .map(|l| {
+                                l.0.file_name()
+                                    .unwrap_or(l.0.as_os_str())
+                                    .to_string_lossy()
+                                    .into_owned()
+                            })
+                            .unwrap_or_else(|| "Local Files".into())
+                    };
                     div()
                         .id(("tab", id.0 as usize))
                         .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
@@ -277,7 +281,9 @@ impl Shell {
                         .on_mouse_down(
                             MouseButton::Right,
                             cx.listener(move |s, _, _, cx| {
-                                s.tab_menu = Some(id);
+                                if !s.zip.active {
+                                    s.tab_menu = Some(id);
+                                }
                                 cx.notify()
                             }),
                         )
@@ -306,30 +312,32 @@ impl Shell {
             button("add", "+", t)
                 .on_click(cx.listener(|s, _, w, cx| s.tab_action("AddTab", w, cx))),
         )
-        .child(
-            button(
-                "split",
-                if self.workspace.current().panes.len() == 2 {
-                    "Single"
-                } else {
-                    "Split"
-                },
-                t,
+        .when(!self.zip.active, |d| {
+            d.child(
+                button(
+                    "split",
+                    if self.workspace.current().panes.len() == 2 {
+                        "Single"
+                    } else {
+                        "Split"
+                    },
+                    t,
+                )
+                .on_click(cx.listener(|s, _, w, cx| s.split(w, cx))),
             )
-            .on_click(cx.listener(|s, _, w, cx| s.split(w, cx))),
-        )
-        .child(
-            button(
-                "preview-toggle",
-                if self.preview.visible {
-                    "Hide preview"
-                } else {
-                    "Preview"
-                },
-                t,
+            .child(
+                button(
+                    "preview-toggle",
+                    if self.preview.visible {
+                        "Hide preview"
+                    } else {
+                        "Preview"
+                    },
+                    t,
+                )
+                .on_click(cx.listener(|s, _, w, cx| s.toggle_preview(w, cx))),
             )
-            .on_click(cx.listener(|s, _, w, cx| s.toggle_preview(w, cx))),
-        )
+        })
         .when(n > count, |b| {
             b.child(
                 button("prev", "‹", t)

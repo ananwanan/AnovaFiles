@@ -8,6 +8,7 @@ mod preview;
 mod session;
 mod tabs;
 mod theme;
+mod zip;
 
 use anova_core::{
     Bookmark, DirectoryView, LoadState, Navigation, NavigationHistory, RequestId, SelectionState,
@@ -39,6 +40,8 @@ actions!(
         TaskCancel,
         TaskRetry,
         TaskClear,
+        PackZip,
+        UnpackZip,
         CopyAcross,
         MoveAcross,
         SplitPane,
@@ -105,6 +108,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
         KeyBinding::new("escape", DismissPrompt, Some("ConflictPrompt")),
+        KeyBinding::new("ctrl-alt-z", PackZip, Some("FileList")),
+        KeyBinding::new("ctrl-alt-e", UnpackZip, Some("FileList")),
         KeyBinding::new("ctrl-shift-c", CopyAcross, Some("FileList")),
         KeyBinding::new("ctrl-shift-m", MoveAcross, Some("FileList")),
         KeyBinding::new("ctrl-shift-s", SplitPane, Some("Anova")),
@@ -194,6 +199,7 @@ impl std::ops::DerefMut for Shell {
 }
 
 struct Pane {
+    zip: zip::Browser,
     results: Option<find::Results>,
     id: anova_core::PaneId,
     refresh: bool,
@@ -231,6 +237,9 @@ impl Render for Shell {
         }
         self.check_search();
         self.writes.zones.clear();
+        if self.zip.active {
+            return self.zip_view(window, cx);
+        }
         self.sync_preview(window, cx);
         self.persist();
         self.icons.sample(&self.workspace.current().panes);
@@ -297,6 +306,8 @@ impl Render for Shell {
                     s.dragging = false
                 }
             }))
+            .on_action(cx.listener(|s, _: &PackZip, w, cx| s.command("Create ZIP", w, cx)))
+            .on_action(cx.listener(|s, _: &UnpackZip, w, cx| s.command("Extract ZIP", w, cx)))
             .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
             .on_action(cx.listener(|s, _: &MoveAcross, w, cx| s.command("Move across", w, cx)))
             .on_action(cx.listener(|s, _: &TaskCenter, w, cx| s.command("Tasks", w, cx)))

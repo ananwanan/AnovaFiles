@@ -181,6 +181,7 @@ impl Shell {
         .chain([address_events, search_events])
         .collect();
         crate::Pane {
+            zip: Default::default(),
             _focus: listeners,
             id,
             refresh: false,
@@ -256,6 +257,14 @@ impl crate::Pane {
         lane: &mut Option<Worker>,
         cx: &mut Context<Shell>,
     ) {
+        if matches!(navigation, Navigation::Forward) && self.zip.forward() {
+            self.zip.active = true;
+            cx.notify();
+            return;
+        }
+        if matches!(navigation, Navigation::Open(_) | Navigation::Back) {
+            self.zip = Default::default();
+        }
         let Some(location) = self.history.target(&navigation).cloned() else {
             return;
         };

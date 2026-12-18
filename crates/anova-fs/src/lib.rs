@@ -127,6 +127,7 @@ pub mod storage;
 mod tasks;
 #[cfg(windows)]
 pub use tasks::*;
+pub mod archive;
 pub mod preview;
 pub mod recursive;
 pub mod search;
