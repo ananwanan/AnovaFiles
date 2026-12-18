@@ -1,3 +1,4 @@
+mod batch;
 mod chrome;
 mod commands;
 mod find;
@@ -40,6 +41,12 @@ actions!(
         TaskCancel,
         TaskRetry,
         TaskClear,
+        OpenBatch,
+        UndoBatch,
+        ApplyBatch,
+        CancelBatch,
+        AddBatchRule,
+        NextBatchRule,
         PackZip,
         UnpackZip,
         CopyAcross,
@@ -91,6 +98,12 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-alt-r", OpenBatch, Some("FileList")),
+        KeyBinding::new("ctrl-alt-u", UndoBatch, Some("FileList")),
+        KeyBinding::new("ctrl-enter", ApplyBatch, Some("Batch")),
+        KeyBinding::new("escape", CancelBatch, Some("Batch")),
+        KeyBinding::new("ctrl-n", AddBatchRule, Some("Batch")),
+        KeyBinding::new("ctrl-tab", NextBatchRule, Some("Batch")),
         KeyBinding::new("alt-s", SkipConflict, Some("ConflictPrompt")),
         KeyBinding::new("alt-k", KeepConflict, Some("ConflictPrompt")),
         KeyBinding::new("alt-r", ReplaceConflict, Some("ConflictPrompt")),
@@ -165,6 +178,7 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
 
 type Editors = [Entity<InputState>; 2];
 struct Shell {
+    batch: batch::Editor,
     find: find::Form,
     // Component 0.5.1 input menus hold strong editor entities. Reuse the
     // entities up to the high-water mark, with fresh state and subscriptions.
@@ -237,6 +251,9 @@ impl Render for Shell {
         }
         self.check_search();
         self.writes.zones.clear();
+        if self.batch.active() {
+            return self.batch_view(cx);
+        }
         if self.zip.active {
             return self.zip_view(window, cx);
         }
@@ -306,6 +323,8 @@ impl Render for Shell {
                     s.dragging = false
                 }
             }))
+            .on_action(cx.listener(|s, _: &OpenBatch, w, cx| s.command("Batch Rename", w, cx)))
+            .on_action(cx.listener(|s, _: &UndoBatch, w, cx| s.command("Undo batch", w, cx)))
             .on_action(cx.listener(|s, _: &PackZip, w, cx| s.command("Create ZIP", w, cx)))
             .on_action(cx.listener(|s, _: &UnpackZip, w, cx| s.command("Extract ZIP", w, cx)))
             .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
