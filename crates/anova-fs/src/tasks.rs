@@ -182,30 +182,7 @@ impl Operations {
                         *current.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel.clone());
                         cancel.transition(TaskState::Pending, TaskState::Running);
 
-                        let mut task = Task {
-                            owner,
-                            version,
-                            id,
-                            cancel,
-                            stop: stop.clone(),
-                            events: &events,
-                            last: Instant::now(),
-                            started: Instant::now(),
-                            policy: None,
-                            result: TaskResult {
-                                outcomes: vec![],
-                                retries: vec![],
-                                skipped_paths: vec![],
-                                state: TaskState::Running,
-                                progress: Default::default(),
-                                affected: Default::default(),
-                                effects: vec![],
-                                errors: vec![],
-                                select: None,
-                                clipboard_version: 0,
-                                clipboard: None,
-                            },
-                        };
+                        let mut task = Task::new(owner, version, id, cancel, stop.clone(), &events);
                         let name = kind(&op);
                         if let Ok(Some(j)) = &mut journal {
                             j.start(name);
@@ -361,7 +338,52 @@ pub(crate) struct Task<'a> {
     pub result: TaskResult,
     policy: Option<ConflictPolicy>,
 }
-impl Task<'_> {
+impl<'a> Task<'a> {
+    fn new(
+        owner: Option<isize>,
+        version: Option<u32>,
+        id: TaskId,
+        cancel: Cancel,
+        stop: Cancel,
+        events: &'a Sender<TaskEvent>,
+    ) -> Self {
+        Task {
+            owner,
+            version,
+            id,
+            cancel,
+            stop,
+            events,
+            last: Instant::now(),
+            started: Instant::now(),
+            policy: None,
+            result: TaskResult {
+                outcomes: vec![],
+                retries: vec![],
+                skipped_paths: vec![],
+                state: TaskState::Running,
+                progress: Default::default(),
+                affected: Default::default(),
+                effects: vec![],
+                errors: vec![],
+                select: None,
+                clipboard_version: 0,
+                clipboard: None,
+            },
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn isolated(events: &'a Sender<TaskEvent>) -> Self {
+        Self::new(
+            None,
+            None,
+            TaskId(1),
+            Cancel::new(false),
+            Cancel::new(false),
+            events,
+        )
+    }
+
     pub fn cancelled(&self) -> bool {
         self.cancel.requested()
     }

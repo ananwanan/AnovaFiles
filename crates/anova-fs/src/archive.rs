@@ -378,7 +378,15 @@ fn catalog_scale() {
     for n in [100, 1000, 10000, 30000, 32768, 32769] {
         let path = dir.join(n.to_string());
         let start = Instant::now();
-        let snapshot = Snapshot::open(&path, || false);
+        let mut first = None;
+        let snapshot = Snapshot::open_reporting(
+            &path,
+            || false,
+            |_, _| {
+                first.get_or_insert_with(|| start.elapsed());
+            },
+        );
+        println!("{n} first progress {first:?}");
         let total = start.elapsed();
         if n > MAX_ENTRIES {
             assert!(matches!(snapshot, Err(ProbeError::Limit(_))));

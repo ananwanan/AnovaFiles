@@ -1079,7 +1079,7 @@ fn zip_round_trip_and_refusal() {
     fail(unpack());
     assert!(!folder.exists());
     for name in [
-        "../xx", "..\\xx", "C:foo", "a:ads", "NUL.x", "foo. ", "/root", "\\\\unc", "a/b/c", "a. ..",
+        "../xx", "..\\xx", "C:foo", "a:ads", "NUL.x", "foo. ", "/root", "\\\\unc", "a//bc", "a. ..",
     ] {
         let mut bad = good.clone();
         for i in 0..bad.len() - 4 {
@@ -1185,4 +1185,38 @@ fn deflate_requires_complete_stream_and_consistent_headers() {
         fs::read(root.path().join("sample.zip.extracted/safe.txt")).unwrap(),
         b"abc".repeat(40)
     );
+}
+
+#[test]
+fn zip_tree_stays_under_pinned_output() {
+    let root = tempdir().unwrap();
+    let folder = root.path().join("source");
+    fs::create_dir(&folder).unwrap();
+    let outside = root.path().join("outside");
+    fs::write(&outside, b"sentinel").unwrap();
+    let path = folder.join("input.zip");
+    let output = folder.join("input.zip.extracted");
+    let unpack = || UnpackZip(selected(&[&path]));
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/validation/m8");
+    for stem in ["case", "conflict", "traversal", "mixed", "deep"] {
+        fs::copy(fixtures.join(format!("{stem}.zip")), &path).unwrap();
+        fail(unpack());
+        assert!(!output.exists());
+        assert_eq!(fs::read(&outside).unwrap(), b"sentinel");
+    }
+    let good = fs::read(fixtures.join("tree.zip")).unwrap();
+    let mut bad = good.clone();
+    bad[30 + "dir/sub/hello.txt".len()] ^= 4;
+    fs::write(&path, bad).unwrap();
+    fail(unpack());
+    assert!(!output.exists());
+    assert_eq!(fs::read(&outside).unwrap(), b"sentinel");
+    fs::write(&path, good).unwrap();
+    ok(unpack());
+    assert_eq!(
+        fs::read(output.join("dir/sub/hello.txt")).unwrap(),
+        b"hello"
+    );
+    assert!(output.join("empty").is_dir());
+    assert_eq!(fs::read(output.join("dir/other.txt")).unwrap(), b"hello");
 }

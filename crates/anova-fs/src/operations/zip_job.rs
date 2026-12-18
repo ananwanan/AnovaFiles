@@ -14,25 +14,89 @@ fn leaf(path: &Path) -> io::Result<&str> {
     name_ok(name)?;
     Ok(name)
 }
+// Parent indices refer only to directories created by this job. Zero is the new root.
+#[derive(Default)]
+struct Layout {
+    directories: Vec<(usize, String)>,
+    files: Vec<(usize, String, usize)>,
+}
+fn layout(rows: &[Member]) -> io::Result<Layout> {
+    use std::collections::{HashMap, HashSet};
+    let mut paths = HashMap::new();
+    let mut explicit = HashSet::new();
+    let mut result = Layout::default();
+    for m in rows {
+        let raw = std::str::from_utf8(&m.raw_name).map_err(|_| invalid("Expected UTF-8"))?;
+        if raw.encode_utf16().count() > 1024 {
+            return Err(invalid("ZIP path too long"));
+        }
+        let mut parts = raw.strip_suffix('/').unwrap_or(raw).split('/').peekable();
+        let mut parent = 0;
+        let mut depth = 0;
+        while let Some(name) = parts.next() {
+            depth += 1;
+            if depth > 32 {
+                return Err(invalid("ZIP depth limit"));
+            }
+            name_ok(name)?;
+            let folder = parts.peek().is_some() || raw.ends_with('/');
+            let key = (parent, name.to_uppercase());
+            if parts.peek().is_none() && !explicit.insert(key.clone()) {
+                return Err(invalid("Duplicate ZIP path"));
+            }
+            if let Some(&(previous, id)) = paths.get(&key) {
+                if previous != name || !folder || id == 0 {
+                    return Err(invalid("ZIP file, directory or case collision"));
+                }
+                parent = id;
+            } else if folder {
+                if result.directories.len() >= 256 {
+                    return Err(invalid("Too many ZIP directories"));
+                }
+                result.directories.push((parent, name.to_owned()));
+                parent = result.directories.len();
+                paths.insert(key, (name, parent));
+            } else {
+                paths.insert(key, (name, 0));
+                result.files.push((parent, name.to_owned(), m.ordinal));
+            }
+        }
+    }
+    Ok(result)
+}
+fn destination<'a>(
+    id: usize,
+    base: &'a Path,
+    root: &'a File,
+    dirs: &'a [(PathBuf, File)],
+) -> io::Result<(&'a Path, &'a File)> {
+    if id == 0 {
+        return Ok((base, root));
+    }
+    let (path, handle) = dirs
+        .get(id - 1)
+        .ok_or_else(|| invalid("Missing ZIP parent"))?;
+    Ok((path, handle))
+}
 fn catalog(task: &Task<'_>, file: &mut File) -> io::Result<Vec<Member>> {
     let rows = probe_zip(&mut *file, || task.cancelled())
         .map_err(|e| invalid(&format!("ZIP directory: {e:?}")))?;
     if rows.is_empty() || rows.len() > 256 {
         return Err(invalid("Expected 1-256 ZIP files"));
     }
-    let mut names = std::collections::HashSet::new();
+
     let mut total = 0;
     let mut offset = 0;
     for m in &rows {
         let name = std::str::from_utf8(&m.raw_name).map_err(|_| invalid("Expected UTF-8"))?;
-        name_ok(name)?;
-        if !names.insert(name.to_uppercase())
-            || (!m.utf8 && !name.is_ascii())
+        let directory = name.ends_with('/');
+        if (!m.utf8 && !name.is_ascii())
             || m.extra
             || m.flags & !0x800 != 0
             || !matches!(m.method, 0 | 8)
-            || !matches!(m.attributes >> 28, 0 | 8)
-            || m.attributes & 0x458 != 0
+            || (directory && (!matches!(m.attributes >> 28, 0 | 4) || m.expanded != 0))
+            || (!directory && (!matches!(m.attributes >> 28, 0 | 8) || m.attributes & 0x10 != 0))
+            || m.attributes & 0x448 != 0
         {
             return Err(invalid("Duplicate, special or unsupported ZIP member"));
         }
@@ -204,6 +268,7 @@ fn encode(task: &mut Task<'_>, sources: &mut [(String, File)], out: &mut File) -
     out.write_all(&[0; 2])?;
     out.sync_all()?;
     let rows = catalog(task, out)?;
+    layout(&rows)?;
     if rows.len() != sources.len() {
         return Err(invalid("ZIP count mismatch"));
     }
@@ -225,6 +290,14 @@ impl Task<'_> {
         &mut self,
         snapshot: SelectionSnapshot,
         unpack: bool,
+    ) -> Result<(), OperationError> {
+        self.zip_with_sync(snapshot, unpack, File::sync_all)
+    }
+    fn zip_with_sync(
+        &mut self,
+        snapshot: SelectionSnapshot,
+        unpack: bool,
+        sync: impl Fn(&File) -> io::Result<()>,
     ) -> Result<(), OperationError> {
         let paths = self.prepare(&snapshot)?;
         let first = paths
@@ -251,25 +324,36 @@ impl Task<'_> {
             }
             let mut stages = Vec::new();
             let folder;
-            let (target, base, rows) = if unpack {
+            let mut dirs = Vec::new();
+            let (target, base, rows, plan) = if unpack {
                 let rows = catalog(self, &mut sources[0].1)?;
+                let plan = layout(&rows)?;
+                for row in &rows {
+                    if row.raw_name.ends_with(b"/") {
+                        decode(self, &mut sources[0].1, row, io::sink(), false)?
+                    }
+                }
                 let name = format!("{}.extracted", leaf(first)?);
                 folder = relative(root, &name, Mode::Folder)?;
-                (&folder, parent.join(name), rows)
+                (&folder, parent.join(name), rows, plan)
             } else {
-                (root, parent.to_owned(), vec![])
+                (
+                    root,
+                    parent.to_owned(),
+                    vec![],
+                    Layout {
+                        directories: vec![],
+                        files: vec![(0, format!("{}.zip", leaf(first)?), 0)],
+                    },
+                )
             };
             let work = (|| {
-                let names = if unpack {
-                    rows.iter()
-                        .map(|m| {
-                            String::from_utf8(m.raw_name.to_vec()).map_err(|_| invalid("Bad name"))
-                        })
-                        .collect::<io::Result<Vec<_>>>()?
-                } else {
-                    vec![format!("{}.zip", leaf(first)?)]
-                };
-                for (i, name) in names.iter().enumerate() {
+                for (parent, name) in &plan.directories {
+                    self.check()?;
+                    let (path, handle) = destination(*parent, &base, target, &dirs)?;
+                    dirs.push((path.join(name), relative(handle, name, Mode::Folder)?));
+                }
+                for (i, (_, name, ordinal)) in plan.files.iter().enumerate() {
                     self.check()?;
                     name_ok(name)?;
                     let tmp = format!(
@@ -286,21 +370,22 @@ impl Task<'_> {
                         .as_mut()
                         .ok_or_else(|| invalid("Missing stage"))?;
                     if unpack {
-                        decode(self, &mut sources[0].1, &rows[i], &mut *out, true)?;
-                        out.sync_all()?
+                        decode(self, &mut sources[0].1, &rows[*ordinal], &mut *out, true)?;
                     } else {
                         encode(self, &mut sources, out)?
                     }
+                    sync(out)?;
                 }
-                for (name, (_, slot)) in names.iter().zip(&mut stages) {
+                for ((parent, name, _), (_, slot)) in plan.files.iter().zip(&mut stages) {
+                    let (path, handle) = destination(*parent, &base, target, &dirs)?;
                     self.check()?;
                     native::publish(
                         slot.as_ref().ok_or_else(|| invalid("Missing output"))?,
-                        target,
+                        handle,
                         name,
                     )?;
                     slot.take();
-                    self.result.effects.push(base.join(name));
+                    self.result.effects.push(path.join(name));
                 }
                 Ok(())
             })();
@@ -312,6 +397,19 @@ impl Task<'_> {
                         .errors
                         .push(context("Clean ZIP stage", &base.join(&tmp), e));
                     self.result.effects.push(base.join(tmp));
+                }
+            }
+            let rollback = work.is_err() && self.result.effects.is_empty();
+            for (path, dir) in dirs.into_iter().rev() {
+                if rollback {
+                    if let Err(e) = native::discard(&dir) {
+                        self.result
+                            .errors
+                            .push(context("Clean ZIP directory", &path, e));
+                        self.result.effects.push(path);
+                    }
+                } else {
+                    self.result.effects.push(path)
                 }
             }
             if unpack {
@@ -335,5 +433,44 @@ impl Task<'_> {
             result,
         );
         Ok(())
+    }
+}
+
+#[test]
+fn sync_failure_rolls_back_only_owned_objects() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("source.zip");
+    let sentinel = tmp.path().join("outside");
+    fs::write(&sentinel, b"unchanged").unwrap();
+    fs::write(
+        &input,
+        include_bytes!("../../../../docs/validation/m8/tree.zip"),
+    )
+    .unwrap();
+    let mut selection = SelectionState::default();
+    selection.select(
+        Arc::new(FileEntry {
+            id: EntryId(input.clone()),
+            name: "source.zip".into(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            hidden: false,
+        }),
+        true,
+    );
+    for unpack in [true, false] {
+        let (events, _rx) = async_channel::bounded(1);
+        let mut task = Task::isolated(&events);
+        task.zip_with_sync(selection.snapshot(), unpack, |_| {
+            // The source handle must exclude writers until publication.
+            assert!(File::options().write(true).open(&input).is_err());
+            Err(io::Error::from_raw_os_error(112))
+        })
+        .unwrap();
+        assert_eq!(task.result.errors.len(), 1);
+        assert!(task.result.effects.is_empty());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+        assert_eq!(fs::read(&sentinel).unwrap(), b"unchanged");
     }
 }
