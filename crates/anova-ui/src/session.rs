@@ -371,7 +371,10 @@ impl crate::Pane {
                 self.artwork = Default::default();
                 let navigation_kind = self.pending.take();
                 if let Some(navigation) = navigation_kind.clone() {
-                    if self.history.target(&navigation) != self.history.current() {
+                    if self.history.target(&navigation) != self.history.current()
+                        && self.select.as_ref().and_then(|p| p.parent())
+                            != self.history.target(&navigation).map(|l| l.0.as_path())
+                    {
                         self.select = None
                     }
                     self.history.commit(navigation);

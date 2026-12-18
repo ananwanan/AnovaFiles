@@ -57,3 +57,58 @@ pub trait SearchProvider: Send + 'static {
     fn capabilities(&self) -> SearchCapabilities;
     fn run(&self, query: &SearchQuery, sink: &mut dyn SearchSink) -> Result<(), SearchError>;
 }
+
+impl SearchQuery {
+    /// Validate before replacing a running query and at the provider boundary.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let (SearchScope::Tree(root) | SearchScope::Directory(root)) = &self.scope;
+        let o = &self.options;
+        if !root.is_absolute() {
+            return Err("Use an absolute root");
+        }
+        if self.pattern.len() > 1024 {
+            return Err("Filename pattern exceeds 1024 UTF-8 bytes");
+        }
+        if let Some(ext) = &o.extension {
+            if ext.len() > 255 {
+                return Err("Extension exceeds 255 UTF-8 bytes");
+            }
+            let suffix = ext.strip_prefix('.').unwrap_or(ext);
+            if suffix.is_empty() || suffix.contains(['.', '/', '\\', '*', '?']) {
+                return Err("Enter one extension, such as txt or .txt");
+            }
+        }
+        if o.min_size.zip(o.max_size).is_some_and(|(a, b)| a > b) {
+            return Err("Min bytes exceeds Max bytes");
+        }
+        if o.after.zip(o.before).is_some_and(|(a, b)| a > b) {
+            return Err("From date is later than To date");
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn validate_search_before_submission() {
+    let mut q = SearchQuery {
+        scope: SearchScope::Tree(std::env::temp_dir()),
+        pattern: String::new(),
+        options: Default::default(),
+    };
+    for ext in ["", ".", "..txt", "tar.gz", "*.rs", "a/b"] {
+        q.options.extension = Some(ext.into());
+        assert!(q.validate().is_err());
+    }
+    q.options.extension = Some(".txt".into());
+    q.options.min_size = Some(2);
+    q.options.max_size = Some(1);
+    assert!(q.validate().is_err());
+    q.options.max_size = Some(2);
+    q.options.after = Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1));
+    q.options.before = Some(SystemTime::UNIX_EPOCH);
+    assert!(q.validate().is_err());
+    q.options.before = q.options.after;
+    assert!(q.validate().is_ok());
+    q.pattern = "é".repeat(513);
+    assert!(q.validate().is_err());
+}

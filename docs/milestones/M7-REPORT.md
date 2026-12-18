@@ -1,6 +1,6 @@
 # M7 Windows search acceptance
 
-**Open.** Recursive search is implemented. Everything is optional and only
+**Index deferred by the maintainer, non-blocking for M8.** Recursive search is implemented. Everything is optional and only
 prioritizes traversal. SQLite indexing is deferred. The roadmap index
 criterion remains unaccepted. No M8 work or new dependency is included.
 
@@ -133,3 +133,21 @@ presentation. File creation and other host activity can affect timings.
   result in a third-party editor or invoking arbitrary Shell extensions.
   Metadata comparisons cannot detect all replacements or eliminate races.
   Clipboard tests did not replace the interactive user's clipboard.
+
+## M7.6 Search interaction closeout
+
+* PASS base d7411d6 [Windows CI](https://github.com/ananwanan/AnovaFiles/actions/runs/49565445927).
+* PASS local implementation db7e49c. [Check summary](../validation/m7/closeout.txt)
+  covers all six commands, 61 passed, 19 ignored. The existing
+  proc-macro-error2 warning remains.
+* PASS Windows Release at 120 DPI. [Two hits](../validation/m7/120-closeout-hits.png)
+  remained visible after [invalid extension](../validation/m7/120-closeout-invalid.png).
+  Enter in Extension submitted [the correction](../validation/m7/120-closeout-valid.png).
+  Locate [selected North/needle.txt](../validation/m7/120-closeout-locate.png).
+  [Quick Look](../validation/m7/120-closeout-preview.png) confirmed North.
+  See [reproduction](../validation/m7/README.md#m76-interaction-trial).
+* NOT RUN for this revision: hosted CI, the other three scales, Enter in
+  the remaining five fields and the million-entry performance rerun.
+  Use the existing scale and timing procedures and submit each field
+  individually. Run the Windows workflow on the delivery branch.
+* DEFERRED by the maintainer. M7.4 is unverified and does not block [M8](M8.md).
