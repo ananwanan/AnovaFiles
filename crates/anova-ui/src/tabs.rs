@@ -14,10 +14,10 @@ impl Pane {
         self.generation.advance();
         self.artwork = Default::default();
         if self.source.is_some() {
-            self.restore_row = Some(
-                (-f32::from(self.scroll.0.borrow().base_handle.offset().y)
-                    / f32::from(self.row_height())) as usize,
-            );
+            let first = -f32::from(self.scroll.0.borrow().base_handle.offset().y)
+                / f32::from(self.row_height());
+            // A partially clipped first row must not push the ZIP off the bottom on return.
+            self.restore_row = Some(if self.zip.active { first.ceil() } else { first } as usize);
         }
         let retired = evict(&mut self.view, &mut self.source, &mut self.selection);
         cx.background_executor()
