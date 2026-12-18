@@ -53,6 +53,7 @@ pub struct RetryCopy {
 }
 pub enum FileOperation {
     PackZip(SelectionSnapshot),
+    BatchRename(Arc<crate::BatchPlan>),
     UnpackZip(SelectionSnapshot),
     Retry(RetryCopy),
     Create {
@@ -134,6 +135,7 @@ pub struct TaskResult {
     pub effects: Vec<PathBuf>,
     pub errors: Vec<OperationError>,
     pub select: Option<PathBuf>,
+    pub undo_batch: Option<Arc<crate::BatchPlan>>,
     pub clipboard_version: u32,
     pub clipboard: Option<ClipboardState>,
 }
