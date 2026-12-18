@@ -1,4 +1,56 @@
-# M8 archive acceptance | in progress
+# M8 archive acceptance | blocked on disk exhaustion
+
+## Merge verification
+
+Base 52c1aed has the same Git tree as e20ee89. PASS
+[delivery Windows CI](https://github.com/ananwanan/AnovaFiles/actions/runs/50349737738).
+PASS [PR checks](https://github.com/ananwanan/AnovaFiles/actions/runs/50375370033)
+and [main Windows CI](https://github.com/ananwanan/AnovaFiles/actions/runs/50375760889).
+These runs predate the local validation changes below.
+
+* PASS all six commands in docs/validation/m7/checks.ps1 with the new
+  tests on Windows x64 MSVC, Rust 1.100.0. 76 passed, 0 failed, 21 ignored
+  including the new disposable-volume trial. No release code changed.
+* PASS native Release scroll and OLE drop at 96, 144 and 192 DPI in
+  addition to the earlier 120 DPI results. Set M8_DPI to the window DPI
+  and run desktop.py with M8_TRIAL=scroll and then drop. Inspect the
+  three captures for sample.zip, hello.txt and sample.zip selected again
+  after switching tabs twice and returning. The script samples dark-theme
+  selection pixels. Each ZIP refused the drop and each physical folder
+  accepted Copy. Restored 192 DPI. The right edge of the resized window
+  extended off the 2048 by 1536 desktop at 192 DPI.
+* PASS 192 DPI smoke and compete again. Sampled peak private bytes
+  215601152 and 222683136 respectively. During 256 MiB extraction,
+  copy, search and preview requests saw 63, 154 and 207 stages.
+  Quick Look displayed the matched text and the copied bytes matched.
+* PASS deterministic publication race. After sync a competing creator
+  acquired the destination before rename. Its bytes and the external
+  sentinel survived, with no stage left. The pinned parent test also
+  passed. Exhaustive junction races remain NOT RUN. ETW remains BLOCKED
+  as described below. M8 requires containment and responsiveness evidence
+  without prescribing exhaustive scheduling or a specific tracing tool.
+
+### Open M8.2 check
+
+M8.2 explicitly requires exercising disk exhaustion. PASS injected
+ERROR_DISK_FULL at sync for both operations. This happens after payload
+writes succeed and leaves allocation failure during a write unverified.
+BLOCKED real exhaustion. No disposable low-space drive is mounted and
+the current token has deny-only Administrators membership and lacks
+SeManageVolumePrivilege. Do not fill a working drive.
+
+Mount an isolated, uncompressed disposable NTFS volume with 20 to 28 MiB
+free and keep TEMP on a different drive. In PowerShell, substitute its
+drive root below. The test copies a 16 MiB Store archive or payload into
+a fresh directory for each operation. Require OS error 112, unchanged
+input and external sentinel, no reported output and no staging residue.
+
+```powershell
+$env:M8_DISPOSABLE_VOLUME = 'X:\'
+cargo test -p anova-fs --locked --test operations zip_real_disk_full -- --ignored --exact
+```
+
+Record the volume and test result before advancing to M9.1.
 
 M7.4 remains deferred by maintainer decision. Base 52efb1a is the
 [M7.6 delivery](https://github.com/ananwanan/AnovaFiles/actions/runs/50322301119).

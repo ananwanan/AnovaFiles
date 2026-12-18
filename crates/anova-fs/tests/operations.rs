@@ -1097,6 +1097,44 @@ fn zip_round_trip_and_refusal() {
 }
 
 #[test]
+#[ignore = "requires an isolated disposable volume with 20-28 MiB free"]
+fn zip_real_disk_full() {
+    let volume = PathBuf::from(std::env::var_os("M8_DISPOSABLE_VOLUME").unwrap());
+    assert!(volume.is_absolute());
+    let external = tempdir().unwrap();
+    let sentinel = external.path().join("keep");
+    fs::write(&sentinel, b"outside").unwrap();
+    let original = external.path().join("payload");
+    fs::write(&original, vec![42; 16 << 20]).unwrap();
+    ok(PackZip(selected(&[&original])));
+    for unpack in [true, false] {
+        let work = tempfile::tempdir_in(&volume).unwrap();
+        let source = if unpack {
+            original.with_extension("zip")
+        } else {
+            original.clone()
+        };
+        let input = work.path().join(source.file_name().unwrap());
+        fs::copy(&source, &input).unwrap();
+        let selection = selected(&[&input]);
+        let op = if unpack {
+            UnpackZip(selection)
+        } else {
+            PackZip(selection)
+        };
+        let result = run(op, Cancel);
+        assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
+        assert_eq!(fs::read(&input).unwrap(), fs::read(source).unwrap());
+        assert_eq!(result.state, TaskState::Failed, "{:?}", result.errors);
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors[0].source.raw_os_error(), Some(112));
+        assert!(result.effects.is_empty());
+        assert_eq!(fs::read_dir(work.path()).unwrap().count(), 1);
+        work.close().unwrap();
+    }
+}
+
+#[test]
 fn zip_lock_limit_and_cancel() {
     let root = tempdir().unwrap();
     let external = tempdir().unwrap();

@@ -437,10 +437,11 @@ impl Task<'_> {
 }
 
 #[test]
-fn sync_failure_rolls_back_only_owned_objects() {
+fn staging_failure_or_late_collision_preserves_unrelated_files() {
     let tmp = tempfile::tempdir().unwrap();
     let input = tmp.path().join("source.zip");
-    let sentinel = tmp.path().join("outside");
+    let external = tempfile::tempdir().unwrap();
+    let sentinel = external.path().join("outside");
     fs::write(&sentinel, b"unchanged").unwrap();
     fs::write(
         &input,
@@ -470,7 +471,22 @@ fn sync_failure_rolls_back_only_owned_objects() {
         .unwrap();
         assert_eq!(task.result.errors.len(), 1);
         assert!(task.result.effects.is_empty());
-        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
         assert_eq!(fs::read(&sentinel).unwrap(), b"unchanged");
     }
+
+    // A competing creator wins after staging but before the native rename.
+    let target = tmp.path().join("source.zip.zip");
+    let (events, _rx) = async_channel::bounded(1);
+    let mut task = Task::isolated(&events);
+    task.zip_with_sync(selection.snapshot(), false, |stage| {
+        stage.sync_all()?;
+        File::create_new(&target)?.write_all(b"competitor")
+    })
+    .unwrap();
+    assert_eq!(task.result.errors.len(), 1);
+    assert!(task.result.effects.is_empty());
+    assert_eq!(fs::read(target).unwrap(), b"competitor");
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+    assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
 }
