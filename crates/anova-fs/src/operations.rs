@@ -32,7 +32,7 @@ fn name_ok(name: &str) -> io::Result<()> {
         )
         || ["COM", "LPT"].iter().any(|prefix| {
             stem.strip_prefix(prefix)
-                .is_some_and(|n| n.chars().count() == 1 && "0123456789鹿虏鲁".contains(n))
+                .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
         })
     {
         return Err(invalid("Invalid or reserved Windows name"));
