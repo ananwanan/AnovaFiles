@@ -1,0 +1,14 @@
+Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 16.36s
+     Running unittests src\lib.rs (target\release\build\anova-fs/4f04874b573eac73\out\anova_fs-4f04874b573eac73.exe)
+
+running 3 tests
+test operations::batch::tests::cycles_case_chains_and_inverse ... ok
+test operations::batch::tests::disk_timings ... 100 preview 17.4246ms rename 191.1269ms throughput 523.2/s undo 111.2478ms
+1000 preview 145.9171ms rename 1.0511147s throughput 951.4/s undo 1.0538155s
+10000 preview 1.3696368s rename 16.6633721s throughput 600.1/s undo 21.3997267s
+ok
+test operations::batch::tests::staged_failures ... Cancel to completed rollback 515.2µs
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 54.94s
