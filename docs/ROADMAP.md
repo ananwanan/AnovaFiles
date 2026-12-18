@@ -22,7 +22,7 @@ M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPO
 
 M8 delivers classic ZIP browsing, bounded Store/Deflate extraction and
 Store creation on Windows. See [acceptance](milestones/M8-REPORT.md)
-for supported inputs, evidence and outstanding gates. Other formats remain
+for supported inputs, evidence and deferred checks. Other formats remain
 outside the supported set.
 
 ## Priority
@@ -45,5 +45,7 @@ M4 passed under the revised scope (third-party owner drawing deferred). [M5](mil
 [M7](milestones/M7.md) delivers recursive search with optional Everything
 ordering hints. [Evidence and outstanding limits](milestones/M7-REPORT.md)
 track the deferred SQLite index. M7.6 covers search interaction and validation. The maintainer deferred M7.4 indexing without blocking M8.
-[M8 Archives](milestones/M8.md) is active. Indexing still requires its own
+[M8 Archives](milestones/M8.md) passed for the documented Windows ZIP subset.
+M10 tracks maintainer-deferred ETW frame tracing and exhaustive junction
+replacement stress with external sentinels during ZIP publication. Indexing still requires its own
 evidence before it can be claimed.

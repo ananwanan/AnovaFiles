@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
         keys(40)
         time.sleep(.3)
         extracted=folder/"sample.zip.extracted"
-        if trial in ("drop","latency"):
+        if trial=="latency":
             assert dpi==120
         if trial=="drop":
             data=root/"incoming.txt"
@@ -228,20 +228,30 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
                 keys(40)
                 time.sleep(.04)
             snap("scroll")
-            # Double-click the selected last row on the 120 DPI trial desktop.
-            assert dpi==120
-            pos=340+(872<<16)
+            # Locate the selected last row in the dark theme at native scale.
+            def selected_row(name):
+                from PIL import Image
+                with Image.open(out/f"{dpi}-{name}.png") as capture:
+                    x=round(400*dpi/96)
+                    rows=[y for y in range(capture.height//2,capture.height)
+                          if capture.getpixel((x,y))[:3]==(41,63,102)]
+                    assert len(rows)>=round(16*dpi/96), (dpi,rows)
+                    return rows[len(rows)//2]
+            y=selected_row("scroll")
+            pos=round(272*dpi/96)+(y<<16)
             for _ in range(2):
                 for msg,flags in [(512,0),(513,1),(514,0)]:
                     u.SendMessageW(hwnd,msg,flags,pos)
                     time.sleep(.035)
             snap("scrolled-zip")
+            assert not extracted.exists()
             keys(17,9)
             time.sleep(.45)
             keys(17,9)
             time.sleep(.45)
             keys(8)
             snap("returned")
+            assert abs(selected_row("returned")-y)<=round(28*dpi/96)
             raise SystemExit(0)
         if trial in ("interrupt","cancel"):
             if trial=="cancel":

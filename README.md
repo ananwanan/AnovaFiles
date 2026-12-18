@@ -1,8 +1,8 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. [M5](docs/milestones/M5.md)
-adds task controls and local history. See the [acceptance report](docs/milestones/M5-REPORT.md)
-for measured results and known limitations.
+AnovaFiles is a native Windows file manager built with Rust and GPUI. [M8](docs/milestones/M8.md)
+adds ZIP browsing, extraction and creation. See the
+[acceptance report](docs/milestones/M8-REPORT.md) for tested limits.
 
 ## ZIP archives on Windows (M8)
 
