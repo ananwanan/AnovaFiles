@@ -250,9 +250,41 @@ after the trigger. 32769 entries were rejected in 0.302 ms. See the
 [raw timings](../validation/m8/scale.txt). Single local runs with
 uncontrolled cache. These are worker times, not frame times.
 
-NOT RUN instrumented frame intervals, real external OLE drop onto a ZIP
-and exhaustive hostile filesystem races. Use a frame trace while repeating
-the large trial, drag a disposable file from Explorer over the ZIP view
-and stress junction replacement during publication on a disposable volume.
-The code clears drop zones and rejects ZIP destinations. These open cases
-limit acceptance claims. Windows x64 only.
+### Multi-scale stress
+
+PASS on the final Release executable. Repeat large and compete at each
+scale. The stage counts were sampled at copy, search and preview requests.
+Peak private bytes were sampled at 50 ms intervals.
+
+| DPI | Five-tab large peak | Competing tasks peak | Stage counts |
+| ---: | ---: | ---: | --- |
+| 96 | 221700096 | 141983744 | 62 / 145 / 194 |
+| 120 | 219062272 | 148557824 | 54 / 140 / 182 |
+| 144 | 237948928 | 169467904 | 50 / 118 / 163 |
+| 192 | 267771904 | 239714304 | 58 / 141 / 183 |
+
+### Interaction probes
+
+PASS at 120 DPI with M8_TRIAL=drop. The separate STA WinForms
+[source](../validation/m8/source.ps1) offered one real file via OLE.
+The ZIP returned None and left the parent unchanged. After Backspace,
+the same drop returned Copy and the file contents matched. See the
+[paired result](../validation/m8/drop.txt). Earlier synthetic attempts
+timed out or failed the positive control. Only the activated source
+window with a real drag gesture counts. Use an unobstructed 2560×1440
+desktop. The script moves the pointer between temporary test windows.
+
+PASS sampled interaction with M8_TRIAL=latency at 120 DPI on the same
+desktop. GetPixel on the screen DC detected the first highlighted row
+33.05 ms after Enter on the 32768-file archive. Alternating Down and Up
+40 times with 60 ms between samples gave 11.40 ms median, 17.01 ms
+nearest-rank P95 and 18.29 ms maximum from key injection to the observed
+color change. See [samples](../validation/m8/latency.txt). Single run,
+dark theme, fixed coordinates, including polling overhead.
+
+BLOCKED per-frame ETW tracing. PresentMon 1.8.0 reported access denied
+when starting the trace session. Repeat the large trial with an authorized
+Performance Log Users account and capture anova-app.exe. NOT RUN exhaustive
+hostile filesystem races. Stress junction replacement during publication on
+a disposable volume. The pinned-directory test covers a rename attempt.
+These limits apply to Windows x64 only.

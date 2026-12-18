@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
     sentinel=root/"outside"
     sentinel.write_bytes(b"unchanged")
     with zipfile.ZipFile(folder/"sample.zip","w") as z:
-        if trial=="large":
+        if trial in ("large","latency"):
             for i in range(32768):
                 z.writestr(f"item-{i:05}.txt",b"")
         elif trial in ("cancel","interrupt","compete"):
@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
         def view(path):
             return dict(pane,paths=[list(map(ord,str(path)))])
         tabs.append(dict(side=0,ratio=.5,panes=[view(other),view(dest)]))
-    if trial=="large":
+    if trial in ("large","latency"):
         tabs*=5
     if trial=="scroll":
         for i in range(45):
@@ -105,6 +105,92 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
         keys(40)
         time.sleep(.3)
         extracted=folder/"sample.zip.extracted"
+        if trial in ("drop","latency"):
+            assert dpi==120
+        if trial=="drop":
+            data=root/"incoming.txt"
+            data.write_text("drag test")
+            def drag():
+                point=(c.c_long*2)()
+                u.GetCursorPos(point)
+                try:
+                    source=subprocess.Popen(["powershell.exe","-STA","-NoProfile","-File",str(out/"source.ps1"),str(data)],stdout=subprocess.PIPE)
+                    try:
+                        for _ in range(80):
+                            h=u.FindWindowW(None,"M8 OLE source")
+                            if h and pid(h)==source.pid:
+                                break
+                            time.sleep(.1)
+                        assert h and pid(h)==source.pid
+                        u.SetForegroundWindow(h)
+                        time.sleep(.4)
+                        cp=(c.c_long*2)(60,60)
+                        u.ClientToScreen(h,c.byref(cp))
+                        x,y=cp
+                        def owner(x,y):
+                            return pid(u.WindowFromPoint(c.c_longlong(x+(y<<32))))
+                        assert owner(x,y)==source.pid
+                        dstx,dsty=rect[0]+640,rect[1]+480
+                        assert owner(dstx,dsty)==app.pid
+                        u.SetCursorPos(x,y)
+                        time.sleep(.15)
+                        u.mouse_event(2,0,0,0,0)
+                        try:
+                            time.sleep(.2)
+                            for step in range(1,32):
+                                u.SetCursorPos(x+(dstx-x)*step//31,y+(dsty-y)*step//31)
+                                time.sleep(.04)
+                            time.sleep(.3)
+                            assert owner(dstx,dsty)==app.pid
+                        finally:
+                            u.mouse_event(4,0,0,0,0)
+                        result=source.communicate(timeout=5)[0]
+                    finally:
+                        if source.poll() is None:
+                            source.kill()
+                            source.wait()
+                    u.SetForegroundWindow(hwnd)
+                    print(result)
+                    time.sleep(.6)
+                    return result.strip()
+                finally:
+                    u.SetCursorPos(*point)
+            keys(13)
+            time.sleep(.65)
+            assert drag()==b"None"
+            assert not (folder/data.name).exists()
+            keys(8)
+            time.sleep(.6)
+            time.sleep(.65)
+            assert drag()==b"Copy"
+            assert (folder/data.name).read_text()=="drag test"
+            raise SystemExit(0)
+        if trial=="latency":
+            import statistics
+            u.GetDC.restype=c.c_void_p
+            dc=c.c_void_p(u.GetDC(0))
+            pixel=lambda:c.windll.gdi32.GetPixel(dc,rect[0]+500,rect[1]+174)
+            try:
+                start=time.perf_counter()
+                keys(13)
+                color=41+63*256+102*65536
+                while pixel()!=color:
+                    assert time.perf_counter()-start<5
+                print("Selected first row ms",1000*(time.perf_counter()-start))
+                delays=[]
+                for i in range(40):
+                    time.sleep(.06)
+                    before=pixel()
+                    start=time.perf_counter()
+                    keys(40 if i%2==0 else 38)
+                    while pixel()==before:
+                        assert time.perf_counter()-start<2
+                    delays.append(1000*(time.perf_counter()-start))
+                print("ms median, nearest rank p95, max",statistics.median(delays),sorted(delays)[37],max(delays))
+                print(delays)
+            finally:
+                u.ReleaseDC(0,dc)
+            raise SystemExit(0)
         if trial=="compete":
             keys(17,18,69)
             start=time.perf_counter()
@@ -194,7 +280,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
             finally:
                 acl("/remove:d","*"+sid)
             raise SystemExit(0)
-        if trial=="large":
+        if trial in ("large","latency"):
             start=time.perf_counter()
             keys(13)
             time.sleep(.4)
