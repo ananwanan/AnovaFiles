@@ -86,6 +86,7 @@ pub struct ConflictPolicy {
 }
 #[derive(Default, Clone, Debug)]
 pub struct TaskProgress {
+    pub current: Option<PathBuf>,
     pub items: usize,
     pub failed: usize,
     pub elapsed: std::time::Duration,
