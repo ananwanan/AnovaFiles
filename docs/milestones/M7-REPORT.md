@@ -1,6 +1,6 @@
 # M7 Windows search acceptance
 
-**Open.** Recursive search is implemented. Everything is optional and only
+**Index deferred by the maintainer, non-blocking for M8.** Recursive search is implemented. Everything is optional and only
 prioritizes traversal. SQLite indexing is deferred. The roadmap index
 criterion remains unaccepted. No M8 work or new dependency is included.
 
@@ -150,4 +150,4 @@ presentation. File creation and other host activity can affect timings.
   the remaining five fields and the million-entry performance rerun.
   Use the existing scale and timing procedures and submit each field
   individually. Run the Windows workflow on the delivery branch.
-* BLOCKED for full M7 acceptance pending M7.4. [M8](M8.md) is planning only.
+* DEFERRED by the maintainer. M7.4 is unverified and does not block [M8](M8.md).

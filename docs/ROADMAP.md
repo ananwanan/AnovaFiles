@@ -39,6 +39,6 @@ M4 passed under the revised scope (third-party owner drawing deferred). [M5](mil
 [M6](milestones/M6-REPORT.md) passed on the declared Windows subset.
 [M7](milestones/M7.md) delivers recursive search with optional Everything
 ordering hints. [Evidence and outstanding limits](milestones/M7-REPORT.md)
-track the deferred SQLite index. M7.6 covers search interaction and validation. M7 remains open for
-indexing. The [M8 preparation plan](milestones/M8.md) defines archive
-safety and delivery checks. Implementation has not started.
+track the deferred SQLite index. M7.6 covers search interaction and validation. The maintainer deferred M7.4 indexing without blocking M8.
+[M8 Archives](milestones/M8.md) is active. Indexing still requires its own
+evidence before it can be claimed.
