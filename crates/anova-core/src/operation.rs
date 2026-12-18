@@ -52,6 +52,8 @@ pub struct RetryCopy {
     pub modified: std::time::SystemTime,
 }
 pub enum FileOperation {
+    PackZip(SelectionSnapshot),
+    UnpackZip(SelectionSnapshot),
     Retry(RetryCopy),
     Create {
         parent: PathBuf,

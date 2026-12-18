@@ -1053,3 +1053,136 @@ fn concurrent_search_load() -> Result<(), Box<dyn std::error::Error>> {
     assert!(during && first.is_some());
     Ok(())
 }
+
+#[test]
+fn zip_round_trip_and_refusal() {
+    let root = tempdir().unwrap();
+    let p = root.path();
+    let a = p.join("a.txt");
+    let b = p.join("中文.txt");
+    fs::write(&a, "alpha").unwrap();
+    fs::write(&b, "beta").unwrap();
+    let pack = || PackZip(selected(&[&a, &b]));
+    ok(pack());
+    let z = p.join("a.txt.zip");
+    let unpack = || UnpackZip(selected(&[&z]));
+    fail(pack());
+    ok(unpack());
+    let folder = p.join("a.txt.zip.extracted");
+    assert_eq!(fs::read(folder.join("中文.txt")).unwrap(), b"beta");
+    fail(unpack());
+    fs::rename(&folder, p.join("old")).unwrap();
+    let good = fs::read(&z).unwrap();
+    let mut bad = good.clone();
+    bad[35] ^= 1;
+    fs::write(&z, bad).unwrap();
+    fail(unpack());
+    assert!(!folder.exists());
+    for name in [
+        "../xx", "..\\xx", "C:foo", "a:ads", "NUL.x", "foo. ", "/root", "\\\\unc", "a/b/c", "a. ..",
+    ] {
+        let mut bad = good.clone();
+        for i in 0..bad.len() - 4 {
+            if &bad[i..i + 5] == b"a.txt" {
+                bad[i..i + 5].copy_from_slice(name.as_bytes())
+            }
+        }
+        fs::write(&z, bad).unwrap();
+        fail(unpack());
+        assert!(!folder.exists());
+        assert_eq!(fs::read(&a).unwrap(), b"alpha");
+    }
+    fs::write(z, good).unwrap();
+    ok(UnpackZip(selected(&[&p.join("a.txt.zip")])));
+}
+
+#[test]
+fn zip_lock_limit_and_cancel() {
+    let root = tempdir().unwrap();
+    let external = tempdir().unwrap();
+    let sentinel = external.path().join("keep");
+    fs::write(&sentinel, "unchanged").unwrap();
+    let input = root.path().join("source");
+    let f = fs::File::create(&input).unwrap();
+    f.set_len(65 << 20).unwrap();
+    let pack = || PackZip(selected(&[&input]));
+    fail(pack());
+    drop(f);
+    fail(pack());
+    let f = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&input)
+        .unwrap();
+    fail(pack());
+    drop(f);
+    fs::File::create(&input).unwrap().set_len(64 << 20).unwrap();
+    let (mut worker, events) = Operations::spawn().unwrap();
+    let (_, token) = worker.submit(pack()).unwrap();
+    token.request();
+    loop {
+        if let Message::Finished(result) = events.recv_blocking().unwrap().1 {
+            assert_eq!(result.state, TaskState::Cancelled);
+            break;
+        }
+    }
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    fs::write(&input, "retry").unwrap();
+    ok(pack());
+    assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
+}
+
+#[test]
+fn deflate_requires_complete_stream_and_consistent_headers() {
+    let root = tempdir().unwrap();
+    let external = tempdir().unwrap();
+    let sentinel = external.path().join("keep");
+    fs::write(&sentinel, b"outside").unwrap();
+    let z = root.path().join("sample.zip");
+    let unpack = || UnpackZip(selected(&[&z]));
+    // Python zipfile, safe.txt contains forty repetitions of abc.
+    let original: Vec<u8> = vec![
+        80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 35, 9, 147, 93, 2, 240, 174, 156, 8, 0, 0, 0, 120, 0, 0,
+        0, 8, 0, 0, 0, 115, 97, 102, 101, 46, 116, 120, 116, 75, 76, 74, 78, 28, 8, 4, 0, 80, 75,
+        1, 2, 20, 0, 20, 0, 0, 0, 8, 0, 35, 9, 147, 93, 2, 240, 174, 156, 8, 0, 0, 0, 120, 0, 0, 0,
+        8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 1, 0, 0, 0, 0, 115, 97, 102, 101, 46, 116, 120,
+        116, 80, 75, 5, 6, 0, 0, 0, 0, 1, 0, 1, 0, 54, 0, 0, 0, 46, 0, 0, 0, 0, 0,
+    ];
+    let central = original
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    for case in 0..6 {
+        let mut bad = original.clone();
+        match case {
+            0 => {
+                bad[22] = 119;
+                bad[central + 24] = 119
+            }
+            1 => bad[central + 41] = 0xa0,
+            2 => bad[central + 39] = 4,
+            3 => bad[30] = b'X',
+            4 => {
+                bad[18] -= 1;
+                bad[central + 20] -= 1;
+                bad.remove(central - 1);
+                let off = bad.len() - 6;
+                bad[off] -= 1
+            }
+            _ => {
+                bad[22..26].copy_from_slice(&100000u32.to_le_bytes());
+                bad[central + 24..central + 28].copy_from_slice(&100000u32.to_le_bytes())
+            }
+        }
+        fs::write(&z, bad).unwrap();
+        fail(unpack());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
+    }
+    fs::write(&z, original).unwrap();
+    ok(unpack());
+    assert_eq!(
+        fs::read(root.path().join("sample.zip.extracted/safe.txt")).unwrap(),
+        b"abc".repeat(40)
+    );
+}

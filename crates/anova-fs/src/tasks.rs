@@ -5,6 +5,8 @@ type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
 fn kind(op: &FileOperation) -> &'static str {
     use FileOperation::*;
     match op {
+        PackZip(_) => "Create ZIP",
+        UnpackZip(_) => "Extract ZIP",
         Retry(_) => "Retry copy",
         Create { .. } => "Create",
         CopyPaths(..) => "Copy paths",

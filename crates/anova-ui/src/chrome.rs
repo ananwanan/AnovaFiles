@@ -41,7 +41,7 @@ impl crate::Pane {
             .child(self.navigation_button(
                 "forward",
                 "→",
-                self.history.target(&Navigation::Forward).is_some(),
+                self.zip.forward() || self.history.target(&Navigation::Forward).is_some(),
                 Navigation::Forward,
                 t,
                 cx,
@@ -172,6 +172,12 @@ pub(crate) fn command_bar(
         .border_b_1()
         .border_color(t.border)
         .children(crate::commands::TOOLS.map(|label| crate::commands::command_button(label, t, cx)))
+        .when(!dual, |d| {
+            d.children(
+                ["Create ZIP", "Extract ZIP"]
+                    .map(|label| crate::commands::command_button(label, t, cx)),
+            )
+        })
         .when(dual, |d| {
             d.children(
                 ["Copy across", "Move across"]

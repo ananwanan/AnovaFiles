@@ -68,3 +68,36 @@ fn cancellation_drops_partial_catalog() {
         ));
     }
 }
+
+#[test]
+fn replacement_and_removal_invalidate_snapshot() {
+    use anova_fs::archive::Snapshot;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("test.zip");
+    std::fs::write(&path, ZIP).unwrap();
+    let s = Snapshot::open(&path, || false).unwrap();
+    s.validate().unwrap();
+    std::fs::rename(&path, tmp.path().join("old.zip")).unwrap();
+    assert!(matches!(s.validate(), Err(SourceUnavailable(_))));
+    std::fs::write(&path, ZIP).unwrap();
+    assert!(matches!(s.validate(), Err(SourceChanged)));
+}
+
+#[test]
+fn path_budget() {
+    let at = ZIP.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    for (name, pass) in [
+        (vec![65; 4096], true),
+        (vec![65; 4097], false),
+        ("x/".repeat(127).into_bytes(), true),
+        ("x/".repeat(128).into_bytes(), false),
+    ] {
+        let mut bytes = ZIP.to_vec();
+        let len = name.len();
+        bytes[at + 28..at + 30].copy_from_slice(&(len as u16).to_le_bytes());
+        bytes.splice(at + 46..at + 56, name);
+        let pos = bytes.len() - 29 + 12;
+        bytes[pos..pos + 4].copy_from_slice(&((pos - 12 - at) as u32).to_le_bytes());
+        assert_eq!(probe_zip(Cursor::new(bytes), || false).is_ok(), pass);
+    }
+}
