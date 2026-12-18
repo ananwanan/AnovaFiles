@@ -1,4 +1,4 @@
-# M8 archive acceptance | blocked on disk exhaustion
+# M8 archive acceptance | accepted for the documented Windows ZIP subset
 
 ## Merge verification
 
@@ -30,14 +30,15 @@ These runs predate the local validation changes below.
   as described below. M8 requires containment and responsiveness evidence
   without prescribing exhaustive scheduling or a specific tracing tool.
 
-### Open M8.2 check
+### M8.2 disk exhaustion
 
 M8.2 explicitly requires exercising disk exhaustion. PASS injected
-ERROR_DISK_FULL at sync for both operations. This happens after payload
-writes succeed and leaves allocation failure during a write unverified.
-BLOCKED real exhaustion. No disposable low-space drive is mounted and
-the current token has deny-only Administrators membership and lacks
-SeManageVolumePrivilege. Do not fill a working drive.
+ERROR_DISK_FULL at sync for both operations. PASS real exhaustion on the maintainer-provided T: NTFS volume
+(103804928 bytes). A temporary 60 MiB reservation left 26689536 bytes
+free. Both creation and extraction failed with OS error 112 and passed
+all integrity and cleanup assertions. After removing the reservation,
+zip_round_trip_and_refusal passed with TEMP and TMP on T:. Only System
+Volume Information remained. This supersedes earlier NOT RUN entries.
 
 Mount an isolated, uncompressed disposable NTFS volume with 20 to 28 MiB
 free and keep TEMP on a different drive. In PowerShell, substitute its
@@ -50,7 +51,10 @@ $env:M8_DISPOSABLE_VOLUME = 'X:\'
 cargo test -p anova-fs --locked --test operations zip_real_disk_full -- --ignored --exact
 ```
 
-Record the volume and test result before advancing to M9.1.
+DEFERRED BY MAINTAINER to M10: per-frame ETW (BLOCKED by trace
+permissions) and exhaustive hostile filesystem races (NOT RUN).
+Sampled latency cannot establish frame pacing and deterministic races
+cannot exclude every interleaving. See Interaction probes for reproduction.
 
 M7.4 remains deferred by maintainer decision. Base 52efb1a is the
 [M7.6 delivery](https://github.com/ananwanan/AnovaFiles/actions/runs/50322301119).
