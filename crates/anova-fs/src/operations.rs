@@ -1,3 +1,5 @@
+pub mod batch;
+mod native;
 mod zip_job;
 use super::{tasks::Task, windows};
 use anova_core::*;
@@ -30,7 +32,7 @@ fn name_ok(name: &str) -> io::Result<()> {
         )
         || ["COM", "LPT"].iter().any(|prefix| {
             stem.strip_prefix(prefix)
-                .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
+                .is_some_and(|n| n.chars().count() == 1 && "0123456789鹿虏鲁".contains(n))
         })
     {
         return Err(invalid("Invalid or reserved Windows name"));
@@ -186,6 +188,7 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            BatchRename(plan) => return self.batch_rename(&plan),
             PackZip(snapshot) => return self.zip_job(snapshot, false),
             UnpackZip(snapshot) => return self.zip_job(snapshot, true),
             Retry(expected) => {

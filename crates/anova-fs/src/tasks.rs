@@ -5,6 +5,8 @@ type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
 fn kind(op: &FileOperation) -> &'static str {
     use FileOperation::*;
     match op {
+        BatchRename(plan) if plan.undo => "Undo batch rename",
+        BatchRename(_) => "Batch rename",
         PackZip(_) => "Create ZIP",
         UnpackZip(_) => "Extract ZIP",
         Retry(_) => "Retry copy",
@@ -310,6 +312,7 @@ impl Operations {
                 effects: vec![],
                 errors: vec![],
                 select: None,
+                undo_batch: None,
                 clipboard_version: 0,
                 clipboard: None,
             };
@@ -367,6 +370,7 @@ impl<'a> Task<'a> {
                 effects: vec![],
                 errors: vec![],
                 select: None,
+                undo_batch: None,
                 clipboard_version: 0,
                 clipboard: None,
             },
@@ -384,6 +388,10 @@ impl<'a> Task<'a> {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn cancellation(&self) -> Cancel {
+        self.cancel.clone()
+    }
     pub fn cancelled(&self) -> bool {
         self.cancel.requested()
     }
