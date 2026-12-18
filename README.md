@@ -8,19 +8,20 @@ for measured results and known limitations.
 
 **Ctrl+Shift+F** opens advanced search. Leave the root blank for the current
 folder or enter an absolute folder or drive such as `D:\`. Toggle **Tree**
-to **Folder only** to skip descendants. Press Enter in Filename or click
+to **Folder only** to skip descendants. Press Enter in any search field or click
 **Search**. **Stop** keeps results already delivered. **Close** or F5
 returns to browsing. **Ctrl+F** still filters the displayed list.
 
 By default a name contains the typed text, ignoring case. **Case** makes
 matching case-sensitive. **Glob** matches the whole filename with `*` for
 any sequence and `?` for one character. For example, try `report-??.csv`.
-Use **All** to cycle files and folders. Extension takes one suffix. Size
+Use **All** to cycle files and folders. Extension takes one suffix such as txt or .txt. Use Filename with Glob
+for `*.txt` or `*.tar.gz`. Invalid filters keep the previous results. Size
 limits are inclusive bytes for files. Dates include both UTC days. Set
 Show hidden files before searching to enter hidden folders.
 
 The status line describes the submitted search. Editing fields does not
-change the current results until Search. Select a row for **Locate** or
+change the current results until Search. **Locate** opens the parent and selects the hit if still visible. Select a row for
 **Copy paths**, or use the usual file commands and Space for Quick Look.
 Stop or finish before renaming or deleting. Paste and New still target
 the browsing directory. A search is a snapshot. Rerun it after external

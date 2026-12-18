@@ -78,3 +78,19 @@ channel. The script uses contiguous loading frames through the first ready
 projection of the expected size. It uses rounded ranks on sorted intervals.
 Dropped samples, asynchronous callbacks and idle gaps can distort these
 numbers. They measure render calls, not GPU presentation times.
+
+## M7.6 interaction trial
+
+In a fresh PowerShell with the default app window size at 125% scale,
+build Release and run the following on an unlocked desktop with Python,
+Pillow and psutil. The trial uses its own temporary session and files.
+It overwrites only the closeout screenshots in this directory.
+
+```powershell
+$env:M7_CLOSEOUT = "1"
+try { python docs/validation/m7/desktop.py } finally { Remove-Item Env:M7_CLOSEOUT }
+```
+
+Inspect the five captures. Expect two needle.txt rows under different
+parents, the same rows after invalid input, a completed search after
+correction, selection in the chosen parent and matching Quick Look text.
