@@ -17,7 +17,7 @@ pub struct Form {
     glob: bool,
     kind: Option<bool>,
     notice: String,
-    _enter: gpui::Subscription,
+    _enter: [gpui::Subscription; 7],
 }
 pub struct Results {
     pub root: PathBuf,
@@ -40,15 +40,20 @@ impl Form {
             "To YYYY-MM-DD",
         ]
         .map(|h| cx.new(|cx| InputState::new(w, cx).placeholder(h)));
-        let enter = cx.subscribe_in(&fields[0], w, |s, _, e, w, cx| {
-            if matches!(e, InputEvent::PressEnter { .. }) {
-                let pane = s.id;
-                cx.on_next_frame(w, move |s, w, cx| {
-                    if s.id == pane && s.find.fields[0].read(cx).focus_handle(cx).is_focused(w) {
-                        s.find_action("Search", w, cx)
-                    }
-                });
-            }
+        let enter = std::array::from_fn(|index| {
+            cx.subscribe_in(&fields[index], w, move |s, _, e, w, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    let pane = s.id;
+                    cx.on_next_frame(w, move |s, w, cx| {
+                        if s.id == pane
+                            && s.find.owner == Some(pane)
+                            && s.find.fields[index].read(cx).focus_handle(cx).is_focused(w)
+                        {
+                            s.find_action("Search", w, cx)
+                        }
+                    });
+                }
+            })
         });
         let lane = Lane::spawn(anova_fs::recursive::Recursive)
             .map(|(lane, events)| {
@@ -96,9 +101,6 @@ impl Form {
         } else {
             PathBuf::from(path)
         };
-        if !root.is_absolute() {
-            return Err("Use an absolute root".into());
-        }
         let number = |v: String| {
             (!v.is_empty())
                 .then(|| v.parse::<u64>().map_err(|_| "Invalid byte count"))
@@ -232,6 +234,7 @@ impl Shell {
         let query = self
             .find
             .query(self.history.current(), self.options.show_hidden, cx)?;
+        query.validate()?;
         let root = match &query.scope {
             SearchScope::Tree(p) | SearchScope::Directory(p) => p,
         };
@@ -320,14 +323,15 @@ impl Shell {
                 }
             }
             "Locate" => {
-                if let Some(path) = self
-                    .selection
-                    .single()
-                    .and_then(|f| f.id.0.parent())
-                    .map(PathBuf::from)
+                if self.results.is_some()
+                    && let Some(hit) = self.selection.single()
+                    && let Some(parent) = hit.id.0.parent()
                 {
+                    let parent = Location(parent.to_owned());
+                    let path = hit.id.0.clone();
                     self.find.owner = None;
-                    self.navigate(Navigation::Open(Location(path)), cx)
+                    self.navigate(Navigation::Open(parent), cx);
+                    self.select = Some(path);
                 } else {
                     self.find.notice = "Select one result".into()
                 }

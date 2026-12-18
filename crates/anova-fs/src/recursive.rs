@@ -54,14 +54,9 @@ impl SearchProvider for Recursive {
             SearchScope::Directory(p) => (p, false),
         };
         let o = &q.options;
-        if !root.is_absolute()
-            || q.pattern.len() > 1024
-            || o.extension.as_ref().is_some_and(|e| e.len() > 255)
-            || o.min_size.zip(o.max_size).is_some_and(|(a, b)| a > b)
-            || o.after.zip(o.before).is_some_and(|(a, b)| a > b)
-        {
+        if let Err(reason) = q.validate() {
             return Err(SearchError::new(
-                "Invalid search bounds or root",
+                reason,
                 Some(root.clone()),
                 io::ErrorKind::InvalidInput.into(),
             ));
