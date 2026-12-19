@@ -59,6 +59,26 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             (folder / name / "child").write_bytes(b"child")
         else:
             (folder / name).write_bytes(name.encode())
+    extra = os.getenv("M9_EXTRA")
+    if extra:
+        assert extra in ("large", "manifest", "replace", "preview")
+        assert dpi == 192 and count == 4 and not os.getenv("M9_RECYCLE")
+        report = root / "out.json"
+        if extra in ("large", "replace"):
+            with (folder / "large.bin").open("wb") as handle:
+                handle.truncate(4294967297)
+        if extra == "manifest":
+            import hashlib
+            digest = hashlib.sha256(b"README").hexdigest()
+            outside = root / "other"
+            outside.mkdir()
+            (outside / "README").write_bytes(b"README")
+            junction = folder / "junction"
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(outside)], check=True)
+            manifest = folder / "list.sha256"
+            manifest.write_text(chr(10).join(
+                digest + " *" + name for name in
+                ["README", "junction/README", "../outside", "missing"]), encoding="utf-8-sig")
     recycle_trial = os.getenv("M9_RECYCLE")
     if recycle_trial:
         assert dpi == 192 and count == 4 and not os.getenv("M9_TOOLS")
@@ -140,6 +160,62 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         assert u.GetDpiForWindow(hwnd) == dpi
         u.ShowWindow(hwnd, 3)
         time.sleep(1 if count < 1000 else 3)
+        if extra:
+            rect = w.RECT()
+            u.GetClientRect(hwnd, c.byref(rect))
+            assert (rect.right, rect.bottom) == (2048, 1395)
+
+            def enter(path):
+                click(240, 178)
+                keys(17, 65)
+                time.sleep(.25)
+                for char in str(path):
+                    u.SendMessageW(hwnd, 0x102, ord(char), 1)
+                time.sleep(.3)
+
+            click(508, 116)
+            time.sleep(.5)
+            if extra == "manifest":
+                enter(manifest)
+                click(180, 214)
+            else:
+                click(49, 214)
+                time.sleep(.4)
+                if extra == "large":
+                    snap("progress")
+                    click(274, 31)
+                    time.sleep(.55)
+                    snap("cancelled")
+                    click(49, 214)
+                    time.sleep(7)
+                if extra == "replace":
+                    click(170, 253)
+                    time.sleep(4)
+                if extra == "preview":
+                    time.sleep(.5)
+                    click(510, 253)
+                    time.sleep(.8)
+                    snap("quick")
+                    keys(27)
+            time.sleep(.9)
+            snap(extra)
+            enter(report)
+            click(250, 214)
+            wait(report.exists, 4)
+            rows = json.loads(report.read_text(encoding="utf-8"))
+            if extra == "manifest":
+                assert sum(r["status"] == "SHA256 Matched" for r in rows) == 1
+                assert any("reparse" in r["status"].lower() for r in rows)
+                assert len(rows) == 4 and sum(not r["digest"] for r in rows) == 3
+                assert (outside / "README").read_bytes() == b"README"
+            elif extra == "large":
+                assert any(r["logical"] == 4294967297 and len(r["digest"]) == 64 for r in rows)
+            elif extra == "replace":
+                assert len(rows) == 5 and not any(r["digest"] for r in rows)
+            else:
+                assert len(rows) == 4
+            print("PASS", extra, proc.memory_info().peak_wset)
+            raise SystemExit(0)
         if recycle_trial:
             rect = w.RECT()
             u.GetClientRect(hwnd, c.byref(rect))

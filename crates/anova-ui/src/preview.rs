@@ -546,6 +546,10 @@ impl Shell {
                 }
             },
         };
+        #[cfg(windows)]
+        if self.tools.active {
+            return div().flex().flex_1().min_h_0().child(panel);
+        }
         div()
             .flex()
             .flex_shrink_0()
