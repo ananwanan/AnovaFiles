@@ -16,3 +16,4 @@ pub mod preview;
 pub mod rename;
 pub mod search;
 pub use batch::*;
+pub mod tools;
