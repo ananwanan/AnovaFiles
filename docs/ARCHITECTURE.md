@@ -512,3 +512,30 @@ rollback normally removes the journal. Partial rollback preserves it.
 4. Verify names, contents and identities before archiving the journal.
    Startup never replays it or deletes orphans. This is best-effort recovery
    without a power-loss or multi-file atomicity guarantee.
+
+## M9 native tools
+
+Core validates digests, relative manifest entries and duplicate filters.
+The Windows adapter opens components relative to pinned local directory
+handles and rejects reparse points. It uses ordered iterative traversal,
+file ID and timestamp snapshots and a bounded streaming buffer. Duplicate
+detection drops unique sizes, hashes candidates with SHA256 and partitions
+each bucket by comparing bytes to representatives. Hard-link aliases are
+excluded. Review and execution compare again and hold the retained file
+open across the Shell recycling request. The target must be released for
+the path-based Shell call, leaving a replacement race. No permanent fallback.
+
+Directory totals aggregate in reverse traversal order. Logical bytes count
+each name. The first ordered path for a physical ID gets its reported
+FileStandardInfo allocation, including sparse or compressed storage where
+reported. Unknown allocation propagates up. Excluded entries, inaccessible
+paths, metadata, compression and volume accounting can produce gaps.
+Drive capacity is separate from scanned totals. Reports use a temporary
+sibling and no-clobber publication.
+
+A single GPUI background job per shell owns scan work. A one-slot channel
+coalesces status and an atomic flag requests cancellation. Hide resumes
+the same session on reopen. Concurrent replacement is disabled. Final
+results are virtualized but resident in memory. The strip treemap renders
+up to 48 entries of at least one percent each. The task center displays
+this job separately from the M5 mutation queue and persistent history.

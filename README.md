@@ -277,3 +277,34 @@ See the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
 ## License
 
 See [LICENSE](LICENSE).
+
+## Advanced tools on Windows
+
+Choose **Tools** in the toolbar or context menu of a local drive folder.
+With no selection the scope is the current folder. Toggle Current to override a
+selection, and Recursive, Hidden and System to change traversal. Hide preserves
+the session. Tasks (Ctrl+J) shows the latest status and offers cancellation.
+Batch Rename retains Ctrl+Alt+R. See [M9 evidence](docs/milestones/M9-REPORT.md).
+
+- **Calculate** streams SHA256 by default. Toggle CRC32, MD5 and SHA1 (legacy),
+  SHA512 or BLAKE3 for a single pass. Verify takes a hex digest and one
+  algorithm. Manifest takes an absolute manifest path. Choose one algorithm
+  for GNU hex followed by two spaces or a space and star. BSD entries such
+  as `CRC32 (file.txt) = 352441c2` specify their algorithm. Use UTF-8,
+  optional BOM, LF or CRLF, up to 8 MiB. Paths are relative to the manifest's
+  parent. Duplicate path/algorithm pairs fail. Escaped GNU names are unsupported.
+- **Find Duplicates** accepts a blank field or filters such as
+  `min=1;max=1048576;include=*.txt;exclude=temp*`. Empty files are included
+  by default. Select a verified row to see marking helpers. Keep first,
+  newest or oldest marks other independent files. Review marked checks the
+  files again. Confirm marked requests Windows recycling. Recycle one has
+  separate confirmation. Rescan after changes or partial failures.
+- **Disk Usage** takes a blank field for the current scope or an absolute
+  local path. Click a strip to select, double-click a directory or choose
+  Drill to descend, and use Parent to go back. Allocated switches accounting.
+  All sizes mixes directory totals and files, so do not sum that view.
+  Filter matches path substrings. Files, Folders and Extensions show ranked views.
+- **Export** takes an absolute new filename ending in lowercase .json or
+  .csv for the visible results. Other suffixes write BSD checksums when the
+  output folder contains the inputs. Existing files are refused. Clear
+  the shared input before switching tools. Copy all has an 8 MiB limit.
