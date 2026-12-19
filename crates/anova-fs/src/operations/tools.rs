@@ -529,3 +529,67 @@ impl Job {
         crate::windows::shell(&target.path, true)
     }
 }
+impl Job {
+    pub fn usage(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
+        let mut rows = self.scan(roots)?;
+        let mut dirs = BTreeMap::new();
+        let mut ids = HashSet::new();
+        self.report("Aggregating storage".into());
+        for (i, r) in rows.iter_mut().enumerate() {
+            self.check()?;
+            if r.directory() {
+                dirs.insert(r.path.clone(), i);
+            } else if let Some(info) = r.info {
+                if !ids.insert(info.id) {
+                    r.allocated = Some(0);
+                    r.detail = "Hard link • counted elsewhere".into()
+                }
+            }
+        }
+        for i in (0..rows.len()).rev() {
+            self.check()?;
+            let (before, after) = rows.split_at_mut(i);
+            let child = &mut after[0];
+            if child.directory() {
+                child.detail = format!("{} files • {} folders", child.files, child.dirs)
+            }
+            if let Some(&parent) = child.path.parent().and_then(|p| dirs.get(p)) {
+                let Some(r) = before.get_mut(parent) else {
+                    continue;
+                };
+                r.size = r.size.saturating_add(child.size);
+                r.files = r.files.saturating_add(child.files);
+                r.dirs = r
+                    .dirs
+                    .saturating_add(child.dirs)
+                    .saturating_add(u64::from(child.directory()));
+                r.allocated = r
+                    .allocated
+                    .zip(child.allocated)
+                    .and_then(|(a, b)| a.checked_add(b));
+            }
+        }
+        Ok(rows)
+    }
+    pub fn view(
+        &self,
+        rows: &[Row],
+        folder: Option<&Path>,
+        allocated: bool,
+        filter: &str,
+    ) -> io::Result<Vec<Row>> {
+        let mut view = vec![];
+        let filter = filter.to_lowercase();
+        for r in rows {
+            self.check()?;
+            if folder.is_none_or(|p| r.path.parent() == Some(p))
+                && (filter.is_empty() || r.path.to_string_lossy().to_lowercase().contains(&filter))
+            {
+                view.push(r.clone())
+            }
+        }
+        view.sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
+        self.check()?;
+        Ok(view)
+    }
+}

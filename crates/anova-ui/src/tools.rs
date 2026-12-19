@@ -26,6 +26,10 @@ pub struct Tools {
     rows: Arc<Vec<Row>>,
     index: usize,
     confirm: Option<usize>,
+    all: Arc<Vec<Row>>,
+    folder: Option<std::path::PathBuf>,
+    allocated: bool,
+    total: u128,
     current: bool,
 }
 impl Drop for Tools {
@@ -48,6 +52,10 @@ impl Tools {
             rows: Default::default(),
             index: 0,
             confirm: None,
+            all: Default::default(),
+            folder: None,
+            total: 0,
+            allocated: false,
             current: false,
         }
     }
@@ -135,6 +143,25 @@ impl Shell {
                 let (tx, rx) = async_channel::bounded(1);
                 job.progress = Some(tx);
                 let old = t.rows.clone();
+                let mut all = t.all.clone();
+                let mut location = t.folder.clone();
+                let mut allocated = t.allocated;
+                if label == "Drill" {
+                    let Some(row) = old.get(index).filter(|r| r.directory()) else {
+                        return;
+                    };
+                    location = Some(row.path.clone())
+                }
+                if label == "Parent" {
+                    location = location.and_then(|p| p.parent().map(|x| x.to_owned()))
+                }
+                if label == "All sizes" {
+                    location = None
+                }
+                if label == "Allocated" {
+                    allocated = !allocated
+                }
+
                 t.running = true;
                 t.status = format!("{label} • Starting");
                 cx.spawn(async move |shell, cx| {
@@ -144,7 +171,33 @@ impl Shell {
                         } else {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
                         };
-                        match label {
+                        let result = (|| match label {
+                            "Disk Usage" => {
+                                let roots = if job.argument.is_empty() {
+                                    roots
+                                } else {
+                                    vec![job.argument.clone().into()]
+                                };
+                                let rows = job.usage(roots)?;
+                                location = if rows.first().is_some_and(|r| {
+                                    r.directory()
+                                        && rows.iter().all(|x| x.path.starts_with(&r.path))
+                                }) {
+                                    Some(rows[0].path.clone())
+                                } else {
+                                    None
+                                };
+                                all = Arc::new(rows);
+                                job.view(&all, location.as_deref(), allocated, "").map(Some)
+                            }
+                            "Drill" | "Parent" | "Allocated" | "Filter" | "All sizes" => job
+                                .view(
+                                    &all,
+                                    location.as_deref(),
+                                    allocated,
+                                    if label == "Filter" { &job.argument } else { "" },
+                                )
+                                .map(Some),
                             "Find Duplicates" => job.duplicates(roots).map(Some),
                             "Confirm recycle" => {
                                 job.recycle_one(&old, index)?;
@@ -162,7 +215,13 @@ impl Shell {
                                 job.checksums(roots, label == "Manifest").map(Some)
                             }
                             _ => Err(std::io::Error::other("Unknown tool")),
-                        }
+                        })();
+                        let total = result
+                            .as_ref()
+                            .ok()
+                            .and_then(|r| r.as_ref())
+                            .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
+                        (result, all, location, allocated, total)
                     });
                     while let Ok(msg) = rx.recv().await {
                         if shell
@@ -178,12 +237,31 @@ impl Shell {
                             .timer(std::time::Duration::from_millis(80))
                             .await;
                     }
-                    let result = worker.await;
+                    let (result, all, location, allocated, total) = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         let t = &mut s.tools;
                         t.running = false;
                         t.status = match result {
                             Ok(Some(rows)) => {
+                                let usage = matches!(
+                                    label,
+                                    "Disk Usage"
+                                        | "Drill"
+                                        | "Parent"
+                                        | "Allocated"
+                                        | "Filter"
+                                        | "All sizes"
+                                );
+                                let previous = std::mem::replace(
+                                    &mut t.all,
+                                    if usage { all } else { Arc::default() },
+                                );
+                                cx.background_executor()
+                                    .spawn(async move { drop(previous) })
+                                    .detach();
+                                t.folder = if usage { location } else { None };
+                                t.allocated = allocated;
+                                t.total = total;
                                 let msg = format!("{label} • {} rows", rows.len());
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
                                 cx.background_executor()
@@ -216,11 +294,69 @@ impl Shell {
 .child(bar().child(div().text_size(Tokens::HEADING).child("Tools")).child(control("Batch Rename",false)).child(control("Hide",false)).child(control("Cancel scan",false)))
 .child(bar().child(control("Current",state.current||self.selection.count()==0)).child(control("Recursive",!state.job.shallow)).child(control("Hidden",state.job.hidden)).child(control("System",state.job.system)).child(if state.current||self.selection.count()==0{self.history.current().map(|x|x.0.display().to_string()).unwrap_or_default()}else{format!("{} selected",self.selection.count())}))
 .child(bar().children(ALG.into_iter().enumerate().map(|(i,a)|control(a,state.job.algorithms[i]))))
-.child(div().text_color(t.muted).child("Expected digest or absolute path • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
+.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
 .child(Input::new(&state.field).small())
 .child(bar().children(["Calculate","Verify","Manifest","Export","Copy hash","Copy line","Copy path","Copy size"].map(|l|control(l,false))))
-.child(bar().child(control("Find Duplicates",false)).child(control(if state.confirm==Some(state.index){"Confirm recycle"}else{"Recycle one"},state.confirm.is_some())))
+.child(bar().child(control("Find Duplicates",false)).child(control("Disk Usage",false)).child(control(if state.confirm==Some(state.index){"Confirm recycle"}else{"Recycle one"},state.confirm.is_some())))
 .child(div().text_color(t.accent).child(state.status.clone()));
+        if !state.all.is_empty() {
+            root = root.child(
+                bar()
+                    .child(control("Allocated", state.allocated))
+                    .children(["Drill", "Parent", "All sizes", "Filter"].map(|l| control(l, false)))
+                    .child(
+                        state
+                            .folder
+                            .as_ref()
+                            .map_or("All levels".into(), |p| p.display().to_string()),
+                    ),
+            );
+            if state.folder.is_some() && state.total > 0 {
+                let mut map = div().flex().w_full().h_20().bg(t.panel);
+                let mut used = 0;
+                for (i, r) in state.rows.iter().take(48).enumerate() {
+                    let n = weight(r, state.allocated);
+                    let ratio = n as f32 / state.total as f32;
+                    if ratio < 0.01 {
+                        break;
+                    }
+                    used += n;
+                    map = map.child(
+                        div()
+                            .id(("tile", i))
+                            .w(gpui::relative(ratio))
+                            .h_full()
+                            .overflow_hidden()
+                            .bg(if i == state.index {
+                                t.selection
+                            } else if i % 2 == 0 {
+                                t.surface
+                            } else {
+                                t.border
+                            })
+                            .border_1()
+                            .border_color(t.canvas)
+                            .hover(|d| d.bg(t.hover))
+                            .on_click(cx.listener(move |s, e: &gpui::ClickEvent, w, cx| {
+                                s.tools.index = i;
+                                if e.click_count() == 2 {
+                                    s.tool("Drill", w, cx)
+                                }
+                                cx.notify()
+                            }))
+                            .child(format!(
+                                "{:.1}% {}",
+                                100. * ratio,
+                                r.path.file_name().unwrap_or_default().to_string_lossy()
+                            )),
+                    )
+                }
+                if used < state.total {
+                    map = map.child(format!("Other {} B", state.total - used))
+                }
+                root = root.child(map)
+            }
+        }
         if let Some(r) = state.rows.get(state.index) {
             root = root.child(div().bg(t.panel).p_2().child(format!(
                 "{}   {}   {}",
@@ -253,7 +389,11 @@ impl Shell {
                                     }))
                                     .child(format!(
                                         "{}   •   {} B   •   {}   •   {}",
-                                        r.detail,
+                                        format_args!(
+                                            "{} • allocated {} B",
+                                            r.detail,
+                                            r.allocated.map_or("?".into(), |n| n.to_string())
+                                        ),
                                         r.size,
                                         r.path.display(),
                                         r.digest
@@ -267,4 +407,12 @@ impl Shell {
         )
         .into_any_element()
     }
+}
+
+fn weight(r: &Row, allocated: bool) -> u128 {
+    (if allocated {
+        r.allocated.unwrap_or_default()
+    } else {
+        r.size
+    }) as u128
 }
