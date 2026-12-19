@@ -149,3 +149,24 @@ fn manifest_boundaries() {
     assert!(j.checksums(vec![], true).is_err());
     assert_eq!(fs::read(sentinel).unwrap(), b"abc");
 }
+
+#[test]
+fn marked_cleanup_preflight() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["a", "b", "c"] {
+        fs::write(tmp.path().join(name), b"same").unwrap()
+    }
+    let j = Job::default();
+    let rows = j.duplicates(vec![tmp.path().into()]).unwrap();
+    for mode in ["Keep first", "Keep oldest", "Keep newest", "Invert"] {
+        let marked = j.mark(&rows, mode, 0).unwrap();
+        assert_eq!(j.recycle_marked(&marked, false).unwrap(), 2);
+        assert_eq!(marked.iter().filter(|r| !r.marked).count(), 1);
+    }
+    let mut unsafe_plan = rows;
+    for r in &mut unsafe_plan {
+        r.marked = true
+    }
+    assert!(j.recycle_marked(&unsafe_plan, false).is_err());
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3);
+}

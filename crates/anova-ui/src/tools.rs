@@ -26,6 +26,7 @@ pub struct Tools {
     rows: Arc<Vec<Row>>,
     index: usize,
     confirm: Option<usize>,
+    bulk: bool,
     all: Arc<Vec<Row>>,
     folder: Option<std::path::PathBuf>,
     allocated: bool,
@@ -52,6 +53,7 @@ impl Tools {
             rows: Default::default(),
             index: 0,
             confirm: None,
+            bulk: false,
             all: Default::default(),
             folder: None,
             total: 0,
@@ -67,6 +69,7 @@ impl Shell {
         let selection = self.selection.snapshot();
         let empty = self.selection.count() == 0;
         let t = &mut self.tools;
+        let bulk = std::mem::take(&mut t.bulk);
         let confirm = t.confirm.take();
         let index = t.index;
         match label {
@@ -113,6 +116,7 @@ impl Shell {
                     t.status = "Select an independent verified duplicate".into()
                 }
             }
+            "Confirm marked" if !bulk => (),
             "Confirm recycle" if confirm != Some(index) => (),
             "Current" => t.current = !t.current,
             "Recursive" => t.job.shallow = !t.job.shallow,
@@ -166,8 +170,16 @@ impl Shell {
                         } else {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
                         };
+                        let mut count = 0;
                         let mut copy = None;
                         let result = (|| match label {
+                            "Review marked" | "Confirm marked" => {
+                                let execute = label == "Confirm marked";
+                                count = job.recycle_marked(&old, execute)?;
+                                Ok(execute.then(Vec::new))
+                            }
+                            "Keep first" | "Keep newest" | "Keep oldest" | "Toggle" | "Clear"
+                            | "Invert" => job.mark(&old, label, index).map(Some),
                             "Copy all" => {
                                 copy = Some(job.copy_lines(&old)?);
                                 Ok(None)
@@ -184,6 +196,7 @@ impl Shell {
                                 let rows = job.usage(roots)?;
                                 location = if rows.first().is_some_and(|r| {
                                     r.directory()
+                                        && r.path.parent().is_some()
                                         && rows.iter().all(|x| x.path.starts_with(&r.path))
                                 }) {
                                     Some(rows[0].path.clone())
@@ -244,7 +257,9 @@ impl Shell {
                             .ok()
                             .and_then(|r| r.as_ref())
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
-                        (result, all, location, allocated, total, problems, copy)
+                        (
+                            result, all, location, allocated, total, problems, copy, count,
+                        )
                     });
                     while let Ok(msg) = rx.recv().await {
                         if shell
@@ -260,7 +275,8 @@ impl Shell {
                             .timer(std::time::Duration::from_millis(80))
                             .await;
                     }
-                    let (result, all, location, allocated, total, problems, copy) = worker.await;
+                    let (result, all, location, allocated, total, problems, copy, count) =
+                        worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         let t = &mut s.tools;
                         if let Some(text) = copy {
@@ -299,8 +315,14 @@ impl Shell {
                                 cx.background_executor()
                                     .spawn(async move { drop(old) })
                                     .detach();
-                                t.index = 0;
+                                t.index = if label == "Toggle" { index } else { 0 };
                                 msg
+                            }
+                            Ok(None) if label == "Review marked" => {
+                                t.bulk = true;
+                                format!(
+                                    "Recycle {count} marked files? Review paths before confirming."
+                                )
                             }
                             Ok(None) => format!("{label} complete"),
                             Err(e) => e.to_string(),
@@ -337,11 +359,13 @@ impl Shell {
             match e.keystroke.key.as_str() {
                 "escape" => s.tool("Hide", w, cx),
                 "up" => {
+                    s.tools.bulk = false;
                     s.tools.confirm = None;
                     s.tools.index = s.tools.index.saturating_sub(1);
                     cx.notify()
                 }
                 "down" => {
+                    s.tools.bulk = false;
                     s.tools.confirm = None;
                     s.tools.index = (s.tools.index + 1).min(s.tools.rows.len().saturating_sub(1));
                     cx.notify()
@@ -407,16 +431,30 @@ impl Shell {
                     .child(control("Disk Usage", false))
                     .child(control("Open", false))
                     .child(control("Show folder", false))
-                    .child(control(
-                        if state.confirm == Some(state.index) {
-                            "Confirm recycle"
-                        } else {
-                            "Recycle one"
-                        },
-                        state.confirm.is_some(),
-                    )),
+                    .child(control("Recycle one", false))
+                    .when(state.confirm == Some(state.index), |b| {
+                        b.child(control("Confirm recycle", true))
+                    }),
             )
             .child(div().text_color(t.accent).child(state.status.clone()));
+        if state.rows.get(state.index).is_some_and(|r| r.group > 0) || state.bulk {
+            root = root.child(
+                bar()
+                    .children(
+                        [
+                            "Keep first",
+                            "Keep newest",
+                            "Keep oldest",
+                            "Toggle",
+                            "Clear",
+                            "Invert",
+                        ]
+                        .map(|l| control(l, false)),
+                    )
+                    .child(control("Review marked", false))
+                    .when(state.bulk, |b| b.child(control("Confirm marked", true))),
+            )
+        }
         if !state.all.is_empty() {
             root = root.child(
                 bar()
@@ -490,7 +528,11 @@ impl Shell {
             root = root.child(div().bg(t.panel).p_2().child(format!(
                 "{}   {}   {}",
                 r.path.display(),
-                r.detail,
+                format_args!(
+                    "{} • modified (Windows ticks) {:?}",
+                    r.detail,
+                    r.info.map(|s| s.modified)
+                ),
                 r.digest
             )))
         }
@@ -512,6 +554,7 @@ impl Shell {
                                     .hover(|d| d.bg(t.hover))
                                     .when(i == s.tools.index, |d| d.bg(t.selection))
                                     .on_click(cx.listener(move |s, _, _, cx| {
+                                        s.tools.bulk = false;
                                         s.tools.confirm = None;
                                         s.tools.index = i;
                                         cx.notify()
@@ -519,7 +562,8 @@ impl Shell {
                                     .child(format!(
                                         "{}   •   {} B   •   {}   •   {}",
                                         format_args!(
-                                            "{} • allocated {} B",
+                                            "{}{} • allocated {} B",
+                                            if r.marked { "[Recycle] " } else { "" },
                                             r.detail,
                                             r.allocated.map_or("?".into(), |n| n.to_string())
                                         ),

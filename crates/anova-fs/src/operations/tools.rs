@@ -24,6 +24,7 @@ pub struct Row {
     pub detail: String,
     pub digest: String,
     pub group: usize,
+    pub marked: bool,
     pub files: u64,
     pub dirs: u64,
 }
@@ -38,6 +39,7 @@ impl Row {
             detail: format!("Error: {e}"),
             digest: String::new(),
             group: 0,
+            marked: false,
             files: 0,
             dirs: 0,
         }
@@ -102,6 +104,7 @@ impl Job {
                     detail: String::new(),
                     digest: String::new(),
                     group: 0,
+                    marked: false,
                     files: u64::from(!dir),
                     dirs: 0,
                 });
@@ -516,6 +519,17 @@ impl Job {
                         .is_some_and(|x| x.id != info.id && x.length == info.length)
             })
             .ok_or_else(|| invalid("No retained copy"))?;
+        self.recycle_pair(target, keep, true)
+    }
+    fn recycle_pair(&self, target: &Row, keep: &Row, execute: bool) -> io::Result<()> {
+        let info = target.info.ok_or_else(|| invalid("Missing metadata"))?;
+        if target.links != 1
+            || keep
+                .info
+                .is_none_or(|s| s.id == info.id || s.length != info.length)
+        {
+            return Err(invalid("Independent copy required"));
+        }
         let _pins = native::batch_parents(
             keep.path
                 .parent()
@@ -536,7 +550,11 @@ impl Job {
         check_stamp(&b, target)?;
         drop(b);
         self.check()?;
-        crate::windows::shell(&target.path, true)
+        if execute {
+            crate::windows::shell(&target.path, true)
+        } else {
+            Ok(())
+        }
     }
 }
 impl Job {
@@ -691,5 +709,72 @@ impl Job {
         result
             .sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
         Ok(result)
+    }
+}
+
+impl Job {
+    pub fn mark(&self, rows: &[Row], mode: &str, index: usize) -> io::Result<Vec<Row>> {
+        let mut result = Vec::with_capacity(rows.len());
+        let mut keep = BTreeMap::<usize, usize>::new();
+        for (i, r) in rows.iter().enumerate() {
+            self.check()?;
+            if r.group == 0 {
+                continue;
+            }
+            let first = keep.entry(r.group).or_insert(i);
+            let date = |j: usize| rows[j].info.map(|s| s.modified);
+            if (mode == "Keep newest" && date(i) > date(*first))
+                || (mode == "Keep oldest" && date(i) < date(*first))
+            {
+                *first = i
+            }
+        }
+        let mut retained = HashSet::new();
+        for (i, r) in rows.iter().enumerate() {
+            self.check()?;
+            let mut item = r.clone();
+            item.marked = r.group != 0
+                && r.links == 1
+                && match mode {
+                    "Clear" => false,
+                    "Invert" => !r.marked,
+                    "Toggle" => r.marked ^ (i == index),
+                    _ => keep.get(&r.group) != Some(&i),
+                };
+            if !item.marked {
+                retained.insert(r.group);
+            }
+            result.push(item)
+        }
+        for (group, i) in keep {
+            if !retained.contains(&group) {
+                result[i].marked = false
+            }
+        }
+        Ok(result)
+    }
+    pub fn recycle_marked(&self, rows: &[Row], execute: bool) -> io::Result<usize> {
+        let mut retained = BTreeMap::new();
+        for r in rows {
+            self.check()?;
+            if r.group != 0 && !r.marked {
+                retained.entry(r.group).or_insert(r);
+            }
+        }
+        let mut done = 0;
+        for r in rows.iter().filter(|r| r.marked) {
+            let keep = retained
+                .get(&r.group)
+                .ok_or_else(|| invalid("No retained copy"))?;
+            self.report(format!("Checking {}", r.path.display()));
+            self.recycle_pair(r, keep, execute).map_err(|e| {
+                io::Error::other(format!("{done} processed; {}: {e}", r.path.display()))
+            })?;
+            done += 1
+        }
+        if done == 0 {
+            return Err(invalid("Mark independent copies first"));
+        }
+        Ok(done)
     }
 }
