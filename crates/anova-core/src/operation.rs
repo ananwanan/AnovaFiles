@@ -53,6 +53,7 @@ pub struct RetryCopy {
 }
 pub enum FileOperation {
     PackZip(SelectionSnapshot),
+    BatchRename(Arc<crate::BatchPlan>),
     UnpackZip(SelectionSnapshot),
     Retry(RetryCopy),
     Create {
@@ -85,6 +86,8 @@ pub struct ConflictPolicy {
 }
 #[derive(Default, Clone, Debug)]
 pub struct TaskProgress {
+    pub current: Option<PathBuf>,
+    pub restored: usize,
     pub items: usize,
     pub failed: usize,
     pub elapsed: std::time::Duration,
@@ -107,7 +110,8 @@ impl TaskProgress {
         Some(self.size?.checked_sub(self.bytes)? as f64 / self.speed()?)
     }
     pub fn succeeded(&self) -> usize {
-        self.items.saturating_sub(self.failed + self.skipped)
+        self.items
+            .saturating_sub(self.failed + self.skipped + self.restored)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +138,7 @@ pub struct TaskResult {
     pub effects: Vec<PathBuf>,
     pub errors: Vec<OperationError>,
     pub select: Option<PathBuf>,
+    pub undo_batch: Option<Arc<crate::BatchPlan>>,
     pub clipboard_version: u32,
     pub clipboard: Option<ClipboardState>,
 }

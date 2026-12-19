@@ -25,6 +25,8 @@ fn status(code: i32) -> io::Result<()> {
 pub(super) enum Mode {
     Parent,
     Source,
+    Inspect,
+    Rename,
     Stage,
     Folder,
 }
@@ -49,6 +51,8 @@ pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> 
         Mode::Parent => (0xa0, 3, FILE_OPEN, FILE_DIRECTORY_FILE),
         Mode::Source => (0x80000000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Mode::Folder => (0x100a0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
+        Mode::Inspect => (0x80, 7, FILE_OPEN, 0),
+        Mode::Rename => (0x10080, 1, FILE_OPEN, 0),
         Mode::Stage => (0xc0010000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
     };
     let mut handle = ptr::null_mut();
@@ -78,6 +82,15 @@ pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> 
 }
 pub(super) fn parents(path: &Path) -> io::Result<Vec<File>> {
     guard(path)?;
+    pin_chain(path)
+}
+pub(super) fn batch_parents(path: &Path) -> io::Result<Vec<File>> {
+    if path.parent().is_some() {
+        guard(path)?;
+    }
+    pin_chain(path)
+}
+fn pin_chain(path: &Path) -> io::Result<Vec<File>> {
     let mut parts = path.components();
     if !matches!(parts.next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))
         || parts.next() != Some(Component::RootDir)
@@ -111,6 +124,8 @@ pub(super) fn publish(file: &File, root: &File, name: &str) -> io::Result<()> {
     name_ok(name)?;
     let wide: Vec<_> = name.encode_utf16().collect();
     let bytes = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName) + wide.len() * 2;
+    // NT requires at least the padded struct size even for a one-character name.
+    let bytes = bytes.max(size_of::<FILE_RENAME_INFORMATION>());
     let mut buf = [0u64; 70];
     let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
     // SAFETY: Aligned zeroed storage fits the header and at most 255 UTF-16 units.
@@ -164,4 +179,110 @@ fn pinned_directory_cannot_be_swapped_or_redirected() {
     discard(&folder).unwrap();
     drop(folder);
     assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
+}
+
+pub(super) fn local(path: &Path) -> io::Result<()> {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return Err(invalid("Expected local drive"));
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return Err(invalid("Expected local drive"));
+    };
+    let volume = [letter as u16, 58, 92, 0];
+    // SAFETY: volume is a nul-terminated drive root.
+    if !matches!(
+        unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(volume.as_ptr()) },
+        2 | 3
+    ) {
+        return Err(invalid(
+            "Only local fixed and removable drives support batch rename",
+        ));
+    }
+    Ok(())
+}
+
+macro_rules! file_info {
+    ($file:expr,$class:ident,$ty:ty) => {{
+        let mut data = <$ty>::default();
+        // SAFETY: Each query below pairs a fixed information class with its matching
+        // initialized output structure, valid through this synchronous call.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                $file.as_raw_handle(),
+                $class,
+                (&raw mut data).cast(),
+                size_of_val(&data) as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        data
+    }};
+}
+pub(super) fn stamp(file: &File) -> io::Result<FileStamp> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FILE_ID_INFO, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    let id = file_info!(file, FileIdInfo, FILE_ID_INFO);
+    let basic = file_info!(file, FileBasicInfo, FILE_BASIC_INFO);
+    if id.FileId.Identifier == [0; 16] || basic.FileAttributes & 1024 != 0 {
+        return Err(invalid("Unreliable identity or reparse point"));
+    }
+    Ok(FileStamp {
+        id: ObjectId(id.VolumeSerialNumber, id.FileId.Identifier),
+        created: basic.CreationTime,
+        modified: basic.LastWriteTime,
+        changed: basic.ChangeTime,
+        length: file.metadata()?.len(),
+        directory: basic.FileAttributes & 16 != 0,
+    })
+}
+pub(super) fn check_case(root: &File) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_CASE_SENSITIVE_INFO, FileCaseSensitiveInfo, GetFileInformationByHandleEx,
+    };
+    if file_info!(root, FileCaseSensitiveInfo, FILE_CASE_SENSITIVE_INFO).Flags != 0 {
+        return Err(invalid("Case-sensitive directories are unsupported"));
+    }
+    Ok(())
+}
+pub(super) fn exact_name(file: &File, expected: &str) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_NONE};
+    if expected.eq_ignore_ascii_case("$Recycle.Bin")
+        || expected.eq_ignore_ascii_case("System Volume Information")
+    {
+        return Err(invalid("Protected source"));
+    }
+    let mut buffer = vec![0u16; 512];
+    let n = loop {
+        // SAFETY: The normalized name is written into a live array sized in UTF-16 units.
+        let n = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                VOLUME_NAME_NONE,
+            )
+        } as usize;
+        if n >= buffer.len() && n <= 32768 && buffer.len() == 512 {
+            buffer.resize(n + 1, 0);
+            continue;
+        }
+        break n;
+    };
+    if n == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if n >= buffer.len()
+        || !buffer[..n].rsplit(|&u| u == 92).next().is_some_and(|s| {
+            s.iter()
+                .copied()
+                .eq(std::ffi::OsStr::new(expected).encode_wide())
+        })
+    {
+        return Err(invalid("Source alias or name changed"));
+    }
+    Ok(())
 }

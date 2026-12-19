@@ -1,3 +1,5 @@
+pub mod batch;
+mod native;
 mod zip_job;
 use super::{tasks::Task, windows};
 use anova_core::*;
@@ -186,6 +188,7 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            BatchRename(plan) => return self.batch_rename(&plan),
             PackZip(snapshot) => return self.zip_job(snapshot, false),
             UnpackZip(snapshot) => return self.zip_job(snapshot, true),
             Retry(expected) => {

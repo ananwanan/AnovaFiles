@@ -1,8 +1,48 @@
 # AnovaFiles
 
-AnovaFiles is a native Windows file manager built with Rust and GPUI. [M8](docs/milestones/M8.md)
-adds ZIP browsing, extraction and creation. See the
-[acceptance report](docs/milestones/M8-REPORT.md) for tested limits.
+AnovaFiles is a native Windows file manager built with Rust and GPUI.
+[M9.1](docs/milestones/M9.md) adds batch rename on Windows.
+See [validation and limitations](docs/milestones/M9-REPORT.md).
+
+## Batch Rename
+
+Select siblings in one local folder. Press **F2** with multiple items or
+**Ctrl+Alt+R** with one or more. Single-item F2 still opens quick rename.
+The toolbar and Shift+right-click app menu also offer **Batch Rename**.
+Ctrl+Shift+R still reopens a closed tab. ZIP members, mixed folders,
+links, reparse points and case-sensitive directories are unsupported.
+
+Start with a prefix or choose a different rule. **Ctrl+N** adds a rule,
+**Ctrl+Tab** selects the next one. Reorder, disable or remove rules in
+the left panel. Up to 32 rules run top to bottom. **Filename only**
+preserves the last extension. A leading dot alone does not start an
+extension. Directory names are treated as a whole and skip extension
+edits. Positions count Unicode scalar values from zero, so a combined
+character or emoji sequence may span several positions.
+
+* Replace text once or everywhere, optionally ignoring case. Regex mode
+  uses Rust regex and supports captures such as `$1` and `${name}`.
+* Add a prefix, suffix or insertion. Trim whitespace, remove a range
+  or remove characters from either end. Change case or capitalize.
+* Number items in native path order with a signed step, width, separator
+  and position. Leave the position empty to append.
+* Use Template with Full filename, e.g. `Vacation_{index:04}.{ext}`.
+  The first JPG becomes `Vacation_0001.jpg`. The dot before an empty
+  extension disappears. Tokens include the original stem `{name}`,
+  original suffix `{ext}`, one-based `{index}`, parent folder `{parent}`
+  and UTC date `{date}` (YYYY-MM-DD). Preview freezes the names.
+
+Filter changed or conflicting rows without renumbering. Click a row for
+its full names and reason. Resolve every conflict before **Apply**
+(**Ctrl+Enter**). Escape closes the editor. Follow the job in Tasks
+(Ctrl+J) and cancel with Alt+X. Use **Ctrl+Alt+U** in the list or
+**Undo batch** in Tasks for the latest successful batch in this session.
+Clearing history discards Undo. Changed sources or occupied names can
+block Apply or Undo. No automatic overwrite or job-wide atomicity.
+
+After interruption, keep any `.anova-rename-*.tmp` files and
+`.anova-rename-*.jsonl` journal. Temporary names may contain your
+original data. Follow the [recovery steps](docs/ARCHITECTURE.md#batch-recovery).
 
 ## ZIP archives on Windows (M8)
 

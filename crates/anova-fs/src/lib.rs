@@ -122,6 +122,8 @@ mod journal;
 #[cfg(windows)]
 mod operations;
 #[cfg(windows)]
+pub use operations::batch::preview_batch;
+#[cfg(windows)]
 pub mod storage;
 #[cfg(windows)]
 mod tasks;

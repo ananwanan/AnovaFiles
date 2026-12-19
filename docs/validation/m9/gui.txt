@@ -1,0 +1,68 @@
+96-dark-4
+Peak working set 137998336
+Apply to last observed name ms 25.78
+Undo to last observed name ms 27.45
+PASS 96-dark-4
+96-light-4
+Peak working set 135065600
+Apply to last observed name ms 25.76
+Undo to last observed name ms 25.93
+PASS 96-light-4
+120-dark-4
+Peak working set 144203776
+Apply to last observed name ms 26.84
+Undo to last observed name ms 25.97
+PASS 120-dark-4
+120-light-4
+Peak working set 139886592
+Apply to last observed name ms 25.87
+Undo to last observed name ms 27.74
+PASS 120-light-4
+144-dark-4
+Peak working set 151252992
+Apply to last observed name ms 25.7
+Undo to last observed name ms 27.02
+PASS 144-dark-4
+144-light-4
+Peak working set 147222528
+Apply to last observed name ms 25.59
+Undo to last observed name ms 26.4
+PASS 144-light-4
+192-dark-4
+Peak working set 139116544
+Apply to last observed name ms 25.53
+Undo to last observed name ms 25.77
+PASS 192-dark-4
+192-light-4
+Peak working set 139436032
+Apply to last observed name ms 25.92
+Undo to last observed name ms 26.59
+PASS 192-light-4
+192-dark-100
+F2 to matching preview ms 268.12
+After burst to repainted rows ms 215.38
+Wheel to observed change ms [149.97, 152.37, 119.29, 134.92, 128.39, 133.72, 137.15, 139.39]
+Peak working set 139485184
+Apply to last observed name ms 103.15
+Undo to last observed name ms 109.35
+PASS 192-dark-100
+192-dark-1000
+F2 to matching preview ms 302.46
+After burst to repainted rows ms 286.82
+Wheel to observed change ms [133.55, 143.49, 140.27, 128.24, 139.37, 140.17, 141.05, 126.5]
+Peak working set 139395072
+Apply to last observed name ms 816.49
+Undo to last observed name ms 773.21
+PASS 192-dark-1000
+192-dark-10000
+F2 to matching preview ms 677.1
+After burst to repainted rows ms 740.22
+Wheel to observed change ms [133.3, 116.26, 140.36, 144.14, 153.02, 137.79, 143.54, 124.93]
+Peak working set 139943936
+Apply to last observed name ms 8261.34
+Undo to last observed name ms 8118.39
+PASS 192-dark-10000
+120-dark-1000
+Peak working set 142827520
+Cancel to journal removal ms 37.36
+PASS cancellation 120-dark-1000

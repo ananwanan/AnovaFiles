@@ -5,14 +5,22 @@ use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, div,
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{collections::VecDeque, path::PathBuf};
 
-pub const TOOLS: [&str; 6] = ["New", "Cut", "Copy", "Paste", "Rename", "Delete"];
+pub const TOOLS: [&str; 7] = [
+    "New",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Rename",
+    "Delete",
+    "Batch Rename",
+];
 enum Prompt {
     Menu(Point<Pixels>),
     Name(Option<(std::sync::Arc<FileEntry>, bool)>, PathBuf),
     Delete(DeleteMode, SelectionSnapshot, usize),
 }
 pub struct Writes {
-    center: bool,
+    pub(super) center: bool,
     selected: Option<TaskId>,
     snapshots: std::collections::HashMap<TaskId, TaskProgress>,
     details: VecDeque<String>,
@@ -158,13 +166,25 @@ fn progress(p: &TaskProgress, running: bool) -> String {
         .filter(|_| running)
         .map(|v| format!(" | ETA {v:.0}s"))
         .unwrap_or_default();
+    let name = p
+        .current
+        .as_deref()
+        .and_then(|path| path.file_name())
+        .unwrap_or_default()
+        .to_string_lossy();
+    let recovery = if p.restored > 0 {
+        format!(" | {} restored", p.restored)
+    } else {
+        String::new()
+    };
     format!(
-        "{}/{} | {} OK | {} skipped | {} failed | {percent}{rate}{eta}",
+        "{}/{} | {} OK | {} skipped | {} failed{recovery} | {percent}{rate}{eta} | {:.1}s {name}",
         p.items,
         p.total,
         p.succeeded(),
         p.skipped,
-        p.failed
+        p.failed,
+        p.elapsed.as_secs_f64()
     )
 }
 impl Shell {
@@ -190,7 +210,7 @@ impl Shell {
         self.writes.conflict.is_some()
     }
     pub fn modal(&self) -> bool {
-        self.writes.prompt.is_some() || self.writes.conflict.is_some()
+        self.batch.active() || self.writes.prompt.is_some() || self.writes.conflict.is_some()
     }
     pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
         if self.zip.active {
@@ -236,6 +256,7 @@ impl Shell {
                 }
             }
             Message::Conflict(c) => {
+                self.batch.close(cx);
                 self.writes.prompt = None;
                 self.writes.notice = "Waiting for a conflict decision".into();
                 self.writes.conflict_id = Some(id);
@@ -244,6 +265,14 @@ impl Shell {
                 self.writes.focus.focus(window);
             }
             Message::Finished(mut r) => {
+                if r.undo_batch.is_some()
+                    || (label == "Undo batch" && r.state == TaskState::Completed)
+                {
+                    let previous = std::mem::replace(&mut self.batch.undo, r.undo_batch.take());
+                    cx.background_executor()
+                        .spawn(async move { drop(previous) })
+                        .detach();
+                }
                 self.writes.pending.retain(|j| j.0 != id);
                 self.writes.snapshots.remove(&id);
                 if self.writes.selected == Some(id) {
@@ -405,7 +434,7 @@ impl Shell {
         let size = window.viewport_size();
         self.writes.prompt = Some(Prompt::Menu(Point {
             x: point.x.min(size.width - px(188.)).max(px(0.)),
-            y: point.y.min(size.height - px(325.)).max(px(0.)),
+            y: point.y.min(size.height - px(370.)).max(px(0.)),
         }));
         self.writes.focus.focus(window);
         cx.notify()
@@ -444,9 +473,11 @@ impl Shell {
         cx.notify()
     }
     pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zip.active {
+        let Some(label) =
+            crate::batch::local_command(label, self.zip.active, self.selection.count())
+        else {
             return;
-        }
+        };
 
         if let Some(c) = self.writes.conflict.as_ref() {
             use ConflictResolution::*;
@@ -479,6 +510,32 @@ impl Shell {
         let prompt = self.writes.prompt.take();
         self.files_focus.focus(window);
         match label {
+            "Batch Rename" if self.selection.count() == 0 => {
+                self.writes.notice = "Select files or folders first".into()
+            }
+            "Batch Rename" if self.pending.is_some() || self.source.is_none() => {
+                self.writes.notice = "Wait for the folder to load".into()
+            }
+            "Batch Rename" => self.batch.open(
+                self.selection.snapshot().checked(self.results.is_some()),
+                window,
+                cx,
+            ),
+            "Undo batch" => {
+                if self
+                    .writes
+                    .pending
+                    .iter()
+                    .any(|j| matches!(j.1, "Batch Rename" | "Undo batch"))
+                {
+                    self.writes.notice = "Wait for the current rename to finish".into();
+                } else if let Some(plan) = self.batch.undo.clone() {
+                    self.writes.center = true;
+                    self.submit(label, FileOperation::BatchRename(plan), cx)
+                } else {
+                    self.writes.notice = "No batch rename to undo in this session".into();
+                }
+            }
             "Tasks" => self.writes.center = !self.writes.center,
             "Next" | "Previous" | "Pause" | "Resume" | "Stop" | "Remove" | "Retry"
             | "Clear history" => {
@@ -659,6 +716,10 @@ impl Shell {
             }
             self.writes.details.clear();
             self.writes.retries.clear();
+            let previous = self.batch.undo.take();
+            cx.background_executor()
+                .spawn(async move { drop(previous) })
+                .detach();
             self.writes.notice.clear();
             self.writes.center = false;
         } else if label == "Retry" && n == 0 {
@@ -740,6 +801,9 @@ impl Shell {
             ));
         } else {
             head = head.child(command_button("Clear history", t, cx));
+            if self.batch.undo.is_some() {
+                head = head.child(command_button("Undo batch", t, cx));
+            }
             if let Some(spec) = w.retries.front() {
                 head = head.child(command_button("Retry", t, cx)).child(
                     div().flex_1().truncate().child(format!(

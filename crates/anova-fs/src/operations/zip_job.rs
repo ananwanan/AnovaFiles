@@ -1,7 +1,7 @@
 use super::*;
 use crate::archive::{Member, probe_zip};
 use std::io::{Seek, SeekFrom};
-mod native;
+
 use native::{Mode, relative};
 
 const MEMBER: u64 = 64 << 20;
