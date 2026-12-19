@@ -128,7 +128,7 @@ and [architecture](../ARCHITECTURE.md#m9-native-tools). Windows x64 MSVC only.
 | M9.2 PASS for tested subset | Six abc vectors, multi-digest manifest round trip, overwrite refusal, traversal, missing files and mismatch. Run the tools test below. |
 | M9.2 FAIL full scope | No overwrite confirmation, explicit per-entry state machine or full manifest diagnostics. Add them and test cancellation during reads, locks, concurrent replacement, junctions and >4 GiB files on NTFS. |
 | M9.3 PASS for tested subset | Same-size different data, aliases, overlapping paths, retained-copy changes and mark/preflight safety. |
-| M9.3 FAIL full scope | Group collapse, result sorting, Quick Look and automatic rescan after recycling remain missing. The Shell target has a path race. Resolve it before treating cleanup as race safe. NOT RUN real recycling, forced collisions or failed Shell calls. Use three disposable identical files and an external sentinel, review marks, replace the keeper and confirm refusal, then rescan and validate successful recycling with an unchanged keeper. |
+| M9.3 FAIL full scope | Group collapse, result sorting, Quick Look and automatic rescan after recycling remain missing. The Shell target has a path race. Resolve it before treating cleanup as race safe. PASS real recycling and changed keeper refusal below. NOT RUN forced collisions and injected mid-group failures. Use three disposable identical files and an external sentinel, review marks, replace the keeper and confirm refusal, then rescan and validate successful recycling with an unchanged keeper. |
 | M9.4 PASS for tested subset | Recursive file counts, hard-link allocation, cancellation before scanning and path filtering. Native strip selection and drilling exercised below. |
 | M9.4 FAIL full scope | No live partial tree, dedicated tree widget, full breadcrumbs, tooltips, ascending sort or per-directory direct byte column. Add these and verify deep sparse, compressed, inaccessible and multi-root fixtures, layout invariants and capacity gaps. |
 | M9.5 FAIL full scope | Single resumable job, status and cancellation in Tasks. No persistent M5 job, replacement generations or incremental row batches. Sort cancellation waits for the sort. Add these and test shutdown, rapid replacement, focus traversal, keyboard-only use, repeated scans and bounded memory. |
@@ -174,3 +174,24 @@ future compatibility notice remains. [Dark usage](../validation/m9/192-dark-4-us
 [checksums](../validation/m9/192-dark-4-hash.png) are final local captures.
 The M9.1 desktop regression preceded the UTC display fix. Performance
 samples preceded the last UI and selection changes.
+
+### Shell follow-up at 2a38fa1
+
+PASS [local suite](../validation/m9/sta-checks.txt) including a release
+retry after the GUI trial released the executable (Windows error 5).
+The first real cleanup attempt failed before mutations with RPC_E_CHANGED_MODE
+on a GPUI worker. One fresh thread per Shell job now permits STA initialization.
+
+PASS at 192 DPI dark. Three independent 16-byte copies, Keep first,
+[review](../validation/m9/192-dark-4-review.png), then [confirm](../validation/m9/192-dark-4-recycled.png).
+Only copy1 remained, with original bytes. Changing copy1 after review
+[refused execution](../validation/m9/192-dark-4-changed.png) before the
+first recycle. External sentinel unchanged. The probe checks the source
+directory and Shell result, not restoration from the Recycle Bin.
+
+Run from a fresh Developer PowerShell on the desktop described above.
+
+```powershell
+$env:M9_OUT=Join-Path $env:TEMP 'm9recycle'
+foreach ($env:M9_RECYCLE in 'changed','recycled') { python docs/validation/m9/desktop.py }
+```
