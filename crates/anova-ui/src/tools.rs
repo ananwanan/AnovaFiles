@@ -307,8 +307,9 @@ impl Shell {
                                 t.folder = if usage { location } else { None };
                                 t.allocated = allocated;
                                 t.total = total;
+                                let unit = if rows.len() == 1 { "row" } else { "rows" };
                                 let msg = format!(
-                                    "{label} • {} rows • {problems} errors or skips",
+                                    "{label} • {} {unit} • {problems} errors or skips",
                                     rows.len()
                                 );
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
@@ -525,14 +526,22 @@ impl Shell {
             }
         }
         if let Some(r) = state.rows.get(state.index) {
+            let modified = r
+                .info
+                .and_then(|s| {
+                    s.modified
+                        .div_euclid(10_000_000)
+                        .checked_sub(11_644_473_600)
+                })
+                .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+                .map_or_else(String::new, |date| {
+                    date.format(" • %Y-%m-%d %H:%M UTC").to_string()
+                });
             root = root.child(div().bg(t.panel).p_2().child(format!(
-                "{}   {}   {}",
+                "{}   {}{}   {}",
                 r.path.display(),
-                format_args!(
-                    "{} • modified (Windows ticks) {:?}",
-                    r.detail,
-                    r.info.map(|s| s.modified)
-                ),
+                r.detail,
+                modified,
                 r.digest
             )))
         }
