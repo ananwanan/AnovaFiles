@@ -27,6 +27,8 @@ pub(super) enum Mode {
     Source,
     Inspect,
     Rename,
+    VerifiedMove,
+    RecycleRead,
     Stage,
     Folder,
 }
@@ -52,6 +54,8 @@ pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> 
         Mode::Source => (0x80000000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Mode::Folder => (0x100a0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Inspect => (0x80, 7, FILE_OPEN, 0),
+        Mode::VerifiedMove => (0x80010000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Mode::Rename => (0x10080, 1, FILE_OPEN, 0),
         Mode::Stage => (0xc0010000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
     };

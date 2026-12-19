@@ -29,6 +29,7 @@ pub struct Tools {
     index: usize,
     confirm: Option<usize>,
     looking: bool,
+    overwrite: Option<(String, anova_core::FileStamp)>,
     bulk: bool,
     all: Arc<Vec<Row>>,
     folder: Option<std::path::PathBuf>,
@@ -67,6 +68,7 @@ impl Tools {
             index: 0,
             confirm: None,
             looking: false,
+            overwrite: None,
             bulk: false,
             all: Default::default(),
             folder: None,
@@ -83,6 +85,7 @@ impl Shell {
         let selection = self.selection.snapshot();
         let empty = self.selection.count() == 0;
         let t = &mut self.tools;
+        let overwrite = t.overwrite.take();
         let bulk = std::mem::take(&mut t.bulk);
         let confirm = t.confirm.take();
         let index = t.index;
@@ -226,6 +229,7 @@ impl Shell {
                         };
                         let mut count = 0;
                         let mut copy = None;
+                        let mut prompt = None;
                         let result = (|| match label {
                             "Review marked" | "Confirm marked" => {
                                 let execute = label == "Confirm marked";
@@ -282,7 +286,28 @@ impl Shell {
                                 job.recycle_one(&old, index)?;
                                 Ok(Some(Vec::new()))
                             }
-                            "Export" => job.export(&old).map(|_| None),
+                            "Export" | "Replace output" => {
+                                let approved = if label == "Replace output" {
+                                    Some(
+                                        overwrite
+                                            .filter(|(path, _)| path == &job.argument)
+                                            .ok_or_else(|| {
+                                                std::io::Error::other(
+                                                    "Destination changed. Export again.",
+                                                )
+                                            })?
+                                            .1,
+                                    )
+                                } else if let Some(stamp) = job.existing_output()? {
+                                    prompt = Some((job.argument.clone(), stamp));
+                                    return Ok(None);
+                                } else {
+                                    None
+                                };
+                                job.export_checked(&old, approved)?;
+                                count = old.len();
+                                Ok(None)
+                            }
                             "Calculate" | "Verify" | "Manifest" => {
                                 if label == "Calculate" {
                                     job.argument.clear()
@@ -314,7 +339,7 @@ impl Shell {
                             .and_then(|r| r.as_ref())
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
                         (
-                            result, all, location, allocated, total, problems, copy, count,
+                            result, all, location, allocated, total, problems, copy, count, prompt,
                         )
                     });
                     while let Ok(msg) = rx.recv().await {
@@ -338,7 +363,7 @@ impl Shell {
                             .timer(std::time::Duration::from_millis(80))
                             .await;
                     }
-                    let (result, all, location, allocated, total, problems, copy, count) =
+                    let (result, all, location, allocated, total, problems, copy, count, prompt) =
                         worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
@@ -430,6 +455,13 @@ impl Shell {
                                 t.bulk = true;
                                 format!(
                                     "Recycle {count} marked files? Review paths before confirming."
+                                )
+                            }
+                            Ok(None) if prompt.is_some() => {
+                                t.overwrite = prompt;
+                                format!(
+                                    "Replace {}? Existing data will be lost.",
+                                    t.overwrite.as_ref().map_or("", |v| v.0.as_str())
                                 )
                             }
                             Ok(None) => format!("{label} complete"),
@@ -555,7 +587,10 @@ impl Shell {
                         b.child(control("Confirm recycle", true))
                     }),
             )
-            .child(div().text_color(t.accent).child(state.status.clone()));
+            .child(div().text_color(t.accent).child(state.status.clone()))
+            .when(state.overwrite.is_some(), |d| {
+                d.child(control("Replace output", true))
+            });
         if state.rows.get(state.index).is_some_and(|r| r.group > 0) || state.bulk {
             root = root.child(
                 bar()

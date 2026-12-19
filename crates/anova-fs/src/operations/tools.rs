@@ -349,6 +349,22 @@ impl Job {
         Ok(out)
     }
     pub fn export(&self, rows: &[Row]) -> io::Result<()> {
+        self.export_checked(rows, None)
+    }
+    pub fn existing_output(&self) -> io::Result<Option<FileStamp>> {
+        let path = Path::new(&self.argument);
+        guard(path)?;
+        match open(path, Mode::Inspect).and_then(|f| stamp(&f)) {
+            Ok(info) if info.directory => Err(invalid("Choose a file, not a directory")),
+            Ok(info) => Ok(Some(info)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    pub fn export_checked(&self, rows: &[Row], approved: Option<FileStamp>) -> io::Result<()> {
+        if rows.is_empty() {
+            return Err(invalid("No rows to export"));
+        }
         let p = Path::new(&self.argument);
         guard(p)?;
         let parent = p.parent().ok_or_else(|| invalid("Missing parent"))?;
@@ -409,7 +425,50 @@ impl Job {
         }
         f.flush()?;
         self.check()?;
-        f.persist_noclobber(p)?;
+        f.as_file().sync_all()?;
+        self.check()?;
+        if let Some(expected) = approved {
+            let original = open(p, Mode::Rename)?;
+            if stamp(&original)? != expected || expected.directory {
+                return Err(invalid("Destination changed since confirmation"));
+            }
+            let root = _pins.last().ok_or_else(|| invalid("Missing parent"))?;
+            let name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| invalid("Unsupported name"))?;
+            let backup = tempfile::Builder::new()
+                .prefix(".anova-export-")
+                .tempdir_in(parent)?
+                .keep();
+            let result = (|| {
+                let chain = native::batch_parents(&backup)?;
+                let dir = chain.last().ok_or_else(|| invalid("Missing backup"))?;
+                self.check()?;
+                native::publish(&original, dir, name)?;
+                if let Err(e) = f.persist_noclobber(p) {
+                    native::publish(&original, root, name).map_err(|err| {
+                        io::Error::other(format!(
+                            "{e}. Restore failed: {err}. Original in {}",
+                            backup.display()
+                        ))
+                    })?;
+                    return Err(e.error);
+                }
+                native::discard(&original).map_err(|e| {
+                    io::Error::other(format!(
+                        "Published. Previous file in {}: {e}",
+                        backup.display()
+                    ))
+                })
+            })();
+            drop(original);
+            let cleanup = fs::remove_dir(&backup);
+            result?;
+            cleanup?;
+        } else {
+            f.persist_noclobber(p)?;
+        }
         Ok(())
     }
 }
@@ -545,23 +604,29 @@ impl Job {
                 .parent()
                 .ok_or_else(|| invalid("Missing parent"))?,
         )?;
-        let _target = native::batch_parents(
+        let target_chain = native::batch_parents(
             target
                 .path
                 .parent()
                 .ok_or_else(|| invalid("Missing parent"))?,
         )?;
         let a = source(keep)?;
-        let b = source(target)?;
+        let b = open(&target.path, Mode::VerifiedMove)?;
+        check_stamp(&b, target)?;
+        if native::allocation(&b)?.1 != 1 {
+            return Err(invalid("Target link count changed"));
+        }
         if !self.equal(&a, &b, info.length)? {
             return Err(invalid("Contents changed"));
         }
         check_stamp(&a, keep)?;
         check_stamp(&b, target)?;
-        drop(b);
         self.check()?;
         if execute {
-            crate::windows::shell(&target.path, true)
+            let root = target_chain
+                .last()
+                .ok_or_else(|| invalid("Missing target parent"))?;
+            staged_recycle(root, target, b, |path| crate::windows::shell(path, true))
         } else {
             Ok(())
         }
@@ -824,5 +889,125 @@ impl Job {
         }
         self.check()?;
         Ok(result)
+    }
+}
+
+// Never pass the original, replaceable path to the Shell. Move the verified
+// handle into a fresh sibling directory and retain the original leaf name.
+// Restoration is exclusive. Never recursively remove a staging directory.
+fn staged_recycle(
+    root: &File,
+    row: &Row,
+    file: File,
+    recycle: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let original = row.info.ok_or_else(|| invalid("Missing identity"))?;
+    let name = row
+        .path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("Invalid name"))?;
+    let parent = row.path.parent().ok_or_else(|| invalid("Missing parent"))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".anova-recycle-")
+        .rand_bytes(16)
+        .tempdir_in(parent)?
+        .keep();
+    let path = dir.join(name);
+    let result = (|| {
+        if path.as_os_str().encode_wide().count() >= 260 {
+            return Err(invalid("Staged path exceeds Shell limit"));
+        }
+        let chain = native::batch_parents(&dir)?;
+        let stage = chain.last().ok_or_else(|| invalid("Missing stage"))?;
+        native::publish(&file, stage, name)?;
+        drop(file);
+        let attempt = (|| {
+            let held = native::relative(stage, name, Mode::RecycleRead)?;
+            let snapshot = stamp(&held)?;
+            if snapshot.id != original.id
+                || snapshot.modified != original.modified
+                || snapshot.length != original.length
+            {
+                return Err(invalid("Staged object changed"));
+            }
+            recycle(&path)
+        })();
+        if let Err(error) = attempt {
+            let restore = (|| {
+                let retry = native::relative(stage, name, Mode::Rename)?;
+                if stamp(&retry)?.id != original.id {
+                    return Err(invalid("Staged identity changed"));
+                }
+                native::publish(&retry, root, name)
+            })();
+            if let Err(reason) = restore {
+                return Err(io::Error::other(format!(
+                    "{error}. Restore failed: {reason}. Check {} and the Recycle Bin",
+                    path.display()
+                )));
+            }
+            return Err(error);
+        }
+        Ok(())
+    })();
+    let cleanup = fs::remove_dir(&dir);
+    result?;
+    cleanup.map_err(|e| io::Error::other(format!("Recycled, inspect {}: {e}", dir.display())))
+}
+
+#[cfg(test)]
+mod safety_tests {
+    use super::*;
+    #[test]
+    fn staged_failure_restores_without_replacing_competitor() -> io::Result<()> {
+        for competitor in [false, true] {
+            let root = tempfile::tempdir()?;
+            let path = root.path().join("test");
+            fs::write(&path, b"original")?;
+            let rows = Job::default().scan(vec![path.clone()])?;
+            let parent = native::batch_parents(root.path())?;
+            let file = open(&path, Mode::VerifiedMove)?;
+            let mut recovery = PathBuf::new();
+            let result = staged_recycle(parent.last().unwrap(), &rows[0], file, |stage| {
+                recovery = stage.to_owned();
+                if competitor {
+                    fs::write(&path, b"external")?
+                }
+                Err(invalid("Injected failure"))
+            });
+            assert!(result.is_err());
+            if competitor {
+                assert_eq!(fs::read(&path)?, b"external");
+                assert_eq!(fs::read(recovery)?, b"original")
+            } else {
+                assert_eq!(fs::read(&path)?, b"original")
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn confirmed_export_is_identity_bound() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("data");
+        let report = root.path().join("out.json");
+        fs::write(&file, b"input")?;
+        fs::write(&report, b"previous")?;
+        let job = Job {
+            argument: report.to_str().unwrap().to_owned(),
+            ..Default::default()
+        };
+        let rows = job.scan(vec![file])?;
+        let old = job.existing_output()?;
+        fs::write(&report, b"another")?;
+        assert!(job.export_checked(&rows, old).is_err());
+        assert_eq!(fs::read(&report)?, b"another");
+        job.export_checked(&rows, job.existing_output()?)?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(report)?)?[0]["logical"],
+            5
+        );
+        Ok(())
     }
 }
