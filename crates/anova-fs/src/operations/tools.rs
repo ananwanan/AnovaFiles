@@ -519,7 +519,7 @@ impl Job {
                         .is_some_and(|x| x.id != info.id && x.length == info.length)
             })
             .ok_or_else(|| invalid("No retained copy"))?;
-        self.recycle_pair(target, keep, true)
+        shell_job(|| self.recycle_pair(target, keep, true))
     }
     fn recycle_pair(&self, target: &Row, keep: &Row, execute: bool) -> io::Result<()> {
         let info = target.info.ok_or_else(|| invalid("Missing metadata"))?;
@@ -639,6 +639,9 @@ impl Job {
 
 impl Job {
     pub fn launch(&self, row: &Row, parent: bool) -> io::Result<()> {
+        shell_job(|| self.open_result(row, parent))
+    }
+    fn open_result(&self, row: &Row, parent: bool) -> io::Result<()> {
         self.check()?;
         check_stamp(&open(&row.path, Mode::Inspect)?, row)?;
         crate::windows::shell(
@@ -754,6 +757,9 @@ impl Job {
         Ok(result)
     }
     pub fn recycle_marked(&self, rows: &[Row], execute: bool) -> io::Result<usize> {
+        shell_job(|| self.process_marked(rows, execute))
+    }
+    fn process_marked(&self, rows: &[Row], execute: bool) -> io::Result<usize> {
         let mut retained = BTreeMap::new();
         for r in rows {
             self.check()?;
@@ -777,4 +783,16 @@ impl Job {
         }
         Ok(done)
     }
+}
+
+// GPUI pool threads may already use a multithreaded COM apartment.
+// Use one fresh thread for the entire Shell job, including all marked rows.
+fn shell_job<T: Send>(work: impl FnOnce() -> io::Result<T> + Send) -> io::Result<T> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("advanced-shell".into())
+            .spawn_scoped(scope, work)?
+            .join()
+            .map_err(|_| io::Error::other("Shell worker stopped"))?
+    })
 }

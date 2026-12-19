@@ -59,6 +59,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             (folder / name / "child").write_bytes(b"child")
         else:
             (folder / name).write_bytes(name.encode())
+    recycle_trial = os.getenv("M9_RECYCLE")
+    if recycle_trial:
+        assert dpi == 192 and count == 4 and not os.getenv("M9_TOOLS")
+        for name in ["copy1", "copy2", "copy3"]:
+            (folder / name).write_bytes(b"verified fixture")
     session = root / "AnovaFiles/session.json"
     session.parent.mkdir()
     tabs = [dict(side=0, ratio=.5, panes=[pane(folder)])]
@@ -135,6 +140,32 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         assert u.GetDpiForWindow(hwnd) == dpi
         u.ShowWindow(hwnd, 3)
         time.sleep(1 if count < 1000 else 3)
+        if recycle_trial:
+            rect = w.RECT()
+            u.GetClientRect(hwnd, c.byref(rect))
+            assert (rect.right, rect.bottom) == (2048, 1395)
+            for label, x, y in [("tools", 508, 116), ("group", 65, 253),
+                                ("marked", 46, 324), ("review", 517, 324)]:
+                click(x, y)
+                time.sleep(.8)
+                snap(label)
+            assert all((folder / f"copy{i}").read_bytes() == b"verified fixture"
+                       for i in range(1, 4))
+            if recycle_trial == "changed":
+                (folder / "copy1").write_bytes(b"modified")
+            click(622, 324)
+            time.sleep(1.5)
+            snap(recycle_trial)
+            if recycle_trial == "changed":
+                assert (folder / "copy1").read_bytes() == b"modified"
+                assert all((folder / name).read_bytes() == b"verified fixture"
+                           for name in ["copy2", "copy3"])
+            else:
+                wait(lambda: len(list(folder.glob("copy*"))) == 1, 5)
+                assert (folder / "copy1").read_bytes() == b"verified fixture"
+            assert all((folder / name).exists() for name in names)
+            print("PASS", recycle_trial)
+            raise SystemExit(0)
         if os.getenv("M9_TOOLS"):
             snap("start")
             for step in os.getenv("M9_TOOLS").split(";"):
