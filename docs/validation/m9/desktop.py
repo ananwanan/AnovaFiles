@@ -135,6 +135,16 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         assert u.GetDpiForWindow(hwnd) == dpi
         u.ShowWindow(hwnd, 3)
         time.sleep(1 if count < 1000 else 3)
+        if os.getenv("M9_TOOLS"):
+            snap("start")
+            for step in os.getenv("M9_TOOLS").split(";"):
+                if step == "start":
+                    continue
+                label,x,y=step.split(",")
+                click(int(x),int(y))
+                time.sleep(.65)
+                snap(label)
+            raise SystemExit(0)
         keys(40)
         time.sleep(.2)
         keys(113)
