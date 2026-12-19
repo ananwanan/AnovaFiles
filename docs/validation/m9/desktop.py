@@ -61,9 +61,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             (folder / name).write_bytes(name.encode())
     extra = os.getenv("M9_EXTRA")
     if extra:
-        assert extra in ("large", "manifest", "replace", "preview")
-        assert dpi == 192 and count == 4 and not os.getenv("M9_RECYCLE")
+        assert extra in ("large", "manifest", "replace", "preview", "matrix")
+        assert dpi in (96,120,144,192) and count == 4 and not os.getenv("M9_RECYCLE")
         report = root / "out.json"
+        if extra == "matrix":
+            (folder / "twin").write_bytes(b"README")
         if extra in ("large", "replace"):
             with (folder / "large.bin").open("wb") as handle:
                 handle.truncate(4294967297)
@@ -81,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                 ["README", "junction/README", "../outside", "missing"]), encoding="utf-8-sig")
     recycle_trial = os.getenv("M9_RECYCLE")
     if recycle_trial:
-        assert dpi == 192 and count == 4 and not os.getenv("M9_TOOLS")
+        assert dpi in (96,120,144,192) and count == 4 and not os.getenv("M9_TOOLS")
         for name in ["copy1", "copy2", "copy3"]:
             (folder / name).write_bytes(b"verified fixture")
     session = root / "AnovaFiles/session.json"
@@ -163,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         if extra:
             rect = w.RECT()
             u.GetClientRect(hwnd, c.byref(rect))
-            assert (rect.right, rect.bottom) == (2048, 1395)
+            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 650 * dpi
 
             def enter(path):
                 click(240, 178)
@@ -175,6 +177,45 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
 
             click(508, 116)
             time.sleep(.5)
+            if extra == "matrix":
+                journal = session.parent / "tasks.json"
+
+                def trace():
+                    return json.loads(journal.read_text(encoding="utf-8"))["rows"] if journal.exists() else []
+
+                def inspect(name, x, y):
+                    before = len(trace())
+                    click(x, y)
+                    wait(lambda: len(trace()) > before, 6)
+                    time.sleep(.25)
+                    print(name, trace()[0], flush=True)
+                    assert "Completed" in trace()[0]
+                    snap(name)
+                    u.ShowWindow(hwnd, 9)
+                    for size, width, height in [("normal", 1120, 680), ("small", 840, 570)]:
+                        u.MoveWindow(hwnd, 10, 10, round(width*dpi/96), round(height*dpi/96), True)
+                        time.sleep(.35)
+                        snap(name+"-"+size)
+                    u.ShowWindow(hwnd, 3)
+                    time.sleep(.4)
+
+                inspect("checksums", 48, 214)
+                assert "5 rows" in trace()[0]
+                inspect("duplicates", 64, 253)
+                assert "2 rows" in trace()[0]
+                inspect("storage", 170, 253)
+                assert "5 rows" in trace()[0]
+                rect = w.RECT()
+                u.GetClientRect(hwnd, c.byref(rect))
+                click(round(rect.right*96/dpi*.93), 385)
+                time.sleep(.25)
+                click(112, 320)
+                time.sleep(.5)
+                snap("drilled")
+                assert "Drill Completed" in trace()[0] and "1 rows" in trace()[0]
+                assert all((folder/name).exists() for name in names)
+                print("PASS matrix", tag, proc.memory_info().peak_wset)
+                raise SystemExit(0)
             if extra == "manifest":
                 enter(manifest)
                 click(180, 214)
@@ -219,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         if recycle_trial:
             rect = w.RECT()
             u.GetClientRect(hwnd, c.byref(rect))
-            assert (rect.right, rect.bottom) == (2048, 1395)
+            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 650 * dpi
             for label, x, y in [("tools", 508, 116), ("group", 65, 253),
                                 ("marked", 46, 324), ("review", 517, 324)]:
                 click(x, y)
@@ -268,7 +309,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         baseline = rows().tobytes()
         snap("editor")
         if os.environ.get("M9_RULES") == "1":
-            assert dpi == 192 and count == 4
+            assert dpi in (96,120,144,192) and count == 4
             click(120, 318)  # Template on the 2048 x 1536 test desktop.
             time.sleep(.6)
             snap("template")

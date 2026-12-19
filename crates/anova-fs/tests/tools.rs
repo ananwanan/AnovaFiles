@@ -170,3 +170,154 @@ fn marked_cleanup_preflight() {
     assert!(j.recycle_marked(&unsafe_plan, false).is_err());
     assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3);
 }
+
+#[test]
+fn stale_inputs_locked_files_and_atomic_cancellation() -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("busy");
+    fs::write(&path, b"abc")?;
+    let output = tmp.path().join("data.json");
+    let lock = fs::File::options().read(true).share_mode(0).open(&path)?;
+    let mut job = Job {
+        algorithms: [true, false, false, false, false, false],
+        ..Default::default()
+    };
+    assert!(
+        job.checksums(vec![path.clone()], false)?[0]
+            .digest
+            .is_empty()
+    );
+    drop(lock);
+    let rows = job.checksums(vec![path.clone()], false)?;
+    job.argument = output.to_str().unwrap().into();
+    fs::write(&output, b"safe")?;
+    let approved = job.existing_output()?;
+    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(job.export_checked(&rows, approved).is_err());
+    assert_eq!(fs::read(output)?, b"safe");
+    Ok(())
+}
+#[test]
+fn multi_run_sort_and_filter_are_stable() -> std::io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let job = Job::default();
+    let seed = job.scan(vec![tmp.path().into()])?.remove(0);
+    let mut rows = vec![seed; 8193];
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.size = (i % 3) as u64;
+        r.group = i;
+    }
+    let ordered = job.sorted(&rows, "By size")?;
+    assert_eq!(ordered.len(), rows.len());
+    assert!(
+        ordered
+            .windows(2)
+            .all(|w| w[0].size > w[1].size || (w[0].size == w[1].size && w[0].group < w[1].group))
+    );
+    Ok(())
+}
+#[test]
+#[ignore = "release advanced stage metrics"]
+fn stage_metrics() -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    for distribution in ["unique", "mostly", "identical", "same-size"] {
+        let dir = root.join(distribution);
+        fs::create_dir(&dir)?;
+        for i in 0..256usize {
+            let data = match distribution {
+                "unique" => vec![0; i],
+                "mostly" => vec![0; i.min(240)],
+                "identical" => vec![7; 8192],
+                _ => i.to_le_bytes().to_vec(),
+            };
+            fs::write(dir.join(i.to_string()), data)?;
+        }
+        fs::hard_link(dir.join("0"), dir.join("alias"))?;
+        let job = Job::default();
+        let start = Instant::now();
+        let rows = job.duplicates(vec![dir.clone(), dir.join("1")])?;
+        println!(
+            "{distribution} {:?} rows={} {:?}",
+            start.elapsed(),
+            rows.len(),
+            job.metrics
+        );
+        if distribution == "unique" {
+            assert_eq!(job.metrics.hashed.load(Ordering::Relaxed), 0)
+        }
+    }
+    let mut deep = root.join("deep");
+    fs::create_dir(&deep)?;
+    for _ in 0..64 {
+        deep = deep.join("segment");
+        fs::create_dir(&deep)?;
+        fs::write(deep.join("empty"), [])?
+    }
+    let job = Job::default();
+    let (tx, rx) = async_channel::bounded(1);
+    let mut scan = job.clone();
+    scan.progress = Some(tx);
+    let started = Instant::now();
+    let rows = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| scan.usage(vec![root.into()]));
+        rx.recv_blocking().unwrap();
+        println!("first progress {:?}", started.elapsed());
+        worker.join().unwrap()
+    })?;
+    println!(
+        "mixed tree {:?}, {} rows {:?}",
+        started.elapsed(),
+        rows.len(),
+        job.metrics
+    );
+    for n in [100, 1000, 10000, 100000] {
+        let mut data = vec![rows[0].clone(); n];
+        for (i, r) in data.iter_mut().enumerate() {
+            r.size = (i * 173 % n) as u64
+        }
+        let start = Instant::now();
+        let sorted = job.sorted(&data, "By size")?;
+        let sort = start.elapsed();
+        let start = Instant::now();
+        let filtered = job.visible(&sorted, None)?;
+        let filter = start.elapsed();
+        let total = sorted.iter().map(|r| r.size as u128).sum();
+        let start = Instant::now();
+        for _ in 0..1000 {
+            std::hint::black_box(anova_core::tools::strip(
+                sorted.iter().map(|r| r.size as u128),
+                total,
+            ));
+        }
+        println!(
+            "{n} sort {sort:?}, filter {filter:?} ({} rows), strip {:?}/layout",
+            filtered.len(),
+            start.elapsed() / 1000
+        );
+    }
+    let big = root.join("large");
+    fs::File::create(&big)?.set_len(1024 * 1024 * 1024)?;
+    let hash = Job {
+        algorithms: [true; 6],
+        ..Default::default()
+    };
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| hash.checksums(vec![big], false));
+        while hash.metrics.hashed_bytes.load(Ordering::Relaxed) < 1048576 && !worker.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(1))
+        }
+        let now = Instant::now();
+        hash.cancel.store(true, Ordering::Relaxed);
+        assert!(worker.join().unwrap().is_err());
+        println!(
+            "cancel to worker exit {:?} {:?}",
+            now.elapsed(),
+            hash.metrics
+        );
+    });
+    Ok(())
+}

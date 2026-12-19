@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 #[derive(Clone, Debug)]
@@ -73,8 +73,24 @@ impl Row {
         self.info.is_some_and(|s| s.directory)
     }
 }
+#[derive(Default, Debug)]
+pub struct Measurements {
+    pub enumeration_us: AtomicU64,
+    pub grouping_us: AtomicU64,
+    pub hashing_us: AtomicU64,
+    pub comparison_us: AtomicU64,
+    pub aggregation_us: AtomicU64,
+    pub hashed: AtomicU64,
+    pub hashed_bytes: AtomicU64,
+    pub compared_bytes: AtomicU64,
+    pub groups: AtomicU64,
+}
+fn elapsed(start: std::time::Instant) -> u64 {
+    start.elapsed().as_micros().try_into().unwrap_or(u64::MAX)
+}
 #[derive(Default, Clone)]
 pub struct Job {
+    pub metrics: Arc<Measurements>,
     pub cancel: Arc<AtomicBool>,
     pub progress: Option<async_channel::Sender<(String, Vec<Row>)>>,
     pub shallow: bool,
@@ -105,6 +121,7 @@ impl Job {
         }
     }
     pub fn scan(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
+        let start = std::time::Instant::now();
         let mut pending: BTreeSet<_> = roots.into_iter().collect();
         let mut seen = HashSet::new();
         let mut bytes = 0u64;
@@ -180,6 +197,9 @@ impl Job {
             }
         }
         self.check()?;
+        self.metrics
+            .enumeration_us
+            .store(elapsed(start), Ordering::Relaxed);
         Ok(rows)
     }
 }
@@ -213,6 +233,7 @@ fn check_stamp(f: &File, r: &Row) -> io::Result<()> {
 }
 impl Job {
     fn hash(&self, r: &Row, a: [bool; 6]) -> io::Result<Vec<(usize, String)>> {
+        let start = std::time::Instant::now();
         let mut f = source(r)?;
         let mut sha = sha2::Sha256::new();
         let mut crc = crc32fast::Hasher::new();
@@ -228,6 +249,9 @@ impl Job {
             if n == 0 {
                 break;
             }
+            self.metrics
+                .hashed_bytes
+                .fetch_add(n as u64, Ordering::Relaxed);
             let bytes = &buf[..n];
             total = total.saturating_add(n as u64);
             if total.is_multiple_of(8388608) {
@@ -276,6 +300,10 @@ impl Job {
         if a[5] {
             out.push((5, b.finalize().to_hex().to_string()))
         }
+        self.metrics.hashed.fetch_add(1, Ordering::Relaxed);
+        self.metrics
+            .hashing_us
+            .fetch_add(elapsed(start), Ordering::Relaxed);
         Ok(out)
     }
     pub fn checksums(&self, roots: Vec<PathBuf>, manifest: bool) -> io::Result<Vec<Row>> {
@@ -522,6 +550,9 @@ impl Job {
             let n = left.min(x.len() as u64) as usize;
             a.read_exact(&mut x[..n])?;
             b.read_exact(&mut y[..n])?;
+            self.metrics
+                .compared_bytes
+                .fetch_add(2 * n as u64, Ordering::Relaxed);
             if x[..n] != y[..n] {
                 return Ok(false);
             }
@@ -529,12 +560,28 @@ impl Job {
         }
         Ok(true)
     }
+    fn partition(&self, parts: &mut Vec<Vec<Row>>, r: &Row, size: u64) -> io::Result<()> {
+        for part in parts.iter_mut() {
+            let a = source(&part[0])?;
+            let b = source(r)?;
+            if self.equal(&a, &b, size)? {
+                check_stamp(&a, &part[0])?;
+                check_stamp(&b, r)?;
+                part.push(r.clone());
+                return Ok::<_, io::Error>(());
+            }
+        }
+        parts.push(vec![r.clone()]);
+        Ok(())
+    }
     pub fn duplicates(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
         let filter = DuplicateFilter::parse(&self.argument).map_err(invalid)?;
         let mut sizes = BTreeMap::<_, Vec<Row>>::new();
         let mut ids = HashSet::new();
         let mut out = vec![];
-        for mut r in self.scan(roots)? {
+        let candidates = self.scan(roots)?;
+        let group_start = std::time::Instant::now();
+        for mut r in candidates {
             self.check()?;
             let Some(info) = r.info else {
                 out.push(r);
@@ -553,6 +600,9 @@ impl Job {
             }
             sizes.entry(r.size).or_default().push(r)
         }
+        self.metrics
+            .grouping_us
+            .store(elapsed(group_start), Ordering::Relaxed);
         let mut group = 0;
         for (size, rows) in sizes {
             self.check()?;
@@ -569,17 +619,12 @@ impl Job {
                         .1;
                     r.digest = digest.clone();
                     let parts = buckets.entry(digest).or_default();
-                    for part in parts.iter_mut() {
-                        let a = source(&part[0])?;
-                        let b = source(&r)?;
-                        if self.equal(&a, &b, size)? {
-                            check_stamp(&a, &part[0])?;
-                            check_stamp(&b, &r)?;
-                            part.push(r.clone());
-                            return Ok::<_, io::Error>(());
-                        }
-                    }
-                    parts.push(vec![r.clone()]);
+                    let start = std::time::Instant::now();
+                    let compared = self.partition(parts, &r, size);
+                    self.metrics
+                        .comparison_us
+                        .fetch_add(elapsed(start), Ordering::Relaxed);
+                    compared?;
                     Ok(())
                 })();
                 if let Err(e) = result {
@@ -588,6 +633,7 @@ impl Job {
             }
             for mut part in buckets.into_values().flatten().filter(|p| p.len() > 1) {
                 group += 1;
+                self.metrics.groups.fetch_add(1, Ordering::Relaxed);
                 let count = part.len();
                 let estimate = part.iter().skip(1).try_fold(0u64, |sum, r| {
                     sum.checked_add(if r.links == 1 {
@@ -678,6 +724,7 @@ impl Job {
 impl Job {
     pub fn usage(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
         let mut rows = self.scan(roots)?;
+        let aggregation_start = std::time::Instant::now();
         let mut dirs = BTreeMap::new();
         let mut ids = HashSet::new();
         self.report("Aggregating storage".into());
@@ -755,6 +802,9 @@ impl Job {
                 }
             }
         }
+        self.metrics
+            .aggregation_us
+            .store(elapsed(aggregation_start), Ordering::Relaxed);
         Ok(rows)
     }
     pub fn view(
@@ -1113,6 +1163,23 @@ fn staged_recycle(
 #[cfg(test)]
 mod safety_tests {
     use super::*;
+    #[test]
+    fn partition_with_forced_hash_collisions() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut bucket = Vec::new();
+        let job = Job::default();
+        for index in 0..6 {
+            let path = dir.path().join(index.to_string());
+            let mut data = vec![0u8; 512 * 1024];
+            data[260000] = index % 3;
+            fs::write(&path, &data)?;
+            let rows = job.scan(vec![path])?;
+            job.partition(&mut bucket, &rows[0], data.len() as u64)?;
+        }
+        assert_eq!(bucket.len(), 3);
+        assert!(bucket.iter().all(|v| v.len() == 2));
+        Ok(())
+    }
     #[test]
     fn staged_failure_restores_without_replacing_competitor() -> io::Result<()> {
         for competitor in [false, true] {

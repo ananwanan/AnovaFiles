@@ -195,6 +195,7 @@ impl Shell {
 
                 let current = t.current || empty;
                 let mut job = t.job.clone();
+                job.metrics = Arc::default();
                 job.argument = t.field.read(cx).value().trim().to_string();
                 let (tx, rx) = async_channel::bounded(1);
                 job.progress = Some(tx);
@@ -445,11 +446,15 @@ impl Shell {
                                 id,
                                 label,
                                 state,
-                                result
-                                    .as_ref()
-                                    .ok()
-                                    .and_then(|v| v.as_ref())
-                                    .map_or(count, Vec::len),
+                                if count > 0 {
+                                    count
+                                } else {
+                                    result
+                                        .as_ref()
+                                        .ok()
+                                        .and_then(|v| v.as_ref())
+                                        .map_or(0, Vec::len)
+                                },
                                 started.elapsed(),
                             )
                         }
