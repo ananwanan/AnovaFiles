@@ -279,6 +279,36 @@ impl Shell {
         } else {
             None
         };
+        self.apply_preview(next, w, cx)
+    }
+    #[cfg(windows)]
+    pub fn tool_preview(
+        &mut self,
+        path: Option<std::path::PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preview.quick = path.is_some();
+        let request = path.map(|path| {
+            (
+                Request {
+                    pane: self.id,
+                    generation: self.generation,
+                    serial: self.preview.serial,
+                    page: 0,
+                    path,
+                },
+                true,
+            )
+        });
+        self.apply_preview(request, w, cx)
+    }
+    fn apply_preview(
+        &mut self,
+        next: Option<(Request, bool)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let p = &mut self.preview;
         if p.active.as_ref() == next.as_ref().map(|v| &v.0) {
             return;
@@ -343,6 +373,11 @@ impl Shell {
                     if e.keystroke.key == "escape"
                         || (s.preview.quick && e.keystroke.key == "space")
                     {
+                        #[cfg(windows)]
+                        if s.tools.active {
+                            s.tool("Back to results", w, cx);
+                            return;
+                        }
                         s.preview.quick = false;
                         s.files_focus.focus(w);
                         cx.notify()

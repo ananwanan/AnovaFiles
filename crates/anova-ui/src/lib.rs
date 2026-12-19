@@ -257,7 +257,7 @@ impl Render for Shell {
         self.writes.zones.clear();
         #[cfg(windows)]
         if self.tools.active {
-            return self.tools_view(cx);
+            return self.tools_view(window, cx);
         }
         if self.batch.active() {
             return self.batch_view(cx);

@@ -74,11 +74,17 @@ impl Job {
     pub fn scan(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
         let mut pending: BTreeSet<_> = roots.into_iter().collect();
         let mut seen = HashSet::new();
+        let mut bytes = 0u64;
+        let mut files = 0usize;
         let mut rows = vec![];
         while let Some(p) = pending.pop_first() {
             self.check()?;
             if rows.len() % 128 == 0 {
-                self.report(format!("Enumerating {} • {}", rows.len(), p.display()))
+                self.report(format!(
+                    "Partial • {files} files • {} folders • {bytes} logical B • {}",
+                    seen.len(),
+                    p.display()
+                ))
             }
             let result = (|| {
                 let f = open(&p, Mode::Inspect)?;
@@ -94,6 +100,10 @@ impl Job {
                 let dir = info.directory;
                 if dir && !seen.insert(info.id) {
                     return Ok(());
+                }
+                if !dir {
+                    bytes = bytes.saturating_add(info.length);
+                    files += 1;
                 }
                 rows.push(Row {
                     path: p.clone(),
@@ -795,4 +805,24 @@ fn shell_job<T: Send>(work: impl FnOnce() -> io::Result<T> + Send) -> io::Result
             .join()
             .map_err(|_| io::Error::other("Shell worker stopped"))?
     })
+}
+
+impl Job {
+    pub fn sorted(&self, rows: &[Row], mode: &str) -> io::Result<Vec<Row>> {
+        let mut result = Vec::with_capacity(rows.len());
+        for r in rows {
+            self.check()?;
+            result.push(r.clone())
+        }
+        match mode {
+            "Reverse" => result.reverse(),
+            "By name" => result.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name())),
+            "By size" => result.sort_by_key(|r| std::cmp::Reverse(r.size)),
+            "By date" => result.sort_by_key(|r| std::cmp::Reverse(r.info.map(|s| s.modified))),
+            "By group" => result.sort_by_key(|r| r.group),
+            _ => result.sort_by(|a, b| a.path.cmp(&b.path)),
+        }
+        self.check()?;
+        Ok(result)
+    }
 }

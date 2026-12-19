@@ -23,9 +23,12 @@ pub struct Tools {
     job: Job,
     pub status: String,
     pub running: bool,
+    scanning: bool,
+    workers: u8,
     rows: Arc<Vec<Row>>,
     index: usize,
     confirm: Option<usize>,
+    looking: bool,
     bulk: bool,
     all: Arc<Vec<Row>>,
     folder: Option<std::path::PathBuf>,
@@ -50,9 +53,12 @@ impl Tools {
             },
             status: String::new(),
             running: false,
+            scanning: false,
+            workers: 0,
             rows: Default::default(),
             index: 0,
             confirm: None,
+            looking: false,
             bulk: false,
             all: Default::default(),
             folder: None,
@@ -72,6 +78,10 @@ impl Shell {
         let bulk = std::mem::take(&mut t.bulk);
         let confirm = t.confirm.take();
         let index = t.index;
+        let scan = matches!(
+            label,
+            "Disk Usage" | "Calculate" | "Find Duplicates" | "Verify" | "Manifest"
+        );
         match label {
             "Tools" => {
                 t.active = true;
@@ -101,7 +111,26 @@ impl Shell {
                     }))
                 }
             }
-            _ if t.running => (),
+            _ if t.workers >= 2 || (t.running && !(scan && t.scanning)) => (),
+            "Quick Look" => {
+                let Some(row) = t
+                    .rows
+                    .get(index)
+                    .filter(|r| r.info.is_some() && !r.directory())
+                else {
+                    t.status = "Select a file to preview".into();
+                    return;
+                };
+                let path = row.path.clone();
+                t.looking = true;
+                self.tool_preview(Some(path), w, cx);
+                self.preview.focus.focus(w)
+            }
+            "Back to results" => {
+                t.looking = false;
+                t.focus.focus(w);
+                self.tool_preview(None, w, cx)
+            }
             "Recycle one" => {
                 if t.rows
                     .get(index)
@@ -136,8 +165,6 @@ impl Shell {
 
                 let current = t.current || empty;
                 let mut job = t.job.clone();
-                job.cancel = Arc::default();
-                t.job.cancel = job.cancel.clone();
                 job.argument = t.field.read(cx).value().trim().to_string();
                 let (tx, rx) = async_channel::bounded(1);
                 job.progress = Some(tx);
@@ -145,6 +172,7 @@ impl Shell {
                 let mut all = t.all.clone();
                 let mut location = t.folder.clone();
                 let mut allocated = t.allocated;
+                let disk = !all.is_empty();
                 if label == "Drill" {
                     let Some(row) = old.get(index).filter(|r| r.directory()) else {
                         return;
@@ -161,6 +189,13 @@ impl Shell {
                     allocated = !allocated
                 }
 
+                t.job.cancel.store(true, Ordering::Relaxed);
+                job.cancel = Arc::default();
+                let generation = job.cancel.clone();
+                t.workers += 1;
+                t.scanning = scan;
+                let started = std::time::Instant::now();
+                t.job.cancel = job.cancel.clone();
                 t.running = true;
                 t.status = format!("{label} • Starting");
                 cx.spawn(async move |shell, cx| {
@@ -180,6 +215,8 @@ impl Shell {
                             }
                             "Keep first" | "Keep newest" | "Keep oldest" | "Toggle" | "Clear"
                             | "Invert" => job.mark(&old, label, index).map(Some),
+                            "Reverse" | "By name" | "By size" | "By date" | "By path"
+                            | "By group" => job.sorted(&old, label).map(Some),
                             "Copy all" => {
                                 copy = Some(job.copy_lines(&old)?);
                                 Ok(None)
@@ -264,7 +301,14 @@ impl Shell {
                     while let Ok(msg) = rx.recv().await {
                         if shell
                             .update(cx, |s, cx| {
-                                s.tools.status = msg;
+                                if Arc::ptr_eq(&generation, &s.tools.job.cancel)
+                                    && !generation.load(Ordering::Relaxed)
+                                {
+                                    s.tools.status = format!(
+                                        "{label} • {:.1}s • {msg}",
+                                        started.elapsed().as_secs_f32()
+                                    );
+                                }
                                 cx.notify()
                             })
                             .is_err()
@@ -279,24 +323,46 @@ impl Shell {
                         worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         let t = &mut s.tools;
+                        t.workers = t.workers.saturating_sub(1);
+                        if !Arc::ptr_eq(&generation, &t.job.cancel) {
+                            cx.background_executor()
+                                .spawn(async move {
+                                    drop(result);
+                                    drop(all)
+                                })
+                                .detach();
+                            cx.notify();
+                            return;
+                        }
                         if let Some(text) = copy {
                             cx.write_to_clipboard(ClipboardItem::new_string(text))
                         }
                         t.running = false;
+                        t.scanning = false;
                         t.status = match result {
                             Ok(Some(rows)) => {
-                                let usage = matches!(
-                                    label,
-                                    "Disk Usage"
-                                        | "Drill"
-                                        | "Parent"
-                                        | "Allocated"
-                                        | "Filter"
-                                        | "All sizes"
-                                        | "Files"
-                                        | "Folders"
-                                        | "Extensions"
-                                );
+                                let usage = (disk
+                                    && matches!(
+                                        label,
+                                        "Reverse"
+                                            | "By name"
+                                            | "By size"
+                                            | "By date"
+                                            | "By path"
+                                            | "By group"
+                                    ))
+                                    || matches!(
+                                        label,
+                                        "Disk Usage"
+                                            | "Drill"
+                                            | "Parent"
+                                            | "Allocated"
+                                            | "Filter"
+                                            | "All sizes"
+                                            | "Files"
+                                            | "Folders"
+                                            | "Extensions"
+                                    );
                                 let previous = std::mem::replace(
                                     &mut t.all,
                                     if usage { all } else { Arc::default() },
@@ -335,7 +401,7 @@ impl Shell {
             }
         }
     }
-    pub fn tools_view(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub fn tools_view(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = Tokens::new(self.theme);
         let state = &self.tools;
         let control = |label: &'static str, on: bool| {
@@ -345,6 +411,17 @@ impl Shell {
                 .when(on, |d| d.bg(t.selection).text_color(t.accent))
                 .on_click(cx.listener(move |s, _, w, cx| s.tool(label, w, cx)))
         };
+        if state.looking {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(t.canvas)
+                .text_color(t.text)
+                .child(control("Back to results", false))
+                .child(self.preview_panel(t, window, cx))
+                .into_any_element();
+        }
         let bar = || div().flex().flex_wrap().gap_1().items_center();
         let mut root = div()
             .size_full()
@@ -406,9 +483,8 @@ impl Shell {
                     .map(|(i, a)| control(a, state.job.algorithms[i])),
             ),
         );
-        root=root.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
-.child(Input::new(&state.field).small())
-;
+        root = root.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"));
+        root = root.child(Input::new(&state.field).small());
         root = root.child(
             bar().children(
                 [
@@ -433,6 +509,7 @@ impl Shell {
                     .child(control("Open", false))
                     .child(control("Show folder", false))
                     .child(control("Recycle one", false))
+                    .child(control("Quick Look", false))
                     .when(state.confirm == Some(state.index), |b| {
                         b.child(control("Confirm recycle", true))
                     }),
@@ -486,7 +563,7 @@ impl Shell {
                     let n = weight(r, state.allocated);
                     let ratio = n as f32 / state.total as f32;
                     if ratio < 0.01 {
-                        break;
+                        continue;
                     }
                     used += n;
                     map = map.child(
@@ -520,10 +597,27 @@ impl Shell {
                     )
                 }
                 if used < state.total {
-                    map = map.child(format!("Other {} B", state.total - used))
+                    map = map.child(
+                        div()
+                            .overflow_hidden()
+                            .w(gpui::relative(
+                                (state.total - used) as f32 / state.total as f32,
+                            ))
+                            .child(format!("Other {} B", state.total - used)),
+                    )
                 }
                 root = root.child(map)
             }
+        }
+        if !state.rows.is_empty() {
+            root = root.child(
+                bar().children(
+                    [
+                        "By name", "By size", "By date", "By path", "By group", "Reverse",
+                    ]
+                    .map(|l| control(l, false)),
+                ),
+            )
         }
         if let Some(r) = state.rows.get(state.index) {
             let modified = r
