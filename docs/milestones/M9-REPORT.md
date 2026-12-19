@@ -114,3 +114,63 @@ exhaustive hostile races remain deferred to M10. Snapshot checks cannot
 prove immutable file contents. A job holds one handle per changed item.
 The most recent successful batch has one session inverse. Recovery after
 a crash is manual. Preserve the journal and temporary files.
+
+## M9.2 through M9.5 | INCOMPLETE
+
+The preceding M9.1 record is historical. New work starts at main 9787ab5
+(PR #14, [Windows PASS](https://github.com/ananwanan/AnovaFiles/actions/runs/50441930690)).
+M7.4 and M10 remain deferred. See [usage](../../README.md#advanced-tools-on-windows)
+and [architecture](../ARCHITECTURE.md#m9-native-tools). Windows x64 MSVC only.
+
+| Gate | Evidence and minimum remaining work |
+| --- | --- |
+| M9.1 PASS for local subset | Release scale and disk trials in [raw output](../validation/m9/advanced.txt). 10,000 simple names took 15.003 ms against 100 ms. The broad scale filter also invoked an unrelated ZIP test without ANOVA_ZIP_SCALE. [Retry with fixtures passed](../validation/m9/zip-retry.txt). Earlier recovery limitations still apply. |
+| M9.2 PASS for tested subset | Six abc vectors, multi-digest manifest round trip, overwrite refusal, traversal, missing files and mismatch. Run the tools test below. |
+| M9.2 FAIL full scope | No overwrite confirmation, explicit per-entry state machine or full manifest diagnostics. Add them and test cancellation during reads, locks, concurrent replacement, junctions and >4 GiB files on NTFS. |
+| M9.3 PASS for tested subset | Same-size different data, aliases, overlapping paths, retained-copy changes and mark/preflight safety. |
+| M9.3 FAIL full scope | Group collapse, result sorting, Quick Look and automatic rescan after recycling remain missing. The Shell target has a path race. Resolve it before treating cleanup as race safe. NOT RUN real recycling, forced collisions or failed Shell calls. Use three disposable identical files and an external sentinel, review marks, replace the keeper and confirm refusal, then rescan and validate successful recycling with an unchanged keeper. |
+| M9.4 PASS for tested subset | Recursive file counts, hard-link allocation, cancellation before scanning and path filtering. Native strip selection and drilling exercised below. |
+| M9.4 FAIL full scope | No live partial tree, dedicated tree widget, full breadcrumbs, tooltips, ascending sort or per-directory direct byte column. Add these and verify deep sparse, compressed, inaccessible and multi-root fixtures, layout invariants and capacity gaps. |
+| M9.5 FAIL full scope | Single resumable job, status and cancellation in Tasks. No persistent M5 job, replacement generations or incremental row batches. Sort cancellation waits for the sort. Add these and test shutdown, rapid replacement, focus traversal, keyboard-only use, repeated scans and bounded memory. |
+| Native PASS subset | 192 DPI maximized, dark and light, four entries, empty selection. Inspected calculation, proportional storage and drill screenshots. Duplicate command ran on unique files. M9.1 light regression passed including Undo, pane move and confirmation on isolated fixtures. |
+| Native NOT RUN remaining matrix | Current desktop reports 192 DPI. Repeat below at actual 96, 120, 144 and 192 DPI in both themes, small, normal and maximized. Include selections, long paths, cancellation, errors, task center, nonempty duplicate groups, manifests and existing navigation, clipboard, Recycle Bin, search, preview, ZIP and watcher flows. Prior screenshots do not certify this build. |
+| Performance PASS subset | [Release timings](../validation/m9/tools.txt), uncontrolled cache and concurrent workloads. 1 GiB zero-filled file via set_len took 736 ms SHA256 and 7.290 s all six. 1,000 four-byte files in 100 content groups took 1.657 s usage, 8.719 s duplicates and 5.230 s all checksums. Clone and sort of 100,000 synthetic rows took 71.2 ms. |
+| Performance NOT RUN remaining matrix | Instrument stage bytes, peak memory, handle counts, first result, cancellation, frame and layout latency. Repeat the release workload on wide and deep NTFS trees with varied duplicate ratios, cold and warm cache. |
+| Hosted NOT RUN at report creation | Check the final SHA using the commands below. A baseline pass does not validate this branch. |
+
+### Reproduction
+
+Run in Developer PowerShell from the root. The desktop probe needs an unlocked
+Windows session with Pillow and psutil. Coordinates below are logical pixels
+for a maximized 2048 by 1395 client at 192 DPI. Capture start first and adjust
+click positions for different layouts. Check screenshots manually. Set Windows
+scaling before launching. M9_DPI checks the current setting.
+
+```powershell
+cargo fmt --all -- --check
+cargo check --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --locked
+cargo build --workspace --release --locked
+cargo test --release --locked -p anova-core rename::tests::scale -- --ignored --nocapture
+cargo test --release --locked -p anova-fs --lib disk_timings -- --ignored --nocapture
+cargo test --release --locked -p anova-fs --test tools -- --include-ignored --nocapture --test-threads=1
+python docs/validation/m8/scale.py
+$env:M9_DPI='192'
+$env:M9_OUT=Join-Path $env:TEMP 'm9verify'
+$env:M9_TOOLS='panel,508,116;hash,45,214;duplicates,65,253;usage,170,253;select,920,385;drill,112,320'
+foreach ($env:M9_LIGHT in 0,1) { python docs/validation/m9/desktop.py }
+Remove-Item Env:M9_TOOLS
+$env:M9_REGRESSION='1'
+python docs/validation/m9/desktop.py
+gh run list --branch feat/m9-complete --commit (git rev-parse HEAD)
+```
+
+Local PASS at 8822cb3. [Six checks](../validation/m9/local-tools.txt)
+ran with 100 tests passed and 24 ignored. The existing proc-macro-error2
+future compatibility notice remains. [Dark usage](../validation/m9/192-dark-4-usage.png),
+[light drill](../validation/m9/192-light-4-drill.png) and
+[checksums](../validation/m9/192-dark-4-hash.png) are final local captures.
+The M9.1 desktop regression preceded the UTC display fix. Performance
+samples preceded the last UI and selection changes.

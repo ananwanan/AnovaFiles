@@ -1,0 +1,19 @@
+    Finished `release` profile [optimized] target(s) in 0.43s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 1 test
+100 first progress Some(351.6µs)
+100 open 692.8µs reindex 110.9µs 10k lookups 18.3µs cancel 29.5µs
+1000 first progress Some(535.5µs)
+1000 open 1.1694ms reindex 374.9µs 10k lookups 18.1µs cancel 373.6µs
+10000 first progress Some(2.0298ms)
+10000 open 5.514ms reindex 3.1829ms 10k lookups 18.1µs cancel 119.3µs
+30000 first progress Some(5.1059ms)
+30000 open 14.7945ms reindex 10.6728ms 10k lookups 9.4µs cancel 128.5µs
+32768 first progress Some(5.6113ms)
+32768 open 17.8034ms reindex 12.1599ms 10k lookups 18.2µs cancel 154.6µs
+32769 first progress None
+32769 rejected 337.6µs
+test archive::catalog_scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.08s
