@@ -5,6 +5,7 @@ use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, div,
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{collections::VecDeque, path::PathBuf};
 
+#[cfg(not(windows))]
 pub const TOOLS: [&str; 7] = [
     "New",
     "Cut",
@@ -13,6 +14,17 @@ pub const TOOLS: [&str; 7] = [
     "Rename",
     "Delete",
     "Batch Rename",
+];
+#[cfg(windows)]
+pub const TOOLS: [&str; 8] = [
+    "New",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Rename",
+    "Delete",
+    "Batch Rename",
+    "Tools",
 ];
 enum Prompt {
     Menu(Point<Pixels>),
@@ -510,6 +522,8 @@ impl Shell {
         let prompt = self.writes.prompt.take();
         self.files_focus.focus(window);
         match label {
+            #[cfg(windows)]
+            "Tools" | "Cancel scan" if self.pending.is_none() => self.tool(label, window, cx),
             "Batch Rename" if self.selection.count() == 0 => {
                 self.writes.notice = "Select files or folders first".into()
             }
@@ -775,6 +789,17 @@ impl Shell {
             .overflow_y_scroll()
             .h(px(144.))
             .px(Tokens::GUTTER);
+        #[cfg(windows)]
+        if !self.tools.status.is_empty() {
+            list = list.child(
+                div()
+                    .child(self.tools.status.clone())
+                    .child(command_button("Tools", t, cx))
+                    .when(self.tools.running, |d| {
+                        d.child(command_button("Cancel scan", t, cx))
+                    }),
+            )
+        }
         if let Some((_, _, token, _)) = w.pending.get(i) {
             head = head
                 .child(command_button("Previous", t, cx))

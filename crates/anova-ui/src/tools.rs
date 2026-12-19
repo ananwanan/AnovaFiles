@@ -1,0 +1,244 @@
+use crate::{Shell, Tokens, chrome::button};
+use anova_fs::tools::{Job, Row};
+use gpui::{
+    AppContext, ClipboardItem, Context, Entity, FocusHandle, Window, div, prelude::*, uniform_list,
+};
+use gpui_component::{
+    Sizable,
+    input::{Input, InputState},
+};
+use std::sync::{Arc, atomic::Ordering};
+const ALG: [&str; 6] = [
+    "SHA256",
+    "CRC32",
+    "MD5 legacy",
+    "SHA1 legacy",
+    "SHA512",
+    "BLAKE3",
+];
+pub struct Tools {
+    pub active: bool,
+    focus: FocusHandle,
+    field: Entity<InputState>,
+    job: Job,
+    pub status: String,
+    pub running: bool,
+    rows: Arc<Vec<Row>>,
+    index: usize,
+    current: bool,
+}
+impl Drop for Tools {
+    fn drop(&mut self) {
+        self.job.cancel.store(true, Ordering::Relaxed)
+    }
+}
+impl Tools {
+    pub fn new(w: &mut Window, cx: &mut Context<Shell>) -> Self {
+        Self {
+            active: false,
+            focus: cx.focus_handle(),
+            field: cx.new(|cx| InputState::new(w, cx)),
+            job: Job {
+                algorithms: [true, false, false, false, false, false],
+                ..Default::default()
+            },
+            status: String::new(),
+            running: false,
+            rows: Default::default(),
+            index: 0,
+            current: false,
+        }
+    }
+}
+impl Shell {
+    pub fn tool(&mut self, label: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let folder = self.history.current().map(|x| x.0.clone());
+        let selection = self.selection.snapshot();
+        let empty = self.selection.count() == 0;
+        let t = &mut self.tools;
+        match label {
+            "Tools" => {
+                t.active = true;
+                t.focus.focus(w);
+                return;
+            }
+            "Hide" => {
+                t.active = false;
+                self.files_focus.focus(w);
+                return;
+            }
+            "Cancel scan" => {
+                if t.running {
+                    t.job.cancel.store(true, Ordering::Relaxed);
+                    t.status = "Cancelling".into()
+                }
+                return;
+            }
+            "Batch Rename" => {
+                t.active = false;
+                self.command(label, w, cx);
+                return;
+            }
+            "Copy path" | "Copy hash" | "Copy size" | "Copy line" => {
+                if let Some(r) = t.rows.get(t.index) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(match label {
+                        "Copy path" => r.path.display().to_string(),
+                        "Copy size" => r.size.to_string(),
+                        "Copy line" => format!("{}  {}", r.digest, r.path.display()),
+                        _ => r.digest.clone(),
+                    }))
+                }
+                return;
+            }
+            _ if t.running => return,
+            "Current" => t.current = !t.current,
+            "Recursive" => t.job.shallow = !t.job.shallow,
+            "Hidden" => t.job.hidden = !t.job.hidden,
+            "System" => t.job.system = !t.job.system,
+            _ if ALG.contains(&label) => {
+                for (i, a) in ALG.iter().enumerate() {
+                    if label == *a {
+                        t.job.algorithms[i] ^= true
+                    }
+                }
+            }
+            _ => {
+                let Some(folder) = folder else {
+                    return;
+                };
+
+                let current = t.current || empty;
+                let mut job = t.job.clone();
+                job.cancel = Arc::default();
+                t.job.cancel = job.cancel.clone();
+                job.argument = t.field.read(cx).value().trim().to_string();
+                let (tx, rx) = async_channel::bounded(1);
+                job.progress = Some(tx);
+                let old = t.rows.clone();
+                t.running = true;
+                t.status = format!("{label} • Starting");
+                cx.spawn(async move |shell, cx| {
+                    let worker = cx.background_executor().spawn(async move {
+                        let roots = if current {
+                            vec![folder]
+                        } else {
+                            selection.iter_paths().map(|x| x.to_owned()).collect()
+                        };
+                        match label {
+                            "Export" => job.export(&old).map(|_| None),
+                            "Calculate" | "Verify" | "Manifest" => {
+                                if label == "Calculate" {
+                                    job.argument.clear()
+                                } else if job.argument.is_empty() {
+                                    return Err(std::io::Error::other(
+                                        "Enter expected digest or absolute manifest path",
+                                    ));
+                                }
+                                job.checksums(roots, label == "Manifest").map(Some)
+                            }
+                            _ => Err(std::io::Error::other("Unknown tool")),
+                        }
+                    });
+                    while let Ok(msg) = rx.recv().await {
+                        if shell
+                            .update(cx, |s, cx| {
+                                s.tools.status = msg;
+                                cx.notify()
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(80))
+                            .await;
+                    }
+                    let result = worker.await;
+                    let _ = shell.update(cx, |s, cx| {
+                        let t = &mut s.tools;
+                        t.running = false;
+                        t.status = match result {
+                            Ok(Some(rows)) => {
+                                let msg = format!("{label} • {} rows", rows.len());
+                                let old = std::mem::replace(&mut t.rows, Arc::new(rows));
+                                cx.background_executor()
+                                    .spawn(async move { drop(old) })
+                                    .detach();
+                                t.index = 0;
+                                msg
+                            }
+                            Ok(None) => format!("{label} complete"),
+                            Err(e) => e.to_string(),
+                        };
+                        cx.notify()
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+    pub fn tools_view(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let t = Tokens::new(self.theme);
+        let state = &self.tools;
+        let control = |label: &'static str, on: bool| {
+            button(label, label, t)
+                .when(on, |d| d.bg(t.selection).text_color(t.accent))
+                .on_click(cx.listener(move |s, _, w, cx| s.tool(label, w, cx)))
+        };
+        let bar = || div().flex().flex_wrap().gap_1().items_center();
+        let mut root=div().size_full().flex().flex_col().p_3().gap_2().bg(t.canvas).text_color(t.text).text_size(Tokens::TEXT).track_focus(&state.focus)
+.on_key_down(cx.listener(|s,e:&gpui::KeyDownEvent,w,cx|match e.keystroke.key.as_str(){"escape"=>s.tool("Hide",w,cx),"up"=>{s.tools.index=s.tools.index.saturating_sub(1);cx.notify()},"down"=>{s.tools.index=(s.tools.index+1).min(s.tools.rows.len().saturating_sub(1));cx.notify()},_=>{}}))
+.child(bar().child(div().text_size(Tokens::HEADING).child("Tools")).child(control("Batch Rename",false)).child(control("Hide",false)).child(control("Cancel scan",false)))
+.child(bar().child(control("Current",state.current||self.selection.count()==0)).child(control("Recursive",!state.job.shallow)).child(control("Hidden",state.job.hidden)).child(control("System",state.job.system)).child(if state.current||self.selection.count()==0{self.history.current().map(|x|x.0.display().to_string()).unwrap_or_default()}else{format!("{} selected",self.selection.count())}))
+.child(bar().children(ALG.into_iter().enumerate().map(|(i,a)|control(a,state.job.algorithms[i]))))
+.child(div().text_color(t.muted).child("Expected digest or absolute path • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
+.child(Input::new(&state.field).small())
+.child(bar().children(["Calculate","Verify","Manifest","Export","Copy hash","Copy line","Copy path","Copy size"].map(|l|control(l,false))))
+.child(div().text_color(t.accent).child(state.status.clone()));
+        if let Some(r) = state.rows.get(state.index) {
+            root = root.child(div().bg(t.panel).p_2().child(format!(
+                "{}   {}   {}",
+                r.path.display(),
+                r.detail,
+                r.digest
+            )))
+        }
+        root.child(
+            uniform_list(
+                "tools-results",
+                state.rows.len(),
+                cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|i| {
+                            let r = s.tools.rows.get(i)?;
+                            Some(
+                                div()
+                                    .id(i)
+                                    .h_8()
+                                    .px_2()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .hover(|d| d.bg(t.hover))
+                                    .when(i == s.tools.index, |d| d.bg(t.selection))
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        s.tools.index = i;
+                                        cx.notify()
+                                    }))
+                                    .child(format!(
+                                        "{}   •   {} B   •   {}   •   {}",
+                                        r.detail,
+                                        r.size,
+                                        r.path.display(),
+                                        r.digest
+                                    )),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .flex_1(),
+        )
+        .into_any_element()
+    }
+}

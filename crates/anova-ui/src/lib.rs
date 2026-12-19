@@ -9,6 +9,8 @@ mod preview;
 mod session;
 mod tabs;
 mod theme;
+#[cfg(windows)]
+mod tools;
 mod zip;
 
 use anova_core::{
@@ -178,6 +180,8 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
 
 type Editors = [Entity<InputState>; 2];
 struct Shell {
+    #[cfg(windows)]
+    tools: tools::Tools,
     batch: batch::Editor,
     find: find::Form,
     // Component 0.5.1 input menus hold strong editor entities. Reuse the
@@ -251,6 +255,10 @@ impl Render for Shell {
         }
         self.check_search();
         self.writes.zones.clear();
+        #[cfg(windows)]
+        if self.tools.active {
+            return self.tools_view(cx);
+        }
         if self.batch.active() {
             return self.batch_view(cx);
         }

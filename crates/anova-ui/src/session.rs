@@ -108,6 +108,8 @@ impl Shell {
             closed: Default::default(),
             dragging: false,
             tab_menu: None,
+            #[cfg(windows)]
+            tools: crate::tools::Tools::new(window, cx),
             batch: crate::batch::Editor::new(window, cx),
             writes: crate::commands::Writes::new(window, cx),
             theme: ThemeMode::Dark,
