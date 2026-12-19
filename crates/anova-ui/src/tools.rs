@@ -35,6 +35,8 @@ pub struct Tools {
     overwrite: Option<(String, anova_core::FileStamp)>,
     bulk: bool,
     all: Arc<Vec<Row>>,
+    tree: Arc<Vec<usize>>,
+    jump: Option<std::path::PathBuf>,
     folder: Option<std::path::PathBuf>,
     allocated: bool,
     total: u128,
@@ -77,6 +79,8 @@ impl Tools {
             overwrite: None,
             bulk: false,
             all: Default::default(),
+            tree: Default::default(),
+            jump: None,
             folder: None,
             total: 0,
             allocated: false,
@@ -197,7 +201,11 @@ impl Shell {
                 let old = t.rows.clone();
                 let mut scope = t.scope.clone();
                 let mut all = t.all.clone();
+                let mut tree = t.tree.clone();
                 let mut location = t.folder.clone();
+                if label == "Navigate" {
+                    location = t.jump.take()
+                }
                 let mut allocated = t.allocated;
                 let disk = !all.is_empty();
                 if label == "Drill" {
@@ -292,10 +300,17 @@ impl Shell {
                                 } else {
                                     None
                                 };
+                                tree = Arc::new(
+                                    rows.iter()
+                                        .enumerate()
+                                        .filter_map(|(i, r)| r.directory().then_some(i))
+                                        .collect(),
+                                );
                                 all = Arc::new(rows);
                                 job.view(&all, location.as_deref(), allocated, "").map(Some)
                             }
-                            "Drill" | "Parent" | "Allocated" | "Filter" | "All sizes" => job
+                            "Navigate" | "Drill" | "Parent" | "Allocated" | "Filter"
+                            | "All sizes" => job
                                 .view(
                                     &all,
                                     location.as_deref(),
@@ -374,7 +389,7 @@ impl Shell {
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
                         (
                             result, all, location, allocated, total, problems, copy, count, prompt,
-                            scope, visible,
+                            scope, visible, tree,
                         )
                     });
                     while let Ok((msg, batch)) = rx.recv().await {
@@ -413,6 +428,7 @@ impl Shell {
                         prompt,
                         scope,
                         visible,
+                        tree,
                     ) = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
@@ -476,6 +492,7 @@ impl Shell {
                                     || matches!(
                                         label,
                                         "Disk Usage"
+                                            | "Navigate"
                                             | "Drill"
                                             | "Parent"
                                             | "Allocated"
@@ -492,6 +509,7 @@ impl Shell {
                                 cx.background_executor()
                                     .spawn(async move { drop(previous) })
                                     .detach();
+                                t.tree = if usage { tree } else { Default::default() };
                                 t.folder = if usage { location } else { None };
                                 t.allocated = allocated;
                                 t.total = total;
@@ -539,9 +557,17 @@ impl Shell {
     pub fn tools_view(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = Tokens::new(self.theme);
         let state = &self.tools;
+        let compact = window.viewport_size().height < gpui::px(620.);
         let control = |label: &'static str, on: bool| {
             button(label, label, t)
+                .when(compact, |d| d.h_6())
                 .tab_stop(true)
+                .on_key_down(cx.listener(move |s, e: &gpui::KeyDownEvent, w, cx| {
+                    if e.keystroke.key == "enter" && !e.is_held {
+                        cx.stop_propagation();
+                        s.tool(label, w, cx)
+                    }
+                }))
                 .focus(|d| d.bg(t.focus).text_color(t.canvas))
                 .when(on, |d| d.bg(t.selection).text_color(t.accent))
                 .on_click(cx.listener(move |s, _, w, cx| s.tool(label, w, cx)))
@@ -564,6 +590,7 @@ impl Shell {
             .flex_col()
             .p_3()
             .gap_2()
+            .when(compact, |d| d.p_1().gap_1())
             .bg(t.canvas)
             .text_color(t.text)
             .text_size(Tokens::TEXT)
@@ -571,6 +598,22 @@ impl Shell {
         root = root.on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
             match e.keystroke.key.as_str() {
                 "escape" => s.tool("Hide", w, cx),
+                "up" | "down" if s.tools.visible.is_some() => {
+                    if let Some(view) = &s.tools.visible
+                        && let Ok(at) = view.binary_search(&s.tools.index)
+                    {
+                        let pos = if e.keystroke.key == "up" {
+                            at.saturating_sub(1)
+                        } else {
+                            at + 1
+                        };
+                        if let Some(next) = view.get(pos) {
+                            s.tools.index = *next;
+                            s.tools.confirm = None;
+                            cx.notify()
+                        }
+                    }
+                }
                 "up" if s.tools.visible.is_none() => {
                     s.tools.bulk = false;
                     s.tools.confirm = None;
@@ -618,7 +661,7 @@ impl Shell {
                     .map(|(i, a)| control(a, state.job.algorithms[i])),
             ),
         );
-        root = root.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"));
+        root = root.child(div().text_color(t.muted).child(if compact{"Digest, filter or absolute path • Clear for current scope"}else{"Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"}));
         root = root.child(Input::new(&state.field).small());
         root = root.child(
             bar().children(
@@ -734,26 +777,74 @@ impl Shell {
                         ]
                         .map(|l| control(l, false)),
                     )
-                    .child(
+                    .children(
                         state
                             .folder
-                            .as_ref()
-                            .map_or("All levels".into(), |p| p.display().to_string()),
+                            .iter()
+                            .flat_map(|p| {
+                                p.ancestors()
+                                    .take_while(|p| {
+                                        state
+                                            .tree
+                                            .binary_search_by(|i| {
+                                                state.all[*i].path.as_path().cmp(p)
+                                            })
+                                            .is_ok()
+                                    })
+                                    .take(8)
+                                    .collect::<Vec<_>>()
+                                    .into_iter()
+                                    .rev()
+                            })
+                            .enumerate()
+                            .map(|(i, p)| {
+                                let path = p.to_owned();
+                                div()
+                                    .id(("crumb", i))
+                                    .cursor_pointer()
+                                    .text_color(t.accent)
+                                    .hover(|d| d.bg(t.hover))
+                                    .child(format!(
+                                        " / {}",
+                                        p.file_name().unwrap_or(p.as_os_str()).to_string_lossy()
+                                    ))
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        s.tools.jump = Some(path.clone());
+                                        s.tool("Navigate", w, cx)
+                                    }))
+                            }),
                     ),
             );
             if state.folder.is_some() && state.total > 0 {
-                let mut map = div().flex().w_full().h_20().bg(t.panel);
-                let mut used = 0;
-                for (i, r) in state.rows.iter().take(48).enumerate() {
-                    let n = weight(r, state.allocated);
-                    let ratio = n as f32 / state.total as f32;
-                    if ratio < 0.01 {
+                let mut map = div()
+                    .flex()
+                    .w_full()
+                    .h_20()
+                    .when(compact, |d| d.h_10())
+                    .bg(t.panel);
+                for (id, fraction) in anova_core::tools::strip(
+                    state.rows.iter().map(|r| weight(r, state.allocated)),
+                    state.total,
+                ) {
+                    let ratio = fraction as f32;
+                    let Some(i) = id else {
+                        map = map.child(
+                            div()
+                                .w(gpui::relative(ratio))
+                                .overflow_hidden()
+                                .child(format!("Other {:.1}%", ratio * 100.)),
+                        );
                         continue;
-                    }
-                    used += n;
+                    };
+                    let r = &state.rows[i];
+                    let n = weight(r, state.allocated);
+                    let tip = format!("{} • {} B • {:.2}%", r.path.display(), n, ratio * 100.);
                     map = map.child(
                         div()
                             .id(("tile", i))
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                            })
                             .w(gpui::relative(ratio))
                             .h_full()
                             .overflow_hidden()
@@ -781,16 +872,6 @@ impl Shell {
                             )),
                     )
                 }
-                if used < state.total {
-                    map = map.child(
-                        div()
-                            .overflow_hidden()
-                            .w(gpui::relative(
-                                (state.total - used) as f32 / state.total as f32,
-                            ))
-                            .child(format!("Other {} B", state.total - used)),
-                    )
-                }
                 root = root.child(map)
             }
         }
@@ -816,60 +897,121 @@ impl Shell {
                 .map_or_else(String::new, |date| {
                     date.format(" • %Y-%m-%d %H:%M UTC").to_string()
                 });
-            root = root.child(div().bg(t.panel).p_2().child(format!(
-                "{}   {}{}   {}",
-                r.path.display(),
-                r.detail,
-                modified,
-                r.digest
-            )))
+            root = root.child(
+                div()
+                    .id("tool-details")
+                    .bg(t.panel)
+                    .p_2()
+                    .max_h(gpui::px(if compact { 44. } else { 72. }))
+                    .overflow_y_scroll()
+                    .child(format!(
+                        "{}   {}{}   {}",
+                        r.path.display(),
+                        r.detail,
+                        modified,
+                        r.digest
+                    )),
+            )
+        }
+        let mut body = div().flex().flex_1().min_h_0();
+        if !state.tree.is_empty() {
+            body = body.child(
+                uniform_list(
+                    "directory-tree",
+                    state.tree.len(),
+                    cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .filter_map(|i| {
+                                let row = s.tools.all.get(*s.tools.tree.get(i)?)?;
+                                let path = row.path.clone();
+                                let selected = s.tools.folder.as_ref() == Some(&path)
+                                    || s.tools
+                                        .rows
+                                        .get(s.tools.index)
+                                        .is_some_and(|r| r.path == path);
+                                Some(
+                                    div()
+                                        .id(("directory", i))
+                                        .h_8()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .pl(gpui::px(6. + 12. * row.depth.min(12) as f32))
+                                        .cursor_pointer()
+                                        .when(selected, |d| d.bg(t.selection))
+                                        .hover(|d| d.bg(t.hover))
+                                        .child(format!(
+                                            "› {}",
+                                            path.file_name()
+                                                .unwrap_or(path.as_os_str())
+                                                .to_string_lossy()
+                                        ))
+                                        .on_click(cx.listener(move |s, _, w, cx| {
+                                            s.tools.jump = Some(path.clone());
+                                            s.tool("Navigate", w, cx)
+                                        })),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .w(gpui::relative(0.23))
+                .h_full()
+                .bg(t.panel),
+            )
         }
         root.child(
-            uniform_list(
-                "tools-results",
-                state.visible.as_ref().map_or(state.rows.len(), Vec::len),
-                cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .filter_map(|i| {
-                            let i = if let Some(view) = &s.tools.visible {
-                                *view.get(i)?
-                            } else {
-                                i
-                            };
-                            let r = s.tools.rows.get(i)?;
-                            Some(
-                                div()
-                                    .id(i)
-                                    .h_8()
-                                    .px_2()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .hover(|d| d.bg(t.hover))
-                                    .when(i == s.tools.index, |d| d.bg(t.selection))
-                                    .on_click(cx.listener(move |s, _, _, cx| {
-                                        s.tools.bulk = false;
-                                        s.tools.confirm = None;
-                                        s.tools.index = i;
-                                        cx.notify()
-                                    }))
-                                    .child(format!(
-                                        "{}   •   {} B   •   {}   •   {}",
-                                        format_args!(
-                                            "{}{} • allocated {} B",
-                                            if r.marked { "[Recycle] " } else { "" },
-                                            r.detail,
-                                            r.allocated.map_or("?".into(), |n| n.to_string())
-                                        ),
-                                        r.size,
-                                        r.path.display(),
-                                        r.digest
-                                    )),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                }),
-            )
-            .flex_1(),
+            body.child(
+                uniform_list(
+                    "tools-results",
+                    state.visible.as_ref().map_or(state.rows.len(), Vec::len),
+                    cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .filter_map(|i| {
+                                let i = if let Some(view) = &s.tools.visible {
+                                    *view.get(i)?
+                                } else {
+                                    i
+                                };
+                                let r = s.tools.rows.get(i)?;
+                                Some(
+                                    div()
+                                        .id(i)
+                                        .h_8()
+                                        .px_2()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .hover(|d| d.bg(t.hover))
+                                        .when(i == s.tools.index, |d| d.bg(t.selection))
+                                        .on_click(cx.listener(move |s, _, _, cx| {
+                                            s.tools.bulk = false;
+                                            s.tools.confirm = None;
+                                            s.tools.index = i;
+                                            cx.notify()
+                                        }))
+                                        .child(format!(
+                                            "{}   •   {}   •   {} B   •   {}   •   {}",
+                                            r.path
+                                                .file_name()
+                                                .unwrap_or(r.path.as_os_str())
+                                                .to_string_lossy(),
+                                            format_args!(
+                                                "{}{} • allocated {} B",
+                                                if r.marked { "[Recycle] " } else { "" },
+                                                r.detail,
+                                                r.allocated.map_or("?".into(), |n| n.to_string())
+                                            ),
+                                            r.size,
+                                            r.path.display(),
+                                            r.digest
+                                        )),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .h_full(),
+            ),
         )
         .into_any_element()
     }

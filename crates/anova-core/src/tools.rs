@@ -120,3 +120,41 @@ impl ResultState {
         )
     }
 }
+
+/// A normalized slice-and-dice strip. None identifies the combined tail.
+pub fn strip(weights: impl Iterator<Item = u128>, total: u128) -> Vec<(Option<usize>, f64)> {
+    if total == 0 {
+        return Vec::new();
+    }
+    let mut used = 0u128;
+    let mut tiles = Vec::new();
+    for (i, n) in weights.take(48).enumerate() {
+        let n = n.min(total - used);
+        if n == 0 || n < total.div_ceil(100) {
+            continue;
+        }
+        tiles.push((Some(i), n as f64 / total as f64));
+        used += n
+    }
+    if used < total {
+        tiles.push((None, (total - used) as f64 / total as f64))
+    }
+    tiles
+}
+#[test]
+fn strip_conserves_area() {
+    for n in [0, 1, 48, 49, 1000] {
+        let weights: Vec<_> = (0..n).map(|i| i as u128).collect();
+        let total = weights.iter().sum();
+        let layout = strip(weights.iter().copied(), total);
+        assert_eq!(layout, strip(weights.iter().copied(), total));
+        assert!(layout.len() <= 49);
+        let mut end = 0.;
+        for (_, width) in layout {
+            assert!(width > 0.);
+            end += width;
+            assert!(end <= 1.00000001)
+        }
+        assert!((end - if total == 0 { 0. } else { 1. }).abs() < 1e-8);
+    }
+}

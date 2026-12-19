@@ -18,6 +18,7 @@ use std::{
 pub struct Row {
     pub state: ResultState,
     pub direct: u64,
+    pub depth: usize,
     pub members: usize,
     pub savings: Option<u64>,
     pub path: PathBuf,
@@ -37,6 +38,7 @@ impl Row {
         Self {
             state: ResultState::Failed,
             direct: 0,
+            depth: 0,
             members: 0,
             savings: None,
             path,
@@ -142,6 +144,7 @@ impl Job {
                 rows.push(Row {
                     state: ResultState::Completed,
                     direct: 0,
+                    depth: 0,
                     members: 0,
                     savings: None,
                     path: p.clone(),
@@ -716,6 +719,25 @@ impl Job {
                     .allocated
                     .zip(child.allocated)
                     .and_then(|(a, b)| a.checked_add(b));
+            }
+        }
+        let total = rows
+            .iter()
+            .filter(|r| !r.directory())
+            .map(|r| u128::from(r.size))
+            .sum::<u128>();
+        for i in 0..rows.len() {
+            self.check()?;
+            let parent = rows[i].path.parent().and_then(|p| dirs.get(p)).copied();
+            let parent_size = parent.map_or(total, |j| u128::from(rows[j].size));
+            rows[i].depth = parent.map_or(0, |j| rows[j].depth + 1);
+            let row = &mut rows[i];
+            if row.info.is_some() && total > 0 && parent_size > 0 {
+                row.detail.push_str(&format!(
+                    " • {:.2}% parent • {:.2}% scanned (logical)",
+                    row.size as f64 * 100. / parent_size as f64,
+                    row.size as f64 * 100. / total as f64
+                ));
             }
         }
         for row in &mut rows {
