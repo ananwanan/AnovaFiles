@@ -98,3 +98,25 @@ impl DuplicateFilter {
             && !self.exclude.as_ref().is_some_and(|r| r.is_match(&n))
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultState {
+    Pending,
+    Calculating,
+    Completed,
+    Matched,
+    Mismatched,
+    Missing,
+    Changed,
+    Skipped,
+    Failed,
+    Cancelled,
+}
+impl ResultState {
+    pub fn problem(self) -> bool {
+        matches!(
+            self,
+            Self::Failed | Self::Changed | Self::Missing | Self::Mismatched | Self::Skipped
+        )
+    }
+}

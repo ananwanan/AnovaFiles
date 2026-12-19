@@ -16,6 +16,10 @@ use std::{
 };
 #[derive(Clone, Debug)]
 pub struct Row {
+    pub state: ResultState,
+    pub direct: u64,
+    pub members: usize,
+    pub savings: Option<u64>,
     pub path: PathBuf,
     pub info: Option<FileStamp>,
     pub size: u64,
@@ -31,6 +35,10 @@ pub struct Row {
 impl Row {
     fn error(path: PathBuf, e: impl std::fmt::Display) -> Self {
         Self {
+            state: ResultState::Failed,
+            direct: 0,
+            members: 0,
+            savings: None,
             path,
             info: None,
             size: 0,
@@ -44,6 +52,21 @@ impl Row {
             dirs: 0,
         }
     }
+    fn failure(path: PathBuf, e: io::Error) -> Self {
+        let state = match e.kind() {
+            io::ErrorKind::NotFound => ResultState::Missing,
+            _ if e.to_string().starts_with("Changed") => ResultState::Changed,
+            _ if e.to_string().starts_with("Skipped") || e.to_string().contains("reparse") => {
+                ResultState::Skipped
+            }
+            _ if e.to_string() == "Cancelled" => ResultState::Cancelled,
+            _ => ResultState::Failed,
+        };
+        let mut r = Self::error(path, e);
+        r.state = state;
+        r.detail = format!("{state:?} • {}", r.detail);
+        r
+    }
     pub fn directory(&self) -> bool {
         self.info.is_some_and(|s| s.directory)
     }
@@ -51,7 +74,7 @@ impl Row {
 #[derive(Default, Clone)]
 pub struct Job {
     pub cancel: Arc<AtomicBool>,
-    pub progress: Option<async_channel::Sender<String>>,
+    pub progress: Option<async_channel::Sender<(String, Vec<Row>)>>,
     pub shallow: bool,
     pub hidden: bool,
     pub system: bool,
@@ -68,7 +91,15 @@ impl Job {
     }
     fn report(&self, msg: String) {
         if let Some(tx) = &self.progress {
-            let _ = tx.try_send(msg);
+            let _ = tx.try_send((msg, vec![]));
+        }
+    }
+    fn batch(&self, stage: String, rows: &[Row]) {
+        if let Some(tx) = &self.progress
+            && !tx.is_full()
+        {
+            let recent = &rows[rows.len().saturating_sub(64)..];
+            let _ = tx.try_send((stage, recent.to_vec()));
         }
     }
     pub fn scan(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
@@ -80,11 +111,14 @@ impl Job {
         while let Some(p) = pending.pop_first() {
             self.check()?;
             if rows.len() % 128 == 0 {
-                self.report(format!(
-                    "Partial • {files} files • {} folders • {bytes} logical B • {}",
-                    seen.len(),
-                    p.display()
-                ))
+                self.batch(
+                    format!(
+                        "Partial • {files} files • {} folders • {bytes} logical B • {}",
+                        seen.len(),
+                        p.display()
+                    ),
+                    &rows,
+                )
             }
             let result = (|| {
                 let f = open(&p, Mode::Inspect)?;
@@ -106,6 +140,10 @@ impl Job {
                     files += 1;
                 }
                 rows.push(Row {
+                    state: ResultState::Completed,
+                    direct: 0,
+                    members: 0,
+                    savings: None,
                     path: p.clone(),
                     info: Some(info),
                     size: if dir { 0 } else { info.length },
@@ -135,7 +173,7 @@ impl Job {
                 Ok::<_, io::Error>(())
             })();
             if let Err(e) = result {
-                rows.push(Row::error(p, e))
+                rows.push(Row::failure(p, e))
             }
         }
         self.check()?;
@@ -291,19 +329,20 @@ impl Job {
                 match open(&p, Mode::Inspect).and_then(|f| stamp(&f)) {
                     Ok(s) if !s.directory => {
                         let mut r = Row::error(p, "");
+                        r.state = ResultState::Pending;
                         r.info = Some(s);
                         r.size = s.length;
                         v.push(r)
                     }
                     Ok(_) => out.push(Row::error(p, "Directory")),
-                    Err(e) => out.push(Row::error(p, e)),
+                    Err(e) => out.push(Row::failure(p, e)),
                 }
             }
             v
         } else {
             self.scan(roots)?
         };
-        for (i, r) in rows.into_iter().enumerate() {
+        for (i, mut r) in rows.into_iter().enumerate() {
             self.check()?;
             if r.directory() {
                 continue;
@@ -313,13 +352,14 @@ impl Job {
                 continue;
             }
             if i % 64 == 0 {
-                self.report(format!("Checksums {i} • {}", r.path.display()))
+                self.batch(format!("Checksums {i} • {}", r.path.display()), &out)
             }
             let mut a = self.algorithms;
             let entries = expectations.get(&r.path);
             if let Some(map) = entries {
                 a = std::array::from_fn(|i| map.contains_key(&i))
             }
+            r.state = ResultState::Calculating;
             match self.hash(&r, a) {
                 Ok(values) => {
                     for (index, digest) in values {
@@ -327,22 +367,19 @@ impl Job {
                             .and_then(|m| m.get(&index))
                             .unwrap_or(&self.argument);
                         let mut row = r.clone();
-                        row.detail = format!(
-                            "{} {}",
-                            ALGORITHMS[index].0,
-                            if !verify {
-                                "Completed"
-                            } else if digest.eq_ignore_ascii_case(expected) {
-                                "Matched"
-                            } else {
-                                "Mismatched"
-                            }
-                        );
+                        row.state = if !verify {
+                            ResultState::Completed
+                        } else if digest.eq_ignore_ascii_case(expected) {
+                            ResultState::Matched
+                        } else {
+                            ResultState::Mismatched
+                        };
+                        row.detail = format!("{} {:?}", ALGORITHMS[index].0, row.state);
                         row.digest = digest;
                         out.push(row)
                     }
                 }
-                Err(e) => out.push(Row::error(r.path, e)),
+                Err(e) => out.push(Row::failure(r.path, e)),
             }
         }
         self.check()?;
@@ -397,7 +434,7 @@ impl Job {
                     }
                     serde_json::to_writer(
                         &mut f,
-                        &serde_json::json!({"path":path,"logical":r.size,"allocated":r.allocated,"status":r.detail,"digest":r.digest,"group":r.group}),
+                        &serde_json::json!({"path":path,"logical":r.size,"allocated":r.allocated,"state":format!("{:?}",r.state),"direct":r.direct,"files":r.files,"folders":r.dirs,"links":r.links,"modified":r.info.map(|s|s.modified),"savings":r.savings,"status":r.detail,"digest":r.digest,"group":r.group}),
                     )?
                 }
                 _ => {
@@ -543,7 +580,7 @@ impl Job {
                     Ok(())
                 })();
                 if let Err(e) = result {
-                    out.push(Row::error(r.path, e))
+                    out.push(Row::failure(r.path, e))
                 }
             }
             for mut part in buckets.into_values().flatten().filter(|p| p.len() > 1) {
@@ -560,8 +597,11 @@ impl Job {
                 });
                 for r in &mut part {
                     r.group = group;
+                    r.members = count;
+                    r.savings = estimate;
                     r.detail = format!(
-                        "#{group} • {count} verified • {} links • keep first saves ~{} B",
+                        "#{group} • {count} verified • {} duplicate B • {} links • ~{} B reclaimable",
+                        r.duplicate_bytes(),
                         r.links,
                         estimate.map_or("?".into(), |x| x.to_string())
                     )
@@ -654,12 +694,18 @@ impl Job {
             let (before, after) = rows.split_at_mut(i);
             let child = &mut after[0];
             if child.directory() {
-                child.detail = format!("{} files • {} folders", child.files, child.dirs)
+                child.detail = format!(
+                    "{} files • {} folders • {} direct B",
+                    child.files, child.dirs, child.direct
+                )
             }
             if let Some(&parent) = child.path.parent().and_then(|p| dirs.get(p)) {
                 let Some(r) = before.get_mut(parent) else {
                     continue;
                 };
+                if !child.directory() {
+                    r.direct = r.direct.saturating_add(child.size)
+                }
                 r.size = r.size.saturating_add(child.size);
                 r.files = r.files.saturating_add(child.files);
                 r.dirs = r
@@ -706,9 +752,13 @@ impl Job {
                 view.push(r.clone())
             }
         }
-        view.sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
-        self.check()?;
-        Ok(view)
+        self.order(view, |a, b| {
+            if allocated {
+                b.allocated.cmp(&a.allocated)
+            } else {
+                b.size.cmp(&a.size)
+            }
+        })
     }
 }
 
@@ -770,6 +820,7 @@ impl Job {
                     row.allocated = Some(0);
                     row
                 });
+                item.state = ResultState::Completed;
                 item.size = item.size.saturating_add(r.size);
                 item.allocated = item
                     .allocated
@@ -784,9 +835,13 @@ impl Job {
             row.detail = format!("Extension • {} files", row.files);
             result.push(row)
         }
-        result
-            .sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
-        Ok(result)
+        self.order(result, |a, b| {
+            if allocated {
+                b.allocated.cmp(&a.allocated)
+            } else {
+                b.size.cmp(&a.size)
+            }
+        })
     }
 }
 
@@ -879,16 +934,92 @@ impl Job {
             self.check()?;
             result.push(r.clone())
         }
-        match mode {
-            "Reverse" => result.reverse(),
-            "By name" => result.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name())),
-            "By size" => result.sort_by_key(|r| std::cmp::Reverse(r.size)),
-            "By date" => result.sort_by_key(|r| std::cmp::Reverse(r.info.map(|s| s.modified))),
-            "By group" => result.sort_by_key(|r| r.group),
-            _ => result.sort_by(|a, b| a.path.cmp(&b.path)),
+        if mode == "Reverse" {
+            result.reverse();
+            return Ok(result);
+        }
+        self.order(result, |a, b| match mode {
+            "By name" => a.path.file_name().cmp(&b.path.file_name()),
+            "By size" => b.size.cmp(&a.size),
+            "By date" => b.info.map(|x| x.modified).cmp(&a.info.map(|x| x.modified)),
+            "By group" => a.group.cmp(&b.group),
+            "Members" => b.members.cmp(&a.members).then(a.group.cmp(&b.group)),
+            "Duplicate bytes" => b
+                .duplicate_bytes()
+                .cmp(&a.duplicate_bytes())
+                .then(a.group.cmp(&b.group)),
+            "Reclaimable" => b.savings.cmp(&a.savings).then(a.group.cmp(&b.group)),
+            _ => a.path.cmp(&b.path),
+        })
+    }
+    fn order(
+        &self,
+        mut rows: Vec<Row>,
+        compare: impl Fn(&Row, &Row) -> std::cmp::Ordering,
+    ) -> io::Result<Vec<Row>> {
+        // Sort bounded runs and merge stably. Cancellation never waits for a full large sort.
+        for chunk in rows.chunks_mut(1024) {
+            self.check()?;
+            chunk.sort_by(&compare)
+        }
+        let mut width = 1024;
+        while width < rows.len() {
+            let mut next = Vec::with_capacity(rows.len());
+            let mut source = rows.into_iter();
+            while source.len() > 0 {
+                self.check()?;
+                let mut left = source
+                    .by_ref()
+                    .take(width)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .peekable();
+                let mut right = source.by_ref().take(width).peekable();
+                while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
+                    self.check()?;
+                    next.extend(if compare(a, b).is_gt() {
+                        right.next()
+                    } else {
+                        left.next()
+                    })
+                }
+                for item in left.chain(right) {
+                    self.check()?;
+                    next.push(item)
+                }
+            }
+            rows = next;
+            width = width.saturating_mul(2)
         }
         self.check()?;
-        Ok(result)
+        Ok(rows)
+    }
+    pub fn visible(&self, rows: &[Row], collapse: Option<usize>) -> io::Result<Vec<usize>> {
+        let mut visible = Vec::new();
+        let mut first = true;
+        let term = self.argument.to_lowercase();
+        for (i, row) in rows.iter().enumerate() {
+            self.check()?;
+            if let Some(group) = collapse {
+                if row.group == group {
+                    if !first {
+                        continue;
+                    }
+                    first = false
+                }
+            } else if !row.path.to_string_lossy().to_lowercase().contains(&term)
+                && !row.detail.to_lowercase().contains(&term)
+            {
+                continue;
+            }
+            visible.push(i)
+        }
+        Ok(visible)
+    }
+}
+impl Row {
+    pub fn duplicate_bytes(&self) -> u128 {
+        u128::from(self.size) * self.members.saturating_sub(1) as u128
     }
 }
 

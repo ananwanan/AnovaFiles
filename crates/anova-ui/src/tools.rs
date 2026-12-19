@@ -23,8 +23,11 @@ pub struct Tools {
     job: Job,
     pub status: String,
     pub running: bool,
+    partial: Vec<Row>,
     scanning: bool,
     workers: u8,
+    visible: Option<Vec<usize>>,
+    scope: Option<Arc<(Vec<std::path::PathBuf>, String)>>,
     rows: Arc<Vec<Row>>,
     index: usize,
     confirm: Option<usize>,
@@ -62,8 +65,11 @@ impl Tools {
             },
             status: String::new(),
             running: false,
+            partial: Vec::new(),
             scanning: false,
             workers: 0,
+            visible: None,
+            scope: None,
             rows: Default::default(),
             index: 0,
             confirm: None,
@@ -123,6 +129,15 @@ impl Shell {
                 }
             }
             _ if t.workers >= 2 || (t.running && !(scan && t.scanning)) => (),
+            "Review marked" | "Confirm marked" | "Keep first" | "Keep newest" | "Keep oldest"
+            | "Toggle" | "Invert"
+                if t.visible.is_some() =>
+            {
+                t.status = "Expand all before marking or reviewing files".into()
+            }
+            "Expand all" => {
+                t.visible = None;
+            }
             "Quick Look" => {
                 let Some(row) = t
                     .rows
@@ -180,6 +195,7 @@ impl Shell {
                 let (tx, rx) = async_channel::bounded(1);
                 job.progress = Some(tx);
                 let old = t.rows.clone();
+                let mut scope = t.scope.clone();
                 let mut all = t.all.clone();
                 let mut location = t.folder.clone();
                 let mut allocated = t.allocated;
@@ -218,11 +234,12 @@ impl Shell {
                 t.scanning = scan;
                 let started = std::time::Instant::now();
                 t.job.cancel = job.cancel.clone();
+                t.partial.clear();
                 t.running = true;
                 t.status = format!("{label} • Starting");
                 cx.spawn(async move |shell, cx| {
                     let worker = cx.background_executor().spawn(async move {
-                        let roots = if current {
+                        let roots: Vec<std::path::PathBuf> = if current {
                             vec![folder]
                         } else {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
@@ -230,16 +247,28 @@ impl Shell {
                         let mut count = 0;
                         let mut copy = None;
                         let mut prompt = None;
+                        let mut visible = None;
+                        let previous_scope = scope.clone();
+                        let refresh = move |job: &Job| -> std::io::Result<Option<Vec<Row>>> {
+                            let mut repeat = job.clone();
+                            let Some(spec) = previous_scope.as_ref() else {
+                                return Ok(Some(Vec::new()));
+                            };
+                            repeat.argument = spec.1.clone();
+                            repeat.duplicates(spec.0.clone()).map(Some)
+                        };
                         let result = (|| match label {
                             "Review marked" | "Confirm marked" => {
                                 let execute = label == "Confirm marked";
                                 count = job.recycle_marked(&old, execute)?;
-                                Ok(execute.then(Vec::new))
+                                if execute { refresh(&job) } else { Ok(None) }
                             }
                             "Keep first" | "Keep newest" | "Keep oldest" | "Toggle" | "Clear"
                             | "Invert" => job.mark(&old, label, index).map(Some),
                             "Reverse" | "By name" | "By size" | "By date" | "By path"
-                            | "By group" => job.sorted(&old, label).map(Some),
+                            | "By group" | "Members" | "Duplicate bytes" | "Reclaimable" => {
+                                job.sorted(&old, label).map(Some)
+                            }
                             "Copy all" => {
                                 copy = Some(job.copy_lines(&old)?);
                                 Ok(None)
@@ -281,10 +310,23 @@ impl Shell {
                                 job.launch(row, label == "Show folder")?;
                                 Ok(None)
                             }
-                            "Find Duplicates" => job.duplicates(roots).map(Some),
+                            "Find Duplicates" => {
+                                scope = Some(Arc::new((roots.clone(), job.argument.clone())));
+                                job.duplicates(roots).map(Some)
+                            }
+                            "Collapse" | "Match rows" => {
+                                let group = if label == "Collapse" {
+                                    old.get(index).map(|r| r.group)
+                                } else {
+                                    None
+                                };
+                                visible = Some(job.visible(&old, group)?);
+                                Ok(None)
+                            }
                             "Confirm recycle" => {
                                 job.recycle_one(&old, index)?;
-                                Ok(Some(Vec::new()))
+                                count = 1;
+                                refresh(&job)
                             }
                             "Export" | "Replace output" => {
                                 let approved = if label == "Replace output" {
@@ -320,19 +362,11 @@ impl Shell {
                             }
                             _ => Err(std::io::Error::other("Unknown tool")),
                         })();
-                        let problems =
-                            result
-                                .as_ref()
-                                .ok()
-                                .and_then(|r| r.as_ref())
-                                .map_or(0, |rows| {
-                                    rows.iter()
-                                        .filter(|r| {
-                                            r.detail.starts_with("Error:")
-                                                || r.detail.contains("Mismatched")
-                                        })
-                                        .count()
-                                });
+                        let problems = result
+                            .as_ref()
+                            .ok()
+                            .and_then(|r| r.as_ref())
+                            .map_or(0, |rows| rows.iter().filter(|r| r.state.problem()).count());
                         let total = result
                             .as_ref()
                             .ok()
@@ -340,14 +374,18 @@ impl Shell {
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
                         (
                             result, all, location, allocated, total, problems, copy, count, prompt,
+                            scope, visible,
                         )
                     });
-                    while let Ok(msg) = rx.recv().await {
+                    while let Ok((msg, batch)) = rx.recv().await {
                         if shell
                             .update(cx, |s, cx| {
                                 if Arc::ptr_eq(&generation, &s.tools.job.cancel)
                                     && !generation.load(Ordering::Relaxed)
                                 {
+                                    if !batch.is_empty() {
+                                        s.tools.partial = batch;
+                                    }
                                     s.tools.status = format!(
                                         "{label} • {:.1}s • {msg}",
                                         started.elapsed().as_secs_f32()
@@ -363,8 +401,19 @@ impl Shell {
                             .timer(std::time::Duration::from_millis(80))
                             .await;
                     }
-                    let (result, all, location, allocated, total, problems, copy, count, prompt) =
-                        worker.await;
+                    let (
+                        result,
+                        all,
+                        location,
+                        allocated,
+                        total,
+                        problems,
+                        copy,
+                        count,
+                        prompt,
+                        scope,
+                        visible,
+                    ) = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
                             use anova_core::TaskState;
@@ -403,10 +452,17 @@ impl Shell {
                         if let Some(text) = copy {
                             cx.write_to_clipboard(ClipboardItem::new_string(text))
                         }
+                        t.partial.clear();
                         t.running = false;
                         t.scanning = false;
                         t.status = match result {
                             Ok(Some(rows)) => {
+                                t.visible = None;
+                                if label == "Find Duplicates" {
+                                    t.scope = scope
+                                } else if scan {
+                                    t.scope = None
+                                }
                                 let usage = (disk
                                     && matches!(
                                         label,
@@ -450,6 +506,12 @@ impl Shell {
                                     .detach();
                                 t.index = if label == "Toggle" { index } else { 0 };
                                 msg
+                            }
+                            Ok(None) if visible.is_some() => {
+                                t.visible = visible;
+                                let view = t.visible.as_deref().unwrap_or_default();
+                                t.index = view.first().copied().unwrap_or(t.rows.len());
+                                format!("{} visible • Expand all restores every row", view.len())
                             }
                             Ok(None) if label == "Review marked" => {
                                 t.bulk = true;
@@ -509,13 +571,13 @@ impl Shell {
         root = root.on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
             match e.keystroke.key.as_str() {
                 "escape" => s.tool("Hide", w, cx),
-                "up" => {
+                "up" if s.tools.visible.is_none() => {
                     s.tools.bulk = false;
                     s.tools.confirm = None;
                     s.tools.index = s.tools.index.saturating_sub(1);
                     cx.notify()
                 }
-                "down" => {
+                "down" if s.tools.visible.is_none() => {
                     s.tools.bulk = false;
                     s.tools.confirm = None;
                     s.tools.index = (s.tools.index + 1).min(s.tools.rows.len().saturating_sub(1));
@@ -591,6 +653,37 @@ impl Shell {
             .when(state.overwrite.is_some(), |d| {
                 d.child(control("Replace output", true))
             });
+        if state.scanning && !state.partial.is_empty() {
+            return root
+                .child(
+                    div()
+                        .text_color(t.muted)
+                        .child("Partial results • latest entries"),
+                )
+                .child(
+                    uniform_list(
+                        "partial-tools",
+                        state.partial.len(),
+                        cx.processor(|s, range: std::ops::Range<usize>, _, _| {
+                            range
+                                .filter_map(|i| s.tools.partial.get(i))
+                                .map(|r| {
+                                    div().h_8().whitespace_nowrap().overflow_hidden().child(
+                                        format!(
+                                            "{:?}  {} B   {}",
+                                            r.state,
+                                            r.size,
+                                            r.path.display()
+                                        ),
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .flex_1(),
+                )
+                .into_any_element();
+        }
         if state.rows.get(state.index).is_some_and(|r| r.group > 0) || state.bulk {
             root = root.child(
                 bar()
@@ -607,6 +700,22 @@ impl Shell {
                     )
                     .child(control("Review marked", false))
                     .when(state.bulk, |b| b.child(control("Confirm marked", true))),
+            )
+        }
+        if state.scope.is_some() {
+            root = root.child(
+                bar()
+                    .children(
+                        ["Members", "Duplicate bytes", "Reclaimable", "Match rows"]
+                            .map(|l| control(l, false)),
+                    )
+                    .when(
+                        state.rows.get(state.index).is_some_and(|r| r.group > 0),
+                        |d| d.child(control("Collapse", false)),
+                    )
+                    .when(state.visible.is_some(), |d| {
+                        d.child(control("Expand all", true))
+                    }),
             )
         }
         if !state.all.is_empty() {
@@ -718,10 +827,15 @@ impl Shell {
         root.child(
             uniform_list(
                 "tools-results",
-                state.rows.len(),
+                state.visible.as_ref().map_or(state.rows.len(), Vec::len),
                 cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
                     range
                         .filter_map(|i| {
+                            let i = if let Some(view) = &s.tools.visible {
+                                *view.get(i)?
+                            } else {
+                                i
+                            };
                             let r = s.tools.rows.get(i)?;
                             Some(
                                 div()
