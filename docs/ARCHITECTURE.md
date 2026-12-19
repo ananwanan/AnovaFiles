@@ -522,22 +522,32 @@ file ID and timestamp snapshots and a bounded streaming buffer. Duplicate
 detection drops unique sizes, hashes candidates with SHA256 and partitions
 each bucket by comparing bytes to representatives. Hard-link aliases are
 excluded. Review and execution compare again and hold the retained file
-open across the Shell recycling request. The target must be released for
-the path-based Shell call, leaving a replacement race. No permanent fallback.
+open across the Shell recycling request. The target opens for read and delete without write or delete sharing.
+An exclusive handle rename transfers it into a new random sibling folder.
+The worker pins both directory chains, checks the staged ID and metadata
+and holds a read handle allowing delete while Shell recycles that leaf.
+The original path is never handed to Shell. A hostile same-user process
+with access to the stage can still race a path-based Shell API. There is
+no permanent fallback. Failed restoration never replaces a competing file.
 
 Directory totals aggregate in reverse traversal order. Logical bytes count
 each name. The first ordered path for a physical ID gets its reported
 FileStandardInfo allocation, including sparse or compressed storage where
 reported. Unknown allocation propagates up. Excluded entries, inaccessible
 paths, metadata, compression and volume accounting can produce gaps.
-Drive capacity is separate from scanned totals. Reports use a temporary
-sibling and no-clobber publication.
+Drive capacity is separate from scanned totals. Reports use a flushed temporary sibling and no-clobber publication.
+An explicit replacement binds the destination stamp, moves the old file
+by handle to a temporary backup and restores exclusively on failure.
 
 A GPUI background job owns scan work. A second scan can replace one
 running scan. The old generation is cancelled and its status and result
 are rejected using the identity of the shared cancellation token. A one-slot channel
 coalesces status and an atomic flag requests cancellation. Hide resumes
-the same session on reopen. At most two workers may overlap during replacement. Final
-results are virtualized but resident in memory. The strip treemap renders
+the same session on reopen. At most two workers may overlap during replacement. Progress events carry up to 64 recent rows, with one pending batch.
+Final results are virtualized but resident in memory. Stable sorting
+uses runs of 1024 rows and cancellable merge passes. The strip treemap renders
 up to 48 entries of at least one percent each. The task center displays
-this job separately from the M5 mutation queue and persistent history.
+the current job separately from the mutation queue. M5 allocates IDs
+and journals starts and completions through a bounded channel on its
+existing worker. Recovery reports interrupted work without replaying it.
+Closing requests cancellation and waits for a subsequent close attempt.

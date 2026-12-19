@@ -301,13 +301,32 @@ Batch Rename retains Ctrl+Alt+R. See [M9 evidence](docs/milestones/M9-REPORT.md)
   by default. Select a verified row to see marking helpers. Keep first,
   newest or oldest marks other independent files. Review marked checks the
   files again. Confirm marked requests Windows recycling. Recycle one has
-  separate confirmation. Rescan after changes or partial failures.
+  separate confirmation. Successful cleanup rescans the original scope. Rescan manually after partial
+  failures. Use Members, Duplicate bytes and Reclaimable to rank groups,
+  Match rows to filter by path or detail, and Collapse or Expand all to
+  control visibility. Expand all before making a bulk decision.
 - **Disk Usage** takes a blank field for the current scope or an absolute
   local path. Click a strip to select, double-click a directory or choose
   Drill to descend, and use Parent to go back. Allocated switches accounting.
   All sizes mixes directory totals and files, so do not sum that view.
-  Filter matches path substrings. Files, Folders and Extensions show ranked views.
+  Select a folder in the directory tree or a breadcrumb to navigate.
+  Hover a strip for its path, weight and share. Folder details include direct
+  logical bytes and fractions of the parent and the scanned total. Filter matches path substrings. Files, Folders and Extensions show ranked views.
 - **Export** takes an absolute new filename ending in lowercase .json or
   .csv for the visible results. Other suffixes write BSD checksums when the
-  output folder contains the inputs. Existing files are refused. Clear
+  output folder contains the inputs. If a report exists, check the path and use Replace output. Changing the
+  destination invalidates the confirmation. Clear
   the shared input before switching tools. Copy all has an 8 MiB limit.
+
+
+### Recovery for advanced tools
+
+Recycling moves the verified object by handle into a random sibling
+`.anova-recycle-*` folder before calling Windows Shell. Its Recycle Bin
+location therefore refers to that staging folder. To recover, restore to
+that folder, verify the file, then move it back to its original parent
+under a free name. Long Shell paths are refused. A failed operation
+attempts an exclusive rollback. If interrupted, inspect that folder and
+the Recycle Bin. Output replacement uses a sibling `.anova-export-*`
+backup and exclusive publication. A crash can leave the old file there.
+Never delete a recovery folder until all contents have been checked.

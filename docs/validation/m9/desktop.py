@@ -161,11 +161,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         hwnd = u.GetForegroundWindow()
         assert u.GetDpiForWindow(hwnd) == dpi
         u.ShowWindow(hwnd, 3)
-        time.sleep(1 if count < 1000 else 3)
+        time.sleep(2.5 if count < 1000 else 3)
         if extra:
             rect = w.RECT()
             u.GetClientRect(hwnd, c.byref(rect))
-            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 650 * dpi
+            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 621 * dpi, (rect.right, rect.bottom)
 
             def enter(path):
                 click(240, 178)
@@ -260,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         if recycle_trial:
             rect = w.RECT()
             u.GetClientRect(hwnd, c.byref(rect))
-            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 650 * dpi
+            assert rect.right * 96 >= 1000 * dpi and rect.bottom * 96 >= 621 * dpi, (rect.right, rect.bottom)
             for label, x, y in [("tools", 508, 116), ("group", 65, 253),
                                 ("marked", 46, 324), ("review", 517, 324)]:
                 click(x, y)
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         baseline = rows().tobytes()
         snap("editor")
         if os.environ.get("M9_RULES") == "1":
-            assert dpi in (96,120,144,192) and count == 4
+            assert dpi == 192 and count == 4
             click(120, 318)  # Template on the 2048 x 1536 test desktop.
             time.sleep(.6)
             snap("template")

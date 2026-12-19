@@ -1,3 +1,73 @@
+# M9 Advanced Tools | INCOMPLETE
+
+Windows x64 MSVC, 2026-12-19. Branch feat/m9-complete from main 9787ab5,
+continuing from d26755a. Local production code tested through 430ac58.
+This section supersedes the earlier milestone snapshots below.
+
+| Gate | Current evidence |
+| --- | --- |
+| Local PASS | [Build and tests](../validation/m9/completion/local.txt). All six commands in Reproduction returned zero. 107 passed, 25 ignored. Existing proc-macro-error2 future compatibility notice. |
+| M9.1 PASS subset | 10,000 simple names in 17.00 ms against 100 ms. Real 10,000-file rename in 10.24 s and Undo in 10.41 s. |
+| M9.2 PASS subset | Streaming hashes, typed results, manifest verification and report round trip. Locked inputs, stale replacement confirmation and cancelled export covered. FAIL full diagnostics and per-file cancellation state for unfinished entries. |
+| M9.3 PASS subset | Hard links, forced collision, byte checks, keeper preflight, group ranking, collapse, cleanup rescan and injected rollback failures. FAIL full race guarantee. Shell accepts a path after handle staging. Another writer with access to the staging directory could still change that namespace. Restore uses the staging location. See README recovery notes. |
+| M9.4 PASS subset | Directory tree, direct bytes, shares, breadcrumbs, strip tooltips and layout tests. FAIL full live tree. Scans publish the latest bounded preview of up to 64 rows, with complete aggregation at the end. |
+| M9.5 PASS subset | M5 journal, replacement generations, cancellable merge sorting, virtual lists and shutdown cancellation. Resident results still scale with entry count. |
+| Native PASS subset | [Desktop traces](../validation/m9/completion/desktop.txt) and [captures](../validation/m9/completion/). 2560 by 1440 primary, 96/120/144/192 DPI, both themes. Captured checksums, duplicates and storage maximized and at 1120 by 680 and 840 by 570 outer logical sizes. Checked journal counts 5/2/5 and maximized drill to one row. Smaller windows were captured after resizing, without replaying every action. |
+| Performance PASS subset | [Release samples](../validation/m9/completion/perf.txt), three commands in Reproduction, 1 + 1 + 9 tests including repeats. Cache uncontrolled. 1 GiB SHA256 751 ms, six hashes 7.13 s. Mixed tree 1,162 rows in 3.32 s. 256 identical files in 2.01 s vs 387 ms for unique sizes. Synthetic 100k rows sorted in 102 ms and filtered in 14 ms. One cancellation took 1.85 ms to worker exit. |
+| Hosted | Check the exact pushed revision with the commands below. The predecessor [passed](https://github.com/ananwanan/AnovaFiles/actions/runs/50445172057). |
+
+At 120 DPI dark, PASS Quick Look and return, scan replacement, manifest
+escape rejection, 4 GiB plus one byte cancellation and restart, keeper
+change refusal, real Shell recycle, batch rename and Undo, pane move and
+confirmed deletion of an isolated fixture. The traces exclude repeated
+libpng profile warnings. Peak working sets are in bytes.
+
+The first compact layout left too little space for results. The revised layout
+limits details and spacing. Early startup timeouts prompted a longer desktop
+settle delay. At 200% the client was below the old 650 logical pixel test
+precondition. The probe now requires 621, above the compact breakpoint.
+Scale was restored to 125% after testing.
+
+### Repeat on an unlocked Windows desktop
+
+Use fresh PowerShell, Pillow, psutil, NTFS, at least 5 GiB free and the
+Release executable built below. Set the actual display scale before each
+matrix run. The probe checks the DPI of both system and application.
+The recycle trials send temporary copies to the Windows Recycle Bin.
+Regression confirms deletion of one isolated temporary file.
+
+```powershell
+$env:M9_OUT = Join-Path $env:TEMP 'm9-next'
+$env:M9_DPI = '120' # repeat at 96, 144 and 192
+$env:M9_EXTRA = 'matrix'
+foreach ($env:M9_LIGHT in '0','1') { python -X utf8 docs/validation/m9/desktop.py }
+# At 120 DPI
+$env:M9_LIGHT = '0'
+foreach ($env:M9_EXTRA in 'preview','replace','manifest','large') { python -X utf8 docs/validation/m9/desktop.py }
+$env:M9_EXTRA = $null
+foreach ($env:M9_RECYCLE in 'changed','recycled') { python -X utf8 docs/validation/m9/desktop.py }
+$env:M9_RECYCLE = $null
+$env:M9_REGRESSION = '1'
+python -X utf8 docs/validation/m9/desktop.py
+gh run list --commit (git rev-parse HEAD) --json databaseId,headSha,status,conclusion,url
+```
+
+### Remaining mandatory checks
+
+- NOT RUN full filesystem matrix. On disposable NTFS volumes add compressed,
+  sparse and access-denied subtrees, select overlapping roots and compare
+  logical lengths and allocation with independent handle queries. Repeat
+  during concurrent modification and check external sentinels.
+- NOT RUN exhaustive regression. Repeat each scale with long paths, selection,
+  keyboard-only focus traversal, clipboard, watcher, ZIP, search and navigation.
+  Close mid-scan and reopen to inspect interrupted history.
+- NOT RUN controlled cold and warm measurements. On a dedicated machine
+  reboot before the first scan of 100,000 real files. Repeat without reboot,
+  record process handles, working set and presentation latency during scroll,
+  replacement and cancellation. Synthetic row timing does not measure frames.
+
+---
+
 # M9.1 Batch Rename | Windows x64
 
 Base 04aeeab, [M8 acceptance PR](https://github.com/ananwanan/AnovaFiles/pull/13).
@@ -115,7 +185,7 @@ prove immutable file contents. A job holds one handle per changed item.
 The most recent successful batch has one session inverse. Recovery after
 a crash is manual. Preserve the journal and temporary files.
 
-## M9.2 through M9.5 | INCOMPLETE
+## Historical M9.2 through M9.5 observations through d26755a
 
 The preceding M9.1 record is historical. New work starts at main 9787ab5
 (PR #14, [Windows PASS](https://github.com/ananwanan/AnovaFiles/actions/runs/50441930690)).
