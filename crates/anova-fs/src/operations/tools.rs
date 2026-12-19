@@ -1,0 +1,396 @@
+use super::{
+    guard, invalid,
+    native::{self, Mode, stamp},
+};
+use anova_core::{FileStamp, tools::*};
+use sha2::Digest;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub path: PathBuf,
+    pub info: Option<FileStamp>,
+    pub size: u64,
+    pub allocated: Option<u64>,
+    pub links: u32,
+    pub detail: String,
+    pub digest: String,
+    pub group: usize,
+    pub files: u64,
+    pub dirs: u64,
+}
+impl Row {
+    fn error(path: PathBuf, e: impl std::fmt::Display) -> Self {
+        Self {
+            path,
+            info: None,
+            size: 0,
+            allocated: None,
+            links: 0,
+            detail: format!("Error: {e}"),
+            digest: String::new(),
+            group: 0,
+            files: 0,
+            dirs: 0,
+        }
+    }
+    pub fn directory(&self) -> bool {
+        self.info.is_some_and(|s| s.directory)
+    }
+}
+#[derive(Default, Clone)]
+pub struct Job {
+    pub cancel: Arc<AtomicBool>,
+    pub progress: Option<async_channel::Sender<String>>,
+    pub shallow: bool,
+    pub hidden: bool,
+    pub system: bool,
+    pub algorithms: [bool; 6],
+    pub argument: String,
+}
+impl Job {
+    fn check(&self) -> io::Result<()> {
+        if self.cancel.load(Ordering::Relaxed) {
+            Err(io::Error::other("Cancelled"))
+        } else {
+            Ok(())
+        }
+    }
+    fn report(&self, msg: String) {
+        if let Some(tx) = &self.progress {
+            let _ = tx.try_send(msg);
+        }
+    }
+    pub fn scan(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
+        let mut pending: BTreeSet<_> = roots.into_iter().collect();
+        let mut seen = HashSet::new();
+        let mut rows = vec![];
+        while let Some(p) = pending.pop_first() {
+            self.check()?;
+            if rows.len() % 128 == 0 {
+                self.report(format!("Enumerating {} • {}", rows.len(), p.display()))
+            }
+            let result = (|| {
+                let f = open(&p, Mode::Inspect)?;
+                let meta = f.metadata()?;
+                use std::os::windows::fs::MetadataExt;
+                let attr = meta.file_attributes();
+                if (!self.hidden && attr & 2 != 0) || (!self.system && attr & 4 != 0) {
+                    return Err(invalid("Skipped by attribute policy"));
+                }
+                let info = stamp(&f)?;
+                let (allocated, links) =
+                    native::allocation(&f).map_or((None, 0), |(n, l)| (Some(n), l));
+                let dir = info.directory;
+                if dir && !seen.insert(info.id) {
+                    return Ok(());
+                }
+                rows.push(Row {
+                    path: p.clone(),
+                    info: Some(info),
+                    size: if dir { 0 } else { info.length },
+                    allocated: if dir { Some(0) } else { allocated },
+                    links,
+                    detail: String::new(),
+                    digest: String::new(),
+                    group: 0,
+                    files: u64::from(!dir),
+                    dirs: 0,
+                });
+                if dir {
+                    let _pins = native::batch_parents(&p)?;
+                    for entry in fs::read_dir(&p)? {
+                        self.check()?;
+                        match entry {
+                            Ok(e) => {
+                                if !self.shallow || !e.file_type()?.is_dir() {
+                                    pending.insert(e.path());
+                                }
+                            }
+                            Err(e) => rows.push(Row::error(p.clone(), e)),
+                        }
+                    }
+                }
+                Ok::<_, io::Error>(())
+            })();
+            if let Err(e) = result {
+                rows.push(Row::error(p, e))
+            }
+        }
+        self.check()?;
+        Ok(rows)
+    }
+}
+fn open(p: &Path, mode: Mode) -> io::Result<File> {
+    if p.parent().is_none() {
+        return native::batch_parents(p)?
+            .pop()
+            .ok_or_else(|| invalid("Missing root"));
+    }
+    guard(p)?;
+    let chain = native::batch_parents(p.parent().ok_or_else(|| invalid("Missing parent"))?)?;
+    native::relative(
+        chain.last().ok_or_else(|| invalid("Missing parent"))?,
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| invalid("Unsupported name"))?,
+        mode,
+    )
+}
+
+fn source(r: &Row) -> io::Result<File> {
+    let f = open(&r.path, Mode::Source)?;
+    check_stamp(&f, r)?;
+    Ok(f)
+}
+fn check_stamp(f: &File, r: &Row) -> io::Result<()> {
+    if Some(stamp(f)?) != r.info {
+        return Err(invalid("Changed"));
+    }
+    Ok(())
+}
+impl Job {
+    fn hash(&self, r: &Row, a: [bool; 6]) -> io::Result<Vec<(usize, String)>> {
+        let mut f = source(r)?;
+        let mut sha = sha2::Sha256::new();
+        let mut crc = crc32fast::Hasher::new();
+        let mut md = md5::Md5::new();
+        let mut one = sha1::Sha1::new();
+        let mut big = sha2::Sha512::new();
+        let mut b = blake3::Hasher::new();
+        let mut buf = vec![0; 262144];
+        let mut total = 0u64;
+        loop {
+            self.check()?;
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            let bytes = &buf[..n];
+            total = total.saturating_add(n as u64);
+            if total % 8388608 == 0 {
+                self.report(format!("Hashing {} bytes • {}", total, r.path.display()))
+            }
+            if a[0] {
+                sha.update(bytes)
+            }
+            if a[1] {
+                crc.update(bytes)
+            }
+            if a[2] {
+                md.update(bytes)
+            }
+            if a[3] {
+                one.update(bytes)
+            }
+            if a[4] {
+                big.update(bytes)
+            }
+            if a[5] {
+                b.update(bytes);
+            }
+        }
+        check_stamp(&f, r)?;
+        check_stamp(&open(&r.path, Mode::Inspect)?, r)?;
+        if total != r.size {
+            return Err(invalid("Changed length"));
+        }
+        let mut out = vec![];
+        if a[0] {
+            out.push((0, format!("{:x}", sha.finalize())))
+        }
+        if a[1] {
+            out.push((1, format!("{:08x}", crc.finalize())))
+        }
+        if a[2] {
+            out.push((2, format!("{:x}", md.finalize())))
+        }
+        if a[3] {
+            out.push((3, format!("{:x}", one.finalize())))
+        }
+        if a[4] {
+            out.push((4, format!("{:x}", big.finalize())))
+        }
+        if a[5] {
+            out.push((5, b.finalize().to_hex().to_string()))
+        }
+        Ok(out)
+    }
+    pub fn checksums(&self, roots: Vec<PathBuf>, manifest: bool) -> io::Result<Vec<Row>> {
+        let mut out = vec![];
+        let mut expectations = BTreeMap::new();
+        let selected = self
+            .algorithms
+            .iter()
+            .position(|x| *x)
+            .ok_or_else(|| invalid("Select an algorithm"))?;
+        let verify = manifest || !self.argument.is_empty();
+        if verify && self.algorithms.iter().filter(|x| **x).count() != 1 {
+            return Err(invalid("Choose one verification algorithm"));
+        }
+        let roots = if manifest {
+            let p = Path::new(&self.argument);
+            let parent = p
+                .parent()
+                .ok_or_else(|| invalid("Use absolute manifest path"))?;
+            let mut text = String::new();
+            let n = open(p, Mode::Source)?
+                .take(8388609)
+                .read_to_string(&mut text)?;
+            if n > 8388608 {
+                return Err(invalid("Manifest exceeds 8 MiB"));
+            }
+            for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+                self.check()?;
+                let Some((name, alg, hex)) = parse_line(line, selected) else {
+                    out.push(Row::error(p.into(), format!("Malformed line {}", i + 1)));
+                    continue;
+                };
+                let path = parent.join(name);
+                if expectations.insert(path.clone(), (alg, hex)).is_some() {
+                    return Err(invalid("Duplicate manifest entry"));
+                }
+            }
+            expectations.keys().cloned().collect()
+        } else {
+            if verify && !valid(&self.argument, selected) {
+                return Err(invalid("Invalid expected checksum"));
+            }
+            roots
+        };
+        let rows = if manifest {
+            let mut v = vec![];
+            for p in roots {
+                self.check()?;
+                match open(&p, Mode::Inspect).and_then(|f| stamp(&f)) {
+                    Ok(s) if !s.directory => {
+                        let mut r = Row::error(p, "");
+                        r.info = Some(s);
+                        r.size = s.length;
+                        v.push(r)
+                    }
+                    Ok(_) => out.push(Row::error(p, "Directory")),
+                    Err(e) => out.push(Row::error(p, e)),
+                }
+            }
+            v
+        } else {
+            self.scan(roots)?
+        };
+        for (i, r) in rows.into_iter().enumerate() {
+            self.check()?;
+            if r.directory() {
+                continue;
+            }
+            if r.info.is_none() {
+                out.push(r);
+                continue;
+            }
+            if i % 64 == 0 {
+                self.report(format!("Checksums {i} • {}", r.path.display()))
+            }
+            let mut a = self.algorithms;
+            let mut expected = &self.argument;
+            if let Some((index, hex)) = expectations.get(&r.path) {
+                a = [false; 6];
+                a[*index] = true;
+                expected = hex
+            }
+            match self.hash(&r, a) {
+                Ok(values) => {
+                    for (index, digest) in values {
+                        let mut row = r.clone();
+                        row.detail = format!(
+                            "{} {}",
+                            ALGORITHMS[index].0,
+                            if !verify {
+                                "Completed"
+                            } else if digest.eq_ignore_ascii_case(expected) {
+                                "Matched"
+                            } else {
+                                "Mismatched"
+                            }
+                        );
+                        row.digest = digest;
+                        out.push(row)
+                    }
+                }
+                Err(e) => out.push(Row::error(r.path, e)),
+            }
+        }
+        self.check()?;
+        Ok(out)
+    }
+    pub fn export(&self, rows: &[Row]) -> io::Result<()> {
+        let p = Path::new(&self.argument);
+        guard(p)?;
+        let parent = p.parent().ok_or_else(|| invalid("Missing parent"))?;
+        let _pins = native::batch_parents(parent)?;
+        let mut f = tempfile::NamedTempFile::new_in(parent)?;
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+        if ext == "csv" {
+            writeln!(f, "Path,Logical,Allocated,Status,Digest,Group")?
+        }
+        if ext == "json" {
+            write!(f, "[")?
+        }
+        for (i, r) in rows.iter().enumerate() {
+            self.check()?;
+            let path = r.path.to_str().ok_or_else(|| invalid("Non Unicode path"))?;
+            match ext {
+                "csv" => writeln!(
+                    f,
+                    "\"{}\",{},{},\"'{}\",\"'{}\",{}",
+                    path.replace('"', "\"\""),
+                    r.size,
+                    r.allocated.map(|x| x.to_string()).unwrap_or_default(),
+                    r.detail.replace('"', "\"\""),
+                    r.digest,
+                    r.group
+                )?,
+                "json" => {
+                    if i > 0 {
+                        write!(f, ",")?
+                    }
+                    serde_json::to_writer(
+                        &mut f,
+                        &serde_json::json!({"path":path,"logical":r.size,"allocated":r.allocated,"status":r.detail,"digest":r.digest,"group":r.group}),
+                    )?
+                }
+                _ => {
+                    let name = r
+                        .path
+                        .strip_prefix(parent)
+                        .ok()
+                        .and_then(|x| x.to_str())
+                        .ok_or_else(|| invalid("Save manifest above input files"))?;
+                    if r.digest.is_empty() || r.group != 0 || name.contains(['\r', '\n']) {
+                        return Err(invalid("Requires successful checksums"));
+                    }
+                    writeln!(
+                        f,
+                        "{} ({}) = {}",
+                        r.detail.split_whitespace().next().unwrap_or_default(),
+                        name,
+                        r.digest
+                    )?
+                }
+            }
+        }
+        if ext == "json" {
+            write!(f, "]")?
+        }
+        f.flush()?;
+        self.check()?;
+        f.persist_noclobber(p)?;
+        Ok(())
+    }
+}

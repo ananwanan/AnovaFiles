@@ -133,3 +133,5 @@ pub mod archive;
 pub mod preview;
 pub mod recursive;
 pub mod search;
+#[cfg(windows)]
+pub use operations::tools;

@@ -286,3 +286,15 @@ pub(super) fn exact_name(file: &File, expected: &str) -> io::Result<()> {
     }
     Ok(())
 }
+pub(super) fn allocation(file: &File) -> io::Result<(u64, u32)> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_STANDARD_INFO, FileStandardInfo, GetFileInformationByHandleEx,
+    };
+    let data = file_info!(file, FileStandardInfo, FILE_STANDARD_INFO);
+    Ok((
+        data.AllocationSize
+            .try_into()
+            .map_err(|_| invalid("Invalid allocation"))?,
+        data.NumberOfLinks,
+    ))
+}
