@@ -53,3 +53,48 @@ mod tests {
         assert!(!valid("zzzzzzzz", 1));
     }
 }
+
+#[derive(Default)]
+pub struct DuplicateFilter {
+    min: u64,
+    max: Option<u64>,
+    include: Option<regex::Regex>,
+    exclude: Option<regex::Regex>,
+}
+impl DuplicateFilter {
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
+        let mut result = Self::default();
+        for pair in text.split(';').filter(|x| !x.is_empty()) {
+            let (key, value) = pair
+                .split_once('=')
+                .ok_or("Use min=1;max=4096;include=*.txt;exclude=temp*")?;
+            match key {
+                "min" => result.min = value.parse().map_err(|_| "Invalid minimum bytes")?,
+                "max" => result.max = Some(value.parse().map_err(|_| "Invalid maximum bytes")?),
+                "include" | "exclude" => {
+                    let glob = value
+                        .split('*')
+                        .map(regex::escape)
+                        .collect::<Vec<_>>()
+                        .join(".*");
+                    let re = regex::Regex::new(&format!("(?i)^{glob}$"))
+                        .map_err(|_| "Invalid pattern")?;
+                    if key == "include" {
+                        result.include = Some(re)
+                    } else {
+                        result.exclude = Some(re)
+                    }
+                }
+                _ => return Err("Unknown duplicate filter"),
+            }
+        }
+        Ok(result)
+    }
+    pub fn accepts(&self, path: &Path, size: u64) -> bool {
+        let n = path.file_name().unwrap_or_default().to_string_lossy();
+        size >= self.min
+            && self.max.is_none_or(|m| size <= m)
+            && self.include.as_ref().is_none_or(|r| r.is_match(&n))
+            && !self.exclude.as_ref().is_some_and(|r| r.is_match(&n))
+    }
+}

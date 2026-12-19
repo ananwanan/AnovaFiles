@@ -73,24 +73,20 @@ impl Shell {
             "Tools" => {
                 t.active = true;
                 t.focus.focus(w);
-                return;
             }
             "Hide" => {
                 t.active = false;
                 self.files_focus.focus(w);
-                return;
             }
             "Cancel scan" => {
                 if t.running {
                     t.job.cancel.store(true, Ordering::Relaxed);
                     t.status = "Cancelling".into()
                 }
-                return;
             }
             "Batch Rename" => {
                 t.active = false;
                 self.command(label, w, cx);
-                return;
             }
             "Copy path" | "Copy hash" | "Copy size" | "Copy line" => {
                 if let Some(r) = t.rows.get(t.index) {
@@ -101,9 +97,8 @@ impl Shell {
                         _ => r.digest.clone(),
                     }))
                 }
-                return;
             }
-            _ if t.running => return,
+            _ if t.running => (),
             "Recycle one" => {
                 if t.rows
                     .get(index)
@@ -118,7 +113,7 @@ impl Shell {
                     t.status = "Select an independent verified duplicate".into()
                 }
             }
-            "Confirm recycle" if confirm != Some(index) => return,
+            "Confirm recycle" if confirm != Some(index) => (),
             "Current" => t.current = !t.current,
             "Recursive" => t.job.shallow = !t.job.shallow,
             "Hidden" => t.job.hidden = !t.job.hidden,
@@ -155,7 +150,7 @@ impl Shell {
                 if label == "Parent" {
                     location = location.and_then(|p| p.parent().map(|x| x.to_owned()))
                 }
-                if label == "All sizes" {
+                if matches!(label, "All sizes" | "Files" | "Folders" | "Extensions") {
                     location = None
                 }
                 if label == "Allocated" {
@@ -171,7 +166,15 @@ impl Shell {
                         } else {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
                         };
+                        let mut copy = None;
                         let result = (|| match label {
+                            "Copy all" => {
+                                copy = Some(job.copy_lines(&old)?);
+                                Ok(None)
+                            }
+                            "Files" | "Folders" | "Extensions" => {
+                                job.summary(&all, label, allocated).map(Some)
+                            }
                             "Disk Usage" => {
                                 let roots = if job.argument.is_empty() {
                                     roots
@@ -198,6 +201,13 @@ impl Shell {
                                     if label == "Filter" { &job.argument } else { "" },
                                 )
                                 .map(Some),
+                            "Open" | "Show folder" => {
+                                let row = old
+                                    .get(index)
+                                    .ok_or_else(|| std::io::Error::other("Select a result"))?;
+                                job.launch(row, label == "Show folder")?;
+                                Ok(None)
+                            }
                             "Find Duplicates" => job.duplicates(roots).map(Some),
                             "Confirm recycle" => {
                                 job.recycle_one(&old, index)?;
@@ -216,12 +226,25 @@ impl Shell {
                             }
                             _ => Err(std::io::Error::other("Unknown tool")),
                         })();
+                        let problems =
+                            result
+                                .as_ref()
+                                .ok()
+                                .and_then(|r| r.as_ref())
+                                .map_or(0, |rows| {
+                                    rows.iter()
+                                        .filter(|r| {
+                                            r.detail.starts_with("Error:")
+                                                || r.detail.contains("Mismatched")
+                                        })
+                                        .count()
+                                });
                         let total = result
                             .as_ref()
                             .ok()
                             .and_then(|r| r.as_ref())
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
-                        (result, all, location, allocated, total)
+                        (result, all, location, allocated, total, problems, copy)
                     });
                     while let Ok(msg) = rx.recv().await {
                         if shell
@@ -237,9 +260,12 @@ impl Shell {
                             .timer(std::time::Duration::from_millis(80))
                             .await;
                     }
-                    let (result, all, location, allocated, total) = worker.await;
+                    let (result, all, location, allocated, total, problems, copy) = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         let t = &mut s.tools;
+                        if let Some(text) = copy {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text))
+                        }
                         t.running = false;
                         t.status = match result {
                             Ok(Some(rows)) => {
@@ -251,6 +277,9 @@ impl Shell {
                                         | "Allocated"
                                         | "Filter"
                                         | "All sizes"
+                                        | "Files"
+                                        | "Folders"
+                                        | "Extensions"
                                 );
                                 let previous = std::mem::replace(
                                     &mut t.all,
@@ -262,7 +291,10 @@ impl Shell {
                                 t.folder = if usage { location } else { None };
                                 t.allocated = allocated;
                                 t.total = total;
-                                let msg = format!("{label} • {} rows", rows.len());
+                                let msg = format!(
+                                    "{label} • {} rows • {problems} errors or skips",
+                                    rows.len()
+                                );
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
                                 cx.background_executor()
                                     .spawn(async move { drop(old) })
@@ -285,25 +317,122 @@ impl Shell {
         let state = &self.tools;
         let control = |label: &'static str, on: bool| {
             button(label, label, t)
+                .tab_stop(true)
+                .focus(|d| d.bg(t.focus).text_color(t.canvas))
                 .when(on, |d| d.bg(t.selection).text_color(t.accent))
                 .on_click(cx.listener(move |s, _, w, cx| s.tool(label, w, cx)))
         };
         let bar = || div().flex().flex_wrap().gap_1().items_center();
-        let mut root=div().size_full().flex().flex_col().p_3().gap_2().bg(t.canvas).text_color(t.text).text_size(Tokens::TEXT).track_focus(&state.focus)
-.on_key_down(cx.listener(|s,e:&gpui::KeyDownEvent,w,cx|match e.keystroke.key.as_str(){"escape"=>s.tool("Hide",w,cx),"up"=>{s.tools.index=s.tools.index.saturating_sub(1);cx.notify()},"down"=>{s.tools.index=(s.tools.index+1).min(s.tools.rows.len().saturating_sub(1));cx.notify()},_=>{}}))
-.child(bar().child(div().text_size(Tokens::HEADING).child("Tools")).child(control("Batch Rename",false)).child(control("Hide",false)).child(control("Cancel scan",false)))
-.child(bar().child(control("Current",state.current||self.selection.count()==0)).child(control("Recursive",!state.job.shallow)).child(control("Hidden",state.job.hidden)).child(control("System",state.job.system)).child(if state.current||self.selection.count()==0{self.history.current().map(|x|x.0.display().to_string()).unwrap_or_default()}else{format!("{} selected",self.selection.count())}))
-.child(bar().children(ALG.into_iter().enumerate().map(|(i,a)|control(a,state.job.algorithms[i]))))
-.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
+        let mut root = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_3()
+            .gap_2()
+            .bg(t.canvas)
+            .text_color(t.text)
+            .text_size(Tokens::TEXT)
+            .track_focus(&state.focus);
+        root = root.on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
+            match e.keystroke.key.as_str() {
+                "escape" => s.tool("Hide", w, cx),
+                "up" => {
+                    s.tools.confirm = None;
+                    s.tools.index = s.tools.index.saturating_sub(1);
+                    cx.notify()
+                }
+                "down" => {
+                    s.tools.confirm = None;
+                    s.tools.index = (s.tools.index + 1).min(s.tools.rows.len().saturating_sub(1));
+                    cx.notify()
+                }
+                _ => {}
+            }
+        }));
+        root = root.child(
+            bar()
+                .child(div().text_size(Tokens::HEADING).child("Tools"))
+                .child(control("Batch Rename", false))
+                .child(control("Hide", false))
+                .child(control("Cancel scan", false)),
+        );
+        root = root.child(
+            bar()
+                .child(control(
+                    "Current",
+                    state.current || self.selection.count() == 0,
+                ))
+                .child(control("Recursive", !state.job.shallow))
+                .child(control("Hidden", state.job.hidden))
+                .child(control("System", state.job.system))
+                .child(if state.current || self.selection.count() == 0 {
+                    self.history
+                        .current()
+                        .map(|x| x.0.display().to_string())
+                        .unwrap_or_default()
+                } else {
+                    format!("{} selected", self.selection.count())
+                }),
+        );
+        root = root.child(
+            bar().children(
+                ALG.into_iter()
+                    .enumerate()
+                    .map(|(i, a)| control(a, state.job.algorithms[i])),
+            ),
+        );
+        root=root.child(div().text_color(t.muted).child("Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
 .child(Input::new(&state.field).small())
-.child(bar().children(["Calculate","Verify","Manifest","Export","Copy hash","Copy line","Copy path","Copy size"].map(|l|control(l,false))))
-.child(bar().child(control("Find Duplicates",false)).child(control("Disk Usage",false)).child(control(if state.confirm==Some(state.index){"Confirm recycle"}else{"Recycle one"},state.confirm.is_some())))
-.child(div().text_color(t.accent).child(state.status.clone()));
+;
+        root = root.child(
+            bar().children(
+                [
+                    "Calculate",
+                    "Verify",
+                    "Manifest",
+                    "Export",
+                    "Copy hash",
+                    "Copy all",
+                    "Copy line",
+                    "Copy path",
+                    "Copy size",
+                ]
+                .map(|l| control(l, false)),
+            ),
+        );
+        root = root
+            .child(
+                bar()
+                    .child(control("Find Duplicates", false))
+                    .child(control("Disk Usage", false))
+                    .child(control("Open", false))
+                    .child(control("Show folder", false))
+                    .child(control(
+                        if state.confirm == Some(state.index) {
+                            "Confirm recycle"
+                        } else {
+                            "Recycle one"
+                        },
+                        state.confirm.is_some(),
+                    )),
+            )
+            .child(div().text_color(t.accent).child(state.status.clone()));
         if !state.all.is_empty() {
             root = root.child(
                 bar()
                     .child(control("Allocated", state.allocated))
-                    .children(["Drill", "Parent", "All sizes", "Filter"].map(|l| control(l, false)))
+                    .children(
+                        [
+                            "Drill",
+                            "Parent",
+                            "All sizes",
+                            "Filter",
+                            "Files",
+                            "Folders",
+                            "Extensions",
+                        ]
+                        .map(|l| control(l, false)),
+                    )
                     .child(
                         state
                             .folder

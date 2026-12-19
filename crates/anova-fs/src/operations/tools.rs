@@ -176,7 +176,7 @@ impl Job {
             }
             let bytes = &buf[..n];
             total = total.saturating_add(n as u64);
-            if total % 8388608 == 0 {
+            if total.is_multiple_of(8388608) {
                 self.report(format!("Hashing {} bytes • {}", total, r.path.display()))
             }
             if a[0] {
@@ -255,7 +255,12 @@ impl Job {
                     continue;
                 };
                 let path = parent.join(name);
-                if expectations.insert(path.clone(), (alg, hex)).is_some() {
+                if expectations
+                    .entry(path)
+                    .or_insert_with(BTreeMap::new)
+                    .insert(alg, hex)
+                    .is_some()
+                {
                     return Err(invalid("Duplicate manifest entry"));
                 }
             }
@@ -298,15 +303,16 @@ impl Job {
                 self.report(format!("Checksums {i} • {}", r.path.display()))
             }
             let mut a = self.algorithms;
-            let mut expected = &self.argument;
-            if let Some((index, hex)) = expectations.get(&r.path) {
-                a = [false; 6];
-                a[*index] = true;
-                expected = hex
+            let entries = expectations.get(&r.path);
+            if let Some(map) = entries {
+                a = std::array::from_fn(|i| map.contains_key(&i))
             }
             match self.hash(&r, a) {
                 Ok(values) => {
                     for (index, digest) in values {
+                        let expected = entries
+                            .and_then(|m| m.get(&index))
+                            .unwrap_or(&self.argument);
                         let mut row = r.clone();
                         row.detail = format!(
                             "{} {}",
@@ -412,6 +418,7 @@ impl Job {
         Ok(true)
     }
     pub fn duplicates(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
+        let filter = DuplicateFilter::parse(&self.argument).map_err(invalid)?;
         let mut sizes = BTreeMap::<_, Vec<Row>>::new();
         let mut ids = HashSet::new();
         let mut out = vec![];
@@ -422,6 +429,9 @@ impl Job {
                 continue;
             };
             if r.directory() {
+                continue;
+            }
+            if !filter.accepts(&r.path, r.size) {
                 continue;
             }
             if !ids.insert(info.id) {
@@ -539,11 +549,11 @@ impl Job {
             self.check()?;
             if r.directory() {
                 dirs.insert(r.path.clone(), i);
-            } else if let Some(info) = r.info {
-                if !ids.insert(info.id) {
-                    r.allocated = Some(0);
-                    r.detail = "Hard link • counted elsewhere".into()
-                }
+            } else if let Some(info) = r.info
+                && !ids.insert(info.id)
+            {
+                r.allocated = Some(0);
+                r.detail = "Hard link • counted elsewhere".into()
             }
         }
         for i in (0..rows.len()).rev() {
@@ -569,6 +579,21 @@ impl Job {
                     .and_then(|(a, b)| a.checked_add(b));
             }
         }
+        for row in &mut rows {
+            if row.directory()
+                && row.path.parent().is_none()
+                && let Ok((total, free)) = crate::windows::capacity(&row.path)
+            {
+                let used = total.saturating_sub(free);
+                row.detail.push_str(&format!(
+                    " • drive {total} B • free {free} B • used {used} B"
+                ));
+                if let Some(bytes) = row.allocated {
+                    row.detail
+                        .push_str(&format!(" • unaccounted {} B", used.saturating_sub(bytes)))
+                }
+            }
+        }
         Ok(rows)
     }
     pub fn view(
@@ -591,5 +616,80 @@ impl Job {
         view.sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
         self.check()?;
         Ok(view)
+    }
+}
+
+impl Job {
+    pub fn launch(&self, row: &Row, parent: bool) -> io::Result<()> {
+        self.check()?;
+        check_stamp(&open(&row.path, Mode::Inspect)?, row)?;
+        crate::windows::shell(
+            if parent {
+                row.path.parent().ok_or_else(|| invalid("No parent"))?
+            } else {
+                &row.path
+            },
+            false,
+        )
+    }
+}
+
+impl Job {
+    pub fn copy_lines(&self, rows: &[Row]) -> io::Result<String> {
+        use std::fmt::Write;
+        let mut text = String::new();
+        for r in rows {
+            self.check()?;
+            if r.digest.is_empty() {
+                continue;
+            }
+            writeln!(
+                text,
+                "{}  {}",
+                r.digest,
+                r.path.to_str().ok_or_else(|| invalid("Unsupported path"))?
+            )
+            .map_err(io::Error::other)?;
+            if text.len() > 8388608 {
+                return Err(invalid("Clipboard limit 8 MiB; export instead"));
+            }
+        }
+        if text.is_empty() {
+            return Err(invalid("No hashes"));
+        }
+        Ok(text)
+    }
+    pub fn summary(&self, rows: &[Row], mode: &str, allocated: bool) -> io::Result<Vec<Row>> {
+        let mut groups = BTreeMap::new();
+        let mut result = Vec::new();
+        for r in rows {
+            self.check()?;
+            if r.info.is_none() {
+                continue;
+            }
+            if mode == "Extensions" && !r.directory() {
+                let ext = r.path.extension().unwrap_or_default().to_ascii_lowercase();
+                let item = groups.entry(ext.clone()).or_insert_with(|| {
+                    let mut row = Row::error(PathBuf::from(ext), "");
+                    row.allocated = Some(0);
+                    row
+                });
+                item.size = item.size.saturating_add(r.size);
+                item.allocated = item
+                    .allocated
+                    .zip(r.allocated)
+                    .and_then(|(a, b)| a.checked_add(b));
+                item.files += 1;
+            } else if (mode == "Files" && !r.directory()) || (mode == "Folders" && r.directory()) {
+                result.push(r.clone())
+            }
+        }
+        for mut row in groups.into_values() {
+            row.detail = format!("Extension • {} files", row.files);
+            result.push(row)
+        }
+        result
+            .sort_by_key(|r| std::cmp::Reverse(if allocated { r.allocated } else { Some(r.size) }));
+        Ok(result)
     }
 }
