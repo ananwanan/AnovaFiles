@@ -126,14 +126,14 @@ and [architecture](../ARCHITECTURE.md#m9-native-tools). Windows x64 MSVC only.
 | --- | --- |
 | M9.1 PASS for local subset | Release scale and disk trials in [raw output](../validation/m9/advanced.txt). 10,000 simple names took 15.003 ms against 100 ms. The broad scale filter also invoked an unrelated ZIP test without ANOVA_ZIP_SCALE. [Retry with fixtures passed](../validation/m9/zip-retry.txt). Earlier recovery limitations still apply. |
 | M9.2 PASS for tested subset | Six abc vectors, multi-digest manifest round trip, overwrite refusal, traversal, missing files and mismatch. Run the tools test below. |
-| M9.2 FAIL full scope | No overwrite confirmation, explicit per-entry state machine or full manifest diagnostics. Add them and test cancellation during reads, locks, concurrent replacement, junctions and >4 GiB files on NTFS. |
+| M9.2 FAIL full scope | No overwrite confirmation, explicit per-entry state machine or full manifest diagnostics. Add them and test locks and concurrent file replacement on NTFS. |
 | M9.3 PASS for tested subset | Same-size different data, aliases, overlapping paths, retained-copy changes and mark/preflight safety. |
-| M9.3 FAIL full scope | Group collapse, result sorting, Quick Look and automatic rescan after recycling remain missing. The Shell target has a path race. Resolve it before treating cleanup as race safe. PASS real recycling and changed keeper refusal below. NOT RUN forced collisions and injected mid-group failures. Use three disposable identical files and an external sentinel, review marks, replace the keeper and confirm refusal, then rescan and validate successful recycling with an unchanged keeper. |
+| M9.3 FAIL full scope | Group collapse, advanced group ranking and automatic rescan after recycling remain missing. The Shell target has a path race. Resolve it before treating cleanup as race safe. PASS real recycling and changed keeper refusal below. NOT RUN forced collisions and injected mid-group failures. Use three disposable identical files and an external sentinel, review marks, replace the keeper and confirm refusal, then rescan and validate successful recycling with an unchanged keeper. |
 | M9.4 PASS for tested subset | Recursive file counts, hard-link allocation, cancellation before scanning and path filtering. Native strip selection and drilling exercised below. |
-| M9.4 FAIL full scope | No live partial tree, dedicated tree widget, full breadcrumbs, tooltips, ascending sort or per-directory direct byte column. Add these and verify deep sparse, compressed, inaccessible and multi-root fixtures, layout invariants and capacity gaps. |
-| M9.5 FAIL full scope | Single resumable job, status and cancellation in Tasks. No persistent M5 job, replacement generations or incremental row batches. Sort cancellation waits for the sort. Add these and test shutdown, rapid replacement, focus traversal, keyboard-only use, repeated scans and bounded memory. |
+| M9.4 FAIL full scope | No live partial tree, dedicated tree widget, full breadcrumbs, tooltips or per-directory direct byte column. Add these and verify deep sparse, compressed, inaccessible and multi-root fixtures, layout invariants and capacity gaps. |
+| M9.5 FAIL full scope | Resumable session with replacement generations, status and cancellation in Tasks. No persistent M5 job or incremental row batches. Sort cancellation waits for the sort. Add these and test shutdown, rapid replacement, focus traversal, keyboard-only use, repeated scans and bounded memory. |
 | Native PASS subset | 192 DPI maximized, dark and light, four entries, empty selection. Inspected calculation, proportional storage and drill screenshots. Duplicate command ran on unique files. M9.1 light regression passed including Undo, pane move and confirmation on isolated fixtures. |
-| Native NOT RUN remaining matrix | Current desktop reports 192 DPI. Repeat below at actual 96, 120, 144 and 192 DPI in both themes, small, normal and maximized. Include selections, long paths, cancellation, errors, task center, nonempty duplicate groups, manifests and existing navigation, clipboard, Recycle Bin, search, preview, ZIP and watcher flows. Prior screenshots do not certify this build. |
+| Native NOT RUN remaining matrix | Current desktop reports 192 DPI. Repeat below at actual 96, 120, 144 and 192 DPI in both themes, small, normal and maximized. Include selections, long paths, errors and existing navigation, clipboard, Recycle Bin, search, preview, ZIP and watcher flows. Prior screenshots do not certify this build. |
 | Performance PASS subset | [Release timings](../validation/m9/tools.txt), uncontrolled cache and concurrent workloads. 1 GiB zero-filled file via set_len took 736 ms SHA256 and 7.290 s all six. 1,000 four-byte files in 100 content groups took 1.657 s usage, 8.719 s duplicates and 5.230 s all checksums. Clone and sort of 100,000 synthetic rows took 71.2 ms. |
 | Performance NOT RUN remaining matrix | Instrument stage bytes, peak memory, handle counts, first result, cancellation, frame and layout latency. Repeat the release workload on wide and deep NTFS trees with varied duplicate ratios, cold and warm cache. |
 | Hosted NOT RUN at report creation | Check the final SHA using the commands below. A baseline pass does not validate this branch. |
@@ -195,3 +195,28 @@ Run from a fresh Developer PowerShell on the desktop described above.
 $env:M9_OUT=Join-Path $env:TEMP 'm9recycle'
 foreach ($env:M9_RECYCLE in 'changed','recycled') { python docs/validation/m9/desktop.py }
 ```
+
+### Final local revision f56c61b
+
+PASS [six local checks and four isolated probes](../validation/m9/verified.txt).
+The extra probes use a maximized 192 DPI dark window. Run from a new
+PowerShell session on the desktop above. Allow over 5 GiB free in TEMP.
+The manifest case creates an NTFS directory junction inside the fixture.
+
+```powershell
+$env:M9_OUT=Join-Path $env:TEMP 'm9extras'
+foreach ($env:M9_EXTRA in 'preview','replace','manifest','large') { python docs/validation/m9/desktop.py }
+```
+
+- [Quick Look](../validation/m9/192-dark-4-quick.png) displayed README and
+  Escape returned to the results. Inspect the screenshot as well as the JSON.
+- [Replacement](../validation/m9/192-dark-4-replace.png) switched from hashing
+  to storage analysis. The exported five rows contained no stale digests.
+- [Manifest](../validation/m9/192-dark-4-manifest.png) matched one regular
+  file and rejected a parent escape, a junction escape and a missing file.
+- [Cancel](../validation/m9/192-dark-4-cancelled.png) and
+  [restart](../validation/m9/192-dark-4-large.png) exercised a 4 GiB plus
+  one byte file. The JSON length and digest width passed. Process peak
+  working set was 168255488 bytes in this trial. The trial does not measure
+  cancellation latency. An earlier task center trial showed live hashing,
+  cancellation from Ctrl+J and Cancelled on reopening.

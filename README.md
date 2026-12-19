@@ -284,6 +284,9 @@ Choose **Tools** in the toolbar or context menu of a local drive folder.
 With no selection the scope is the current folder. Toggle Current to override a
 selection, and Recursive, Hidden and System to change traversal. Hide preserves
 the session. Tasks (Ctrl+J) shows the latest status and offers cancellation.
+Starting a scan during another scan cancels the older generation.
+Sort result rows with the By controls and Reverse. Quick Look uses the
+existing preview service for a file. Escape returns to results.
 Batch Rename retains Ctrl+Alt+R. See [M9 evidence](docs/milestones/M9-REPORT.md).
 
 - **Calculate** streams SHA256 by default. Toggle CRC32, MD5 and SHA1 (legacy),

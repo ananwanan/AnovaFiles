@@ -533,9 +533,11 @@ paths, metadata, compression and volume accounting can produce gaps.
 Drive capacity is separate from scanned totals. Reports use a temporary
 sibling and no-clobber publication.
 
-A single GPUI background job per shell owns scan work. A one-slot channel
+A GPUI background job owns scan work. A second scan can replace one
+running scan. The old generation is cancelled and its status and result
+are rejected using the identity of the shared cancellation token. A one-slot channel
 coalesces status and an atomic flag requests cancellation. Hide resumes
-the same session on reopen. Concurrent replacement is disabled. Final
+the same session on reopen. At most two workers may overlap during replacement. Final
 results are virtualized but resident in memory. The strip treemap renders
 up to 48 entries of at least one percent each. The task center displays
 this job separately from the M5 mutation queue and persistent history.
