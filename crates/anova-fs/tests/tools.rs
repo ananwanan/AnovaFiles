@@ -36,3 +36,22 @@ fn round_trip() {
         "SHA256 Mismatched"
     );
 }
+#[test]
+fn independent_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    let a = p.join("a");
+    let b = p.join("b");
+    fs::write(&a, vec![1; 300000]).unwrap();
+    fs::hard_link(&a, p.join("alias")).unwrap();
+    fs::copy(&a, &b).unwrap();
+    fs::write(p.join("c"), vec![2; 300000]).unwrap();
+    let j = Job::default();
+    let rows = j.duplicates(vec![p.into(), a.clone()]).unwrap();
+    assert_eq!(rows.iter().filter(|r| r.group == 1).count(), 2);
+    assert_eq!(rows.len(), 3);
+    let i = rows.iter().position(|r| r.path == b).unwrap();
+    fs::write(a, b"changed").unwrap();
+    assert!(j.recycle_one(&rows, i).is_err());
+    assert!(b.exists());
+}

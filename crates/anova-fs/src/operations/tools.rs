@@ -394,3 +394,138 @@ impl Job {
         Ok(())
     }
 }
+impl Job {
+    fn equal(&self, a: &File, b: &File, len: u64) -> io::Result<bool> {
+        let (mut x, mut y) = (vec![0; 131072], vec![0; 131072]);
+        let mut left = len;
+        let (mut a, mut b) = (a, b);
+        while left > 0 {
+            self.check()?;
+            let n = left.min(x.len() as u64) as usize;
+            a.read_exact(&mut x[..n])?;
+            b.read_exact(&mut y[..n])?;
+            if x[..n] != y[..n] {
+                return Ok(false);
+            }
+            left -= n as u64
+        }
+        Ok(true)
+    }
+    pub fn duplicates(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
+        let mut sizes = BTreeMap::<_, Vec<Row>>::new();
+        let mut ids = HashSet::new();
+        let mut out = vec![];
+        for mut r in self.scan(roots)? {
+            self.check()?;
+            let Some(info) = r.info else {
+                out.push(r);
+                continue;
+            };
+            if r.directory() {
+                continue;
+            }
+            if !ids.insert(info.id) {
+                r.detail = "Hard link alias • excluded".into();
+                out.push(r);
+                continue;
+            }
+            sizes.entry(r.size).or_default().push(r)
+        }
+        let mut group = 0;
+        for (size, rows) in sizes {
+            self.check()?;
+            if rows.len() < 2 {
+                continue;
+            }
+            self.report(format!("Hashing {} candidates of {size} B", rows.len()));
+            let mut buckets = BTreeMap::<String, Vec<Vec<Row>>>::new();
+            for mut r in rows {
+                let result = (|| {
+                    let digest = self
+                        .hash(&r, [true, false, false, false, false, false])?
+                        .remove(0)
+                        .1;
+                    r.digest = digest.clone();
+                    let parts = buckets.entry(digest).or_default();
+                    for part in parts.iter_mut() {
+                        let a = source(&part[0])?;
+                        let b = source(&r)?;
+                        if self.equal(&a, &b, size)? {
+                            check_stamp(&a, &part[0])?;
+                            check_stamp(&b, &r)?;
+                            part.push(r.clone());
+                            return Ok::<_, io::Error>(());
+                        }
+                    }
+                    parts.push(vec![r.clone()]);
+                    Ok(())
+                })();
+                if let Err(e) = result {
+                    out.push(Row::error(r.path, e))
+                }
+            }
+            for mut part in buckets.into_values().flatten().filter(|p| p.len() > 1) {
+                group += 1;
+                let count = part.len();
+                let estimate = part.iter().skip(1).try_fold(0u64, |sum, r| {
+                    sum.checked_add(if r.links == 1 {
+                        r.allocated?
+                    } else if r.links > 1 {
+                        0
+                    } else {
+                        return None;
+                    })
+                });
+                for r in &mut part {
+                    r.group = group;
+                    r.detail = format!(
+                        "#{group} • {count} verified • {} links • keep first saves ~{} B",
+                        r.links,
+                        estimate.map_or("?".into(), |x| x.to_string())
+                    )
+                }
+                out.extend(part)
+            }
+        }
+        self.check()?;
+        Ok(out)
+    }
+    pub fn recycle_one(&self, rows: &[Row], index: usize) -> io::Result<()> {
+        let target = rows
+            .get(index)
+            .ok_or_else(|| invalid("Select a duplicate"))?;
+        let info = target
+            .info
+            .filter(|_| target.group != 0 && target.links == 1)
+            .ok_or_else(|| invalid("Requires independent duplicate"))?;
+        let keep = rows
+            .iter()
+            .find(|r| {
+                r.group == target.group
+                    && r.info
+                        .is_some_and(|x| x.id != info.id && x.length == info.length)
+            })
+            .ok_or_else(|| invalid("No retained copy"))?;
+        let _pins = native::batch_parents(
+            keep.path
+                .parent()
+                .ok_or_else(|| invalid("Missing parent"))?,
+        )?;
+        let _target = native::batch_parents(
+            target
+                .path
+                .parent()
+                .ok_or_else(|| invalid("Missing parent"))?,
+        )?;
+        let a = source(keep)?;
+        let b = source(target)?;
+        if !self.equal(&a, &b, info.length)? {
+            return Err(invalid("Contents changed"));
+        }
+        check_stamp(&a, keep)?;
+        check_stamp(&b, target)?;
+        drop(b);
+        self.check()?;
+        crate::windows::shell(&target.path, true)
+    }
+}

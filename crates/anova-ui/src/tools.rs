@@ -25,6 +25,7 @@ pub struct Tools {
     pub running: bool,
     rows: Arc<Vec<Row>>,
     index: usize,
+    confirm: Option<usize>,
     current: bool,
 }
 impl Drop for Tools {
@@ -46,6 +47,7 @@ impl Tools {
             running: false,
             rows: Default::default(),
             index: 0,
+            confirm: None,
             current: false,
         }
     }
@@ -57,6 +59,8 @@ impl Shell {
         let selection = self.selection.snapshot();
         let empty = self.selection.count() == 0;
         let t = &mut self.tools;
+        let confirm = t.confirm.take();
+        let index = t.index;
         match label {
             "Tools" => {
                 t.active = true;
@@ -92,6 +96,21 @@ impl Shell {
                 return;
             }
             _ if t.running => return,
+            "Recycle one" => {
+                if t.rows
+                    .get(index)
+                    .is_some_and(|r| r.group > 0 && r.links == 1)
+                {
+                    t.confirm = Some(index);
+                    t.status = format!(
+                        "Recycle {}? A different copy will be rechecked.",
+                        t.rows[index].path.display()
+                    )
+                } else {
+                    t.status = "Select an independent verified duplicate".into()
+                }
+            }
+            "Confirm recycle" if confirm != Some(index) => return,
             "Current" => t.current = !t.current,
             "Recursive" => t.job.shallow = !t.job.shallow,
             "Hidden" => t.job.hidden = !t.job.hidden,
@@ -126,6 +145,11 @@ impl Shell {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
                         };
                         match label {
+                            "Find Duplicates" => job.duplicates(roots).map(Some),
+                            "Confirm recycle" => {
+                                job.recycle_one(&old, index)?;
+                                Ok(Some(Vec::new()))
+                            }
                             "Export" => job.export(&old).map(|_| None),
                             "Calculate" | "Verify" | "Manifest" => {
                                 if label == "Calculate" {
@@ -195,6 +219,7 @@ impl Shell {
 .child(div().text_color(t.muted).child("Expected digest or absolute path • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"))
 .child(Input::new(&state.field).small())
 .child(bar().children(["Calculate","Verify","Manifest","Export","Copy hash","Copy line","Copy path","Copy size"].map(|l|control(l,false))))
+.child(bar().child(control("Find Duplicates",false)).child(control(if state.confirm==Some(state.index){"Confirm recycle"}else{"Recycle one"},state.confirm.is_some())))
 .child(div().text_color(t.accent).child(state.status.clone()));
         if let Some(r) = state.rows.get(state.index) {
             root = root.child(div().bg(t.panel).p_2().child(format!(
@@ -222,6 +247,7 @@ impl Shell {
                                     .hover(|d| d.bg(t.hover))
                                     .when(i == s.tools.index, |d| d.bg(t.selection))
                                     .on_click(cx.listener(move |s, _, _, cx| {
+                                        s.tools.confirm = None;
                                         s.tools.index = i;
                                         cx.notify()
                                     }))
