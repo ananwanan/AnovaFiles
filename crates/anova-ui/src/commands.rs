@@ -38,7 +38,7 @@ pub struct Writes {
     details: VecDeque<String>,
     retries: VecDeque<RetryCopy>,
     conflict_id: Option<TaskId>,
-    worker: Option<Operations>,
+    pub(super) worker: Option<Operations>,
     owner: Option<isize>,
     pub zones: anova_fs::drops::Zones,
     native_busy: bool,
@@ -202,6 +202,12 @@ fn progress(p: &TaskProgress, running: bool) -> String {
 impl Shell {
     pub(crate) fn prepare_close(&mut self, cx: &mut Context<Self>) -> bool {
         if self.writes.native_busy {
+            return false;
+        }
+        #[cfg(windows)]
+        if self.tools.stop_for_close() {
+            self.writes.notice = "Cancelling tools. Close again after completion.".into();
+            cx.notify();
             return false;
         }
         if self.writes.pending.is_empty() {
@@ -554,6 +560,10 @@ impl Shell {
             "Next" | "Previous" | "Pause" | "Resume" | "Stop" | "Remove" | "Retry"
             | "Clear history" => {
                 return self.task_control(label, window, cx);
+            }
+            #[cfg(windows)]
+            "Cancel task" if self.writes.pending.is_empty() && self.tools.running => {
+                self.tool("Cancel scan", window, cx)
             }
             "Cancel task" => {
                 if let Some((_, _, c, _)) = self.writes.pending.front() {

@@ -42,6 +42,14 @@ impl Drop for Tools {
     }
 }
 impl Tools {
+    pub fn stop_for_close(&mut self) -> bool {
+        if self.workers == 0 {
+            return false;
+        }
+        self.job.cancel.store(true, Ordering::Relaxed);
+        self.status = "Cancelling tools before shutdown".into();
+        true
+    }
     pub fn new(w: &mut Window, cx: &mut Context<Shell>) -> Self {
         Self {
             active: false,
@@ -189,6 +197,17 @@ impl Shell {
                     allocated = !allocated
                 }
 
+                let task = if let Some(ops) = self.writes.worker.as_mut() {
+                    match ops.begin_tool(label) {
+                        Ok(id) => Some(id),
+                        Err(e) => {
+                            t.status = format!("Task queue unavailable: {e}");
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
                 t.job.cancel.store(true, Ordering::Relaxed);
                 job.cancel = Arc::default();
                 let generation = job.cancel.clone();
@@ -322,6 +341,28 @@ impl Shell {
                     let (result, all, location, allocated, total, problems, copy, count) =
                         worker.await;
                     let _ = shell.update(cx, |s, cx| {
+                        if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
+                            use anova_core::TaskState;
+                            let state = match &result {
+                                Err(_) if generation.load(Ordering::Relaxed) => {
+                                    TaskState::Cancelled
+                                }
+                                Err(_) => TaskState::Failed,
+                                Ok(_) if problems > 0 => TaskState::Partial,
+                                Ok(_) => TaskState::Completed,
+                            };
+                            ops.finish_tool(
+                                id,
+                                label,
+                                state,
+                                result
+                                    .as_ref()
+                                    .ok()
+                                    .and_then(|v| v.as_ref())
+                                    .map_or(count, Vec::len),
+                                started.elapsed(),
+                            )
+                        }
                         let t = &mut s.tools;
                         t.workers = t.workers.saturating_sub(1);
                         if !Arc::ptr_eq(&generation, &t.job.cancel) {

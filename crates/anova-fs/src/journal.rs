@@ -10,6 +10,8 @@ pub(crate) struct Journal {
     version: u8,
     rows: VecDeque<String>,
     active: Option<String>,
+    #[serde(default)]
+    tools: std::collections::BTreeMap<u64, String>,
 }
 impl Default for Journal {
     fn default() -> Self {
@@ -17,6 +19,7 @@ impl Default for Journal {
             version: 1,
             rows: Default::default(),
             active: None,
+            tools: Default::default(),
         }
     }
 }
@@ -41,16 +44,21 @@ impl Journal {
         let mut log: Self = serde_json::from_slice(&bytes)?;
         if log.version != 1
             || log.rows.len() > 32
+            || log.tools.len() > 32
             || log
                 .rows
                 .iter()
                 .chain(log.active.iter())
+                .chain(log.tools.values())
                 .any(|s| s.len() > 512 || s.contains(char::is_control))
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if let Some(name) = log.active.take() {
             log.finish(format!("{name} - Interrupted (outcome unknown)"))
+        }
+        for (_, name) in std::mem::take(&mut log.tools) {
+            log.record(format!("{name} - Interrupted (outcome unknown)"))
         }
         Ok(log)
     }
@@ -62,6 +70,17 @@ impl Journal {
     }
     pub fn finish(&mut self, row: String) {
         self.active = None;
+        self.record(row)
+    }
+    pub fn tool(&mut self, id: u64, name: String, finished: bool) {
+        if finished {
+            self.tools.remove(&id);
+            self.record(name)
+        } else {
+            self.tools.insert(id, name);
+        }
+    }
+    fn record(&mut self, row: String) {
         self.rows.push_front(row);
         self.rows.truncate(32)
     }
@@ -94,5 +113,27 @@ fn recovery() -> io::Result<()> {
         fs::write(&path, bad)?;
         assert!(Journal::read(&path).is_err())
     }
+    Ok(())
+}
+
+#[test]
+fn tool_and_copy_recover_independently() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("tasks.json");
+    let mut log = Journal::default();
+    log.start("Copy");
+    log.tool(1, "Calculate".into(), false);
+    log.tool(2, "Disk Usage".into(), false);
+    log.tool(1, "Calculate Completed".into(), true);
+    log.save(&path)?;
+    let rows = Journal::read(&path)?.rows();
+    assert_eq!(rows.len(), 3);
+    for name in ["Copy", "Disk Usage"] {
+        assert!(
+            rows.iter()
+                .any(|r| r.starts_with(name) && r.contains("Interrupted"))
+        )
+    }
+    assert!(rows.iter().any(|r| r == "Calculate Completed"));
     Ok(())
 }
