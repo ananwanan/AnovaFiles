@@ -1,0 +1,8 @@
+running 1 test
+100: generate 348.3µs, conflicts 328.7µs, full 570.8µs, cancel 22µs
+1000: generate 2.5321ms, conflicts 1.9951ms, full 7.8289ms, cancel 125.8µs
+10000: generate 14.1102ms, conflicts 5.2854ms, full 16.3159ms, cancel 338.9µs
+100000: generate 92.8082ms, conflicts 66.708ms, full 188.1627ms, cancel 3.5563ms
+test rename::tests::scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.56s

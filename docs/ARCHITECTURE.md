@@ -458,3 +458,57 @@ On failure only still-owned handles are marked for deletion, children first.
 The task reports published paths and cleanup errors. There is no job-wide
 transaction, crash scavenging, ACL isolation from administrators or integrity
 guarantee against hostile processes running as the same user.
+
+## M9.1 batch rename
+
+The editor retains a selection snapshot and up to 32 ordered rules. A
+single consumer debounces requests for 150 ms with one replaceable queued
+request. Each edit replaces the generation token and invalidates Apply.
+The worker uses a weak token to stop superseded work. Publication compares
+token identity again. The virtual list filters by plan indices.
+
+Core sorts by native path, compiles each expression once and computes
+names with one UTC date per plan. It rejects unsupported native names,
+invalid Windows components, overflow and duplicate targets. Limits include
+255 UTF-16 units per component, 32760 per path and 4096 bytes per rule
+field or intermediate name. Unicode uppercase keys conservatively identify
+dependencies and can reject distinct names. The Windows adapter checks
+actual destinations by handle and refuses unknown or case-sensitive
+directory semantics. Distinct selected paths with the same identity
+are refused. Only local fixed and removable drives are eligible.
+
+M5 serializes jobs. The worker pins the parent chain and opens each
+changed source with DELETE access and without write or delete sharing.
+It compares volume and 128-bit file ID, creation, change and write times,
+length and kind. The file stamp is not a content hash. Existing mapped
+writes and malicious metadata manipulation remain outside the guarantee.
+Each rename uses a root-relative single component with replacement off.
+Independent targets move directly. For dependencies, including case-only
+changes, all changed names move to temporary siblings before publication.
+Failures reverse published moves and staging in reverse order using the
+same handles. Complete success produces an inverse plan which re-enters
+the same checks. An intervening edit or a rolled-back attempt can change
+timestamps and invalidate a later Undo. Session history persists summaries
+only. Cancellation is cooperative and can wait for a sort or OS call.
+
+### Batch recovery
+
+Before moving anything the worker flushes a new sibling JSON Lines file
+named `.anova-rename-<pid>-<time>.jsonl`. The header identifies the parent
+and volume. Each mapping gives the source file ID, original name, optional
+stage and target name. Subsequent zero-based step and restore records
+may lag disk state after interruption. A successful operation or complete
+rollback normally removes the journal. Partial rollback preserves it.
+
+1. Stop other writers. Preserve the journal, temporary files and directory
+   contents. Never remove a file just because it has a staging prefix.
+2. Verify the parent and volume before inspecting each mapping. Compare
+   Windows file IDs at the original, stage and final names against the
+   recorded byte arrays. Treat missing, conflicting or ambiguous IDs as
+   unresolved. Do not execute paths from an untrusted journal.
+3. After backing up, move verified items to unused sibling names to break
+   cycles, then restore their original names only if free. Keep each
+   occupied name intact. Seek manual assistance for any mismatch.
+4. Verify names, contents and identities before archiving the journal.
+   Startup never replays it or deletes orphans. This is best-effort recovery
+   without a power-loss or multi-file atomicity guarantee.
