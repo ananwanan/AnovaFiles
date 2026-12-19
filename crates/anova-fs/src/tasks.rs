@@ -228,8 +228,13 @@ impl Operations {
                         drop(state);
                         if let Ok(Some(j)) = &mut journal {
                             let p = &r.progress;
+                            let recovery = if p.restored > 0 {
+                                format!(" / {} restored", p.restored)
+                            } else {
+                                String::new()
+                            };
                             j.finish(format!(
-                                "{name} {:?} | {} OK / {} skipped / {} failed | {} B | {:.2}s",
+                                "{name} {:?} | {} OK / {} skipped / {} failed{recovery} | {} B | {:.2}s",
                                 r.state,
                                 p.succeeded(),
                                 p.skipped,

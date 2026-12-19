@@ -172,8 +172,13 @@ fn progress(p: &TaskProgress, running: bool) -> String {
         .and_then(|path| path.file_name())
         .unwrap_or_default()
         .to_string_lossy();
+    let recovery = if p.restored > 0 {
+        format!(" | {} restored", p.restored)
+    } else {
+        String::new()
+    };
     format!(
-        "{}/{} | {} OK | {} skipped | {} failed | {percent}{rate}{eta} | {:.1}s {name}",
+        "{}/{} | {} OK | {} skipped | {} failed{recovery} | {percent}{rate}{eta} | {:.1}s {name}",
         p.items,
         p.total,
         p.succeeded(),

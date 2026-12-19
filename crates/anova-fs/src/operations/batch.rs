@@ -354,6 +354,9 @@ impl Task<'_> {
                             ));
                             keep = true;
                         } else {
+                            if to == Position::Original {
+                                self.result.progress.restored += 1;
+                            }
                             let _ = writeln!(
                                 journal,
                                 "{}",
@@ -378,7 +381,10 @@ impl Task<'_> {
                         .clone()
                         .unwrap_or_else(|| batch.parent.clone())
                 };
-                self.result.errors.insert(0, context(action, &path, error));
+                let cancelled = self.cancelled() && !keep;
+                if !cancelled {
+                    self.result.errors.insert(0, context(action, &path, error));
+                }
                 for item in &items {
                     if item.position != Position::Original {
                         self.result
@@ -387,10 +393,16 @@ impl Task<'_> {
                     }
                 }
                 self.result.progress.items = items.len();
-                self.result.progress.failed = items
+                let remaining = items
                     .iter()
                     .filter(|i| i.position != Position::Final)
-                    .count();
+                    .count()
+                    .saturating_sub(self.result.progress.restored);
+                if cancelled {
+                    self.result.progress.skipped = remaining;
+                } else {
+                    self.result.progress.failed = remaining;
+                }
             }
         }
         if keep {

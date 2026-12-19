@@ -82,9 +82,14 @@ fn staged_failures() {
             Ok(())
         })
         .unwrap();
-        assert!(!task.result.errors.is_empty());
         if let Some(start) = start {
+            assert!(task.result.errors.is_empty());
+            assert_eq!(task.result.progress.restored, 1);
+            assert_eq!(task.result.progress.skipped, 1);
+            assert_eq!(task.result.progress.succeeded(), 0);
             println!("Cancel to completed rollback {:?}", start.elapsed());
+        } else {
+            assert!(!task.result.errors.is_empty());
         }
         if let Some(collision) = collision {
             assert_eq!(fs::read(&collision).unwrap(), b"occupied");

@@ -87,6 +87,7 @@ pub struct ConflictPolicy {
 #[derive(Default, Clone, Debug)]
 pub struct TaskProgress {
     pub current: Option<PathBuf>,
+    pub restored: usize,
     pub items: usize,
     pub failed: usize,
     pub elapsed: std::time::Duration,
@@ -109,7 +110,8 @@ impl TaskProgress {
         Some(self.size?.checked_sub(self.bytes)? as f64 / self.speed()?)
     }
     pub fn succeeded(&self) -> usize {
-        self.items.saturating_sub(self.failed + self.skipped)
+        self.items
+            .saturating_sub(self.failed + self.skipped + self.restored)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
