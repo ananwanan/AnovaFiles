@@ -529,7 +529,11 @@ impl Shell {
         self.files_focus.focus(window);
         match label {
             #[cfg(windows)]
-            "Tools" | "Cancel scan" if self.pending.is_none() => self.tool(label, window, cx),
+            "Cancel scan" => self.tool(label, window, cx),
+            #[cfg(windows)]
+            "Tools" if self.pending.is_none() && self.history.current().is_some_and(|p|matches!(p.0.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_))))=>self.tool(label,window,cx),
+            #[cfg(windows)]
+            "Tools" => self.writes.notice="Wait for a local drive folder to load".into(),
             "Batch Rename" if self.selection.count() == 0 => {
                 self.writes.notice = "Select files or folders first".into()
             }
@@ -734,6 +738,11 @@ impl Shell {
         }
         let i = self.selected_task();
         let n = self.writes.pending.len();
+        #[cfg(windows)]
+        if n == 0 && self.tools.running && matches!(label, "Stop" | "Remove") {
+            self.tool("Cancel scan", _window, cx);
+            return;
+        }
         if label == "Clear history" && n == 0 {
             if let Some(w) = &self.writes.worker {
                 w.clear_history()

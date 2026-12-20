@@ -44,6 +44,7 @@ actions!(
         TaskRetry,
         TaskClear,
         OpenBatch,
+        OpenTools,
         UndoBatch,
         ApplyBatch,
         CancelBatch,
@@ -100,6 +101,8 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        #[cfg(windows)]
+        KeyBinding::new("ctrl-alt-t", OpenTools, Some("FileList")),
         KeyBinding::new("ctrl-alt-r", OpenBatch, Some("FileList")),
         KeyBinding::new("ctrl-alt-u", UndoBatch, Some("FileList")),
         KeyBinding::new("ctrl-enter", ApplyBatch, Some("Batch")),
@@ -331,6 +334,7 @@ impl Render for Shell {
                     s.dragging = false
                 }
             }))
+            .on_action(cx.listener(|s, _: &OpenTools, w, cx| s.command("Tools", w, cx)))
             .on_action(cx.listener(|s, _: &OpenBatch, w, cx| s.command("Batch Rename", w, cx)))
             .on_action(cx.listener(|s, _: &UndoBatch, w, cx| s.command("Undo batch", w, cx)))
             .on_action(cx.listener(|s, _: &PackZip, w, cx| s.command("Create ZIP", w, cx)))
