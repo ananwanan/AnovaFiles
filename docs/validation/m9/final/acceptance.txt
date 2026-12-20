@@ -1,0 +1,165 @@
+a7e1f420df50d767c434005f798de819411220c5ace8b48f9d73202aa7cdf293
+    Finished `release` profile [optimized] target(s) in 0.32s
+     Running unittests src\lib.rs (target\release\build\anova-core/21ff4a5a0f33dbc0\out\anova_core-21ff4a5a0f33dbc0.exe)
+
+running 1 test
+100: generate 101.3µs, conflicts 84.1µs, full 153.7µs, cancel 5.7µs
+1000: generate 712.1µs, conflicts 564.1µs, full 1.6299ms, cancel 36.8µs
+10000: generate 7.6289ms, conflicts 5.4953ms, full 15.5807ms, cancel 357.2µs
+100000: generate 75.8312ms, conflicts 74.6721ms, full 179.4525ms, cancel 3.0969ms
+test rename::tests::scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.50s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 19.19s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 4 tests
+test operations::batch::tests::alias_and_late_competitor_are_rejected ... ok
+test operations::batch::tests::cycles_case_chains_and_inverse ... ok
+test operations::batch::tests::disk_timings ... 100 preview 13.9766ms rename 185.7797ms throughput 538.3/s undo 155.8352ms
+1000 preview 126.1014ms rename 1.0964169s throughput 912.1/s undo 867.0635ms
+10000 preview 1.4588772s rename 11.8749845s throughput 842.1/s undo 14.884939s
+ok
+test operations::batch::tests::staged_failures ... Cancel to completed rollback 496.3µs
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 42.86s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 26.53s
+     Running tests\operations.rs (target\release\build\anova-fs/160e3be957170f4d\out\operations-160e3be957170f4d.exe)
+
+running 1 test
+96x77 thumbnail and copy complete at 247.0146ms, 35389440 bytes streamed
+test transfer_and_thumbnail_during_checksum ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.26s
+
+    Finished `release` profile [optimized] target(s) in 0.47s
+     Running tests\operations.rs (target\release\build\anova-fs/160e3be957170f4d\out\operations-160e3be957170f4d.exe)
+
+running 1 test
+test cross_volume ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.02s
+
+    Finished `release` profile [optimized] target(s) in 0.51s
+     Running tests\operations.rs (target\release\build\anova-fs/160e3be957170f4d\out\operations-160e3be957170f4d.exe)
+
+running 1 test
+Latest of 500, elapsed 128.6548ms, submitted at 138412032 bytes, copy state Running
+test preview_during_large_copy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 1.78s
+
+    Finished `release` profile [optimized] target(s) in 0.48s
+     Running tests\operations.rs (target\release\build\anova-fs/160e3be957170f4d\out\operations-160e3be957170f4d.exe)
+
+running 1 test
+test recycle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.23s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 4.36s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+test links_and_live_replacement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.14s
+
+cargo test --release --locked -p anova-fs --test tools ntfs_storage_matrix -- --exact --ignored --nocapture
+    Finished `release` profile [optimized] target(s) in 0.41s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+
+ Compressing files in C:\Users\ANANWA~1\AppData\Local\Temp\.tmpx4p2mR\tree\
+
+
+1 files within 1 directories were compressed.
+1,048,576 total bytes of data are stored in 65,536 bytes.
+The compression ratio is 16.0 to 1.
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpx4p2mR\tree\junction <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpx4p2mR\other
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmpx4p2mR\tree\denied
+Successfully processed 1 files; Failed processing 0 files
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmpx4p2mR\tree\denied
+Successfully processed 1 files; Failed processing 0 files
+sparse logical=4294967297 allocated=0 independent=0
+link logical=1048576 allocated=65536 independent=65536
+test ntfs_storage_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.14s
+
+ntfs_storage_matrix sampled peak working set bytes 9437184 max handles 114 samples 3
+cargo test --release --locked -p anova-fs --test tools advanced_scale -- --exact --ignored --nocapture
+    Finished `release` profile [optimized] target(s) in 0.39s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+0 multi=false 1.7736ms
+0 multi=true 1.2402ms
+4096 multi=false 3.0695ms
+4096 multi=true 5.4448ms
+1048576 multi=false 6.0938ms
+1048576 multi=true 21.5584ms
+104857600 multi=false 74.9431ms
+104857600 multi=true 715.2205ms
+1073741824 multi=false 719.9913ms
+1073741824 multi=true 7.7393234s
+1000 mode=0 rows=1001 119.0417ms
+sort 100 73.4µs
+sort 1000 648.6µs
+sort 10000 10.0846ms
+sort 100000 133.9756ms
+1000 mode=1 rows=1000 3.9854116s
+1000 mode=2 rows=6000 1.970526s
+test advanced_scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 17.15s
+
+advanced_scale sampled peak working set bytes 126459904 max handles 121 samples 287
+cargo test --release --locked -p anova-fs --test tools stage_metrics -- --exact --ignored --nocapture
+    Finished `release` profile [optimized] target(s) in 0.40s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+unique 29.0868ms rows=1 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 32640, enumeration_us: 28523, grouping_us: 191, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+mostly 93.4038ms rows=17 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 32520, enumeration_us: 30625, grouping_us: 252, hashing_us: 32470, comparison_us: 29123, aggregation_us: 0, hashed: 16, hashed_bytes: 3840, compared_bytes: 7200, groups: 1, recycled: 0 }
+identical 1.1922779s rows=257 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 2105344, enumeration_us: 31876, grouping_us: 95, hashing_us: 586688, comparison_us: 567082, aggregation_us: 0, hashed: 256, hashed_bytes: 2097152, compared_bytes: 4177920, groups: 1, recycled: 0 }
+same-size 587.6836ms rows=1 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 2056, enumeration_us: 34235, grouping_us: 88, hashing_us: 540875, comparison_us: 269, aggregation_us: 0, hashed: 256, hashed_bytes: 2048, compared_bytes: 0, groups: 0, recycled: 0 }
+first progress 147.4µs
+mixed tree 1.1436276s, 1162 rows Measurements { discovered_files: 1092, discovered_dirs: 70, skipped: 0, failed: 0, logical_bytes: 2172560, enumeration_us: 1127322, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 15592, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+100 sort 59.4µs, filter 16.7µs (100 rows), strip 1.733µs/layout
+1000 sort 969.9µs, filter 132.6µs (1000 rows), strip 170ns/layout
+10000 sort 11.4617ms, filter 1.9706ms (10000 rows), strip 172ns/layout
+100000 sort 114.3155ms, filter 17.2927ms (100000 rows), strip 180ns/layout
+100000 rows, 48 heavy tiles plus Other, prep 3.5059ms, geometry 2.751µs/layout
+cancel to worker exit 3.5238ms Measurements { discovered_files: 1, discovered_dirs: 0, skipped: 0, failed: 0, logical_bytes: 1073741824, enumeration_us: 1056, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 1048576, compared_bytes: 0, groups: 0, recycled: 0 }
+test stage_metrics ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 5.38s
+
+stage_metrics sampled peak working set bytes 137048064 max handles 244 samples 90
+cargo test --release --locked -p anova-fs --test tools wide_storage_and_cancel -- --exact --ignored --nocapture
+    Finished `release` profile [optimized] target(s) in 0.45s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+test wide_storage_and_cancel has been running for over 60 seconds
+pass=1 first nonempty batch 26.8437ms
+pass=1 total=12.9463863s Measurements { discovered_files: 100000, discovered_dirs: 101, skipped: 0, failed: 0, logical_bytes: 135012972, enumeration_us: 12300253, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 645218, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+pass=1 sort 124.8781ms filter 16.1992ms map prep 2.6508ms layout 288ns
+pass=2 first nonempty batch 26.2255ms
+pass=2 total=13.39185s Measurements { discovered_files: 100000, discovered_dirs: 101, skipped: 0, failed: 0, logical_bytes: 135012972, enumeration_us: 12745920, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 645012, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+pass=2 sort 128.5218ms filter 12.8528ms map prep 2.7625ms layout 275ns
+duplicates cancellation to exit 455.4µs
+usage cancellation to exit 717.6µs
+test wide_storage_and_cancel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 173.33s
+
+wide_storage_and_cancel sampled peak working set bytes 126664704 max handles 127 samples 2806

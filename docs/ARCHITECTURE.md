@@ -568,5 +568,9 @@ the tail are combined. GPUI recalculates this bounded geometry on resize,
 using path-based colors and a separate selected border. The task center displays
 the current job separately from the mutation queue. M5 allocates IDs
 and journals starts and completions through a bounded channel on its
-existing worker. Recovery reports interrupted work without replaying it.
+existing worker. A transient Windows conflict during atomic history
+replacement retries the same flushed temporary file with at most six
+delays totaling 63 ms. Persistent failure preserves the earlier journal
+and reports a history error. Recovery reports interrupted work without
+replaying it.
 Closing requests cancellation and waits for a subsequent close attempt.

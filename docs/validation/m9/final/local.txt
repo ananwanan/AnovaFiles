@@ -1,0 +1,281 @@
+2acdde43d7ebb22e7b9d09bc79800467d52e61cf94b7d174d943cd19c25bdc41
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-pc-windows-msvc
+release: 1.100.0
+LLVM version: 23.1.5
+cargo fmt --all -- --check exited 0
+    Checking anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Checking anova-ui v0.1.0 (D:\code\AnovaFiles\crates\anova-ui)
+    Checking anova-app v0.1.0 (D:\code\AnovaFiles\crates\anova-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.84s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+cargo check --workspace --locked exited 0
+    Checking anova-ui v0.1.0 (D:\code\AnovaFiles\crates\anova-ui)
+    Checking anova-app v0.1.0 (D:\code\AnovaFiles\crates\anova-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.64s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+cargo clippy --workspace --all-targets --locked -- -D warnings exited 0
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+   Compiling anova-ui v0.1.0 (D:\code\AnovaFiles\crates\anova-ui)
+   Compiling anova-app v0.1.0 (D:\code\AnovaFiles\crates\anova-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.38s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src\main.rs (target\debug\build\anova-app/8183b60ece21dbc0\out\anova_app-8183b60ece21dbc0.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\anova-core/9d75bf8b8b659d11\out\anova_core-9d75bf8b8b659d11.exe)
+
+running 17 tests
+test rename::tests::scale ... ignored, release timing probe
+test navigation::tests::commits_only_validated_transitions_and_truncates_forward ... ok
+test view::tests::synthetic_projection_stress ... ignored, synthetic stress test covering up to one million entries
+test rename::tests::dependencies_and_duplicates ... ok
+test search::validate_search_before_submission ... ok
+test rename::tests::reject_windows_ambiguities ... ok
+test rename::tests::templates_and_numbering ... ok
+test rename::tests::unicode_and_scopes ... ok
+test tools::tests::formats ... ok
+test tools::layout_is_bounded_and_hit_testable ... ok
+test view::tests::cancelled_projection_does_not_publish ... ok
+test workspace::tests::independent_history_cursor_and_selection ... ok
+test workspace::tests::stable_order_and_last_tab_across_a_thousand_cycles ... ok
+test view::tests::snapshot_excludes_later_arrivals ... ok
+test tools::strip_conserves_area ... ok
+test rename::tests::literal_and_captures ... ok
+test rename::tests::large_and_cancelled ... ok
+
+test result: ok. 15 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src\lib.rs (target\debug\build\anova-fs/135d030c9574edd2\out\anova_fs-135d030c9574edd2.exe)
+
+running 46 tests
+test archive::catalog_scale ... ignored, run through docs/validation/m8/scale.py
+test operations::batch::tests::disk_timings ... ignored, Release disk timing trial
+test archive::tests::reject_ambiguous_paths ... ok
+test archive::tests::merge_without_collapsing_files ... ok
+test preview::encodings ... ok
+test preview::regression::link ... ignored, requires Windows developer mode or symlink privileges
+test journal::tool_and_copy_recover_independently ... ok
+test journal::recovery ... ok
+test preview::regression::long_locked_path ... ok
+test operations::native::pinned_directory_cannot_be_swapped_or_redirected ... ok
+test operations::tools::usage::unavailable_allocation_overflow_and_denied_descendants ... ok
+test operations::tools::checksums::file_changed_or_replaced_after_discovery_cannot_match ... ok
+test operations::batch::tests::alias_and_late_competitor_are_rejected ... ok
+test operations::zip_job::staging_failure_or_late_collision_preserves_unrelated_files ... ok
+test preview::regression::orientation ... ok
+test preview::regression::permission_and_cancel ... ok
+test preview::tests::eviction ... ok
+test operations::tools::safety_tests::confirmed_export_is_identity_bound ... ok
+test journal::tool_completion_survives_a_short_lived_reader ... ok
+test preview::image_limits ... ok
+test preview::regression::stale_identity ... ok
+test operations::tools::safety_tests::staged_failure_restores_without_replacing_competitor ... ok
+test windows::clipboard::million_path_clipboard ... ignored, Creates a private window station in a dedicated test subprocess
+test preview::regression::replacement_between_read_and_delivery ... ok
+test preview::tests::saturated_lane_keeps_only_last ... ok
+test storage::tests::rejects_future_versions_and_invalid_indices ... ok
+test windows::clipboard::drop_list_round_trip ... ok
+test windows::drops::never_upgrade_a_copy_to_a_move ... ok
+test windows::everything::tests::absent_instance_returns_no_priorities ... ok
+test preview::reload_and_delete ... ok
+test windows::everything::tests::live ... ignored, Requires Everything with the temporary root indexed
+test windows::interaction::owner_draw::native_owner_draw ... ignored, Opens a native owner-drawn menu on an interactive desktop
+test tests::removed_entry_is_a_snapshot_or_reports_not_found ... ok
+test storage::tests::old_session_defaults_and_preview_roundtrip ... ok
+test windows::media::test_movie ... ignored, requires local video fixture
+test operations::tools::safety_tests::partition_with_forced_hash_collisions ... ok
+test windows::everything::tests::malformed ... ok
+test worker::tests::rejects_every_event_from_an_old_request ... ok
+test windows::watch::full_channel_retries_invalidation ... ok
+test storage::tests::native_roundtrip_and_interrupted_stage ... ok
+test search::tests::saturation_replacement_and_limits ... ok
+test operations::batch::tests::staged_failures ... ok
+test preview::regression::denied_file ... ok
+test operations::batch::tests::cycles_case_chains_and_inverse ... ok
+test windows::artwork::native_icons ... ok
+test windows::interaction::shell_binds_single_and_multiple_file_selections ... ok
+
+test result: ok. 39 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 2.09s
+
+     Running tests\archive.rs (target\debug\build\anova-fs/3be51f3bbff2183b\out\archive-3be51f3bbff2183b.exe)
+
+running 5 tests
+test catalog_preserves_duplicates_unicode_and_order ... ok
+test cancellation_drops_partial_catalog ... ok
+test path_budget ... ok
+test reject_truncation_corrupt_headers_and_unsupported_modes ... ok
+test replacement_and_removal_invalidate_snapshot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\batch.rs (target\debug\build\anova-fs/1891890c69acce10\out\batch-1891890c69acce10.exe)
+
+running 6 tests
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmp0g4mDS
+Successfully processed 1 files; Failed processing 0 files
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpfEHVy5\link <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpQmeB3A
+test changed_parent_and_replaced_undo_source_are_refused ... ok
+test mixed_undo_and_replay_preserve_external_data ... ok
+test reject_junction_and_ancestor ... ok
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmp0g4mDS\locked
+Successfully processed 1 files; Failed processing 0 files
+test hidden_and_long_names_round_trip ... ok
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmp0g4mDS\locked
+Successfully processed 1 files; Failed processing 0 files
+test reject_stale_locked_and_occupied_targets ... ok
+processed file: C:\Users\ANANWA~1\AppData\Local\Temp\.tmp0g4mDS
+Successfully processed 1 files; Failed processing 0 files
+test deny_delete_and_delete_child ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\local.rs (target\debug\build\anova-fs/0628a577e14acc75\out\local-0628a577e14acc75.exe)
+
+running 13 tests
+test directory_and_dangling_file_symlinks ... ignored, requires Windows Developer Mode or the Create symbolic links privilege
+test paired_directory_stress ... ignored, read an existing isolated GUI stress fixture
+test profile_preview_decode ... ignored, requires M6_SAMPLE_PNG from the isolated decode benchmark
+test real_directory_stress ... ignored, creates a configurable number of files in the system temp directory
+test missing_directory_has_typed_error ... ok
+test two_bounded_lanes_do_not_cross_cancel_or_reuse_closed_ids ... ok
+test sorts_filters_and_retains_selection_by_path_across_refresh ... ok
+test empty_nested_unicode_long_and_metadata ... ok
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpQHRMZH\junction <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpQHRMZH\target
+test junction_and_hidden_attributes ... ok
+test denied_directory_reports_permission_error ... ok
+test native_changes_follow_the_visible_generation ... ok
+test rapid_open_and_close_under_backpressure ... ok
+test watcher_recovers_after_directory_loss ... ok
+
+test result: ok. 9 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.53s
+
+     Running tests\operations.rs (target\debug\build\anova-fs/94f754cb67e7521e\out\operations-94f754cb67e7521e.exe)
+
+running 31 tests
+test cancel_large ... ignored, large copy timing
+test concurrent_search_load ... ignored, Creates one million temporary entries, a 1 GiB copy and a large PNG
+test cross_volume ... ignored, requires ANOVA_SECOND_VOLUME on another drive
+test large_slow_receiver ... ignored, Writes a 2 GiB disposable copy
+test preview_during_large_copy ... ignored, writes a disposable 1 GiB copy
+test queue_memory_and_navigation ... ignored, sample process working set at each printed checkpoint
+test recycle ... ignored, requires Shell and fixed local temp volume
+test locked_and_readonly ... ok
+test symbolic ... ignored, requires symlink permission
+test transfer_and_thumbnail_during_checksum ... ignored, Release desktop with Windows PNG thumbnail provider and 1 GiB free
+test checked_search_snapshot_rejects_changed_renamed_and_deleted_hits ... ok
+test closing_event_stream_stops_conflict_and_queued_writes ... ok
+test remove_queued_during_conflict ... ok
+test zip_real_disk_full ... ignored, requires an isolated disposable volume with 20-28 MiB free
+test retry_requires_original_file ... ok
+test conflict_is_bound_to_job_after_switch_and_close ... ok
+test checked_search_actions_keep_original_target ... ok
+test external_change_and_close ... ok
+test transfer_owns_inputs_after_close_and_never_changes_clipboard ... ok
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpBv8Lwk\tree\link <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpBv8Lwk\target
+test root_outcomes_and_destination_loss ... ok
+test deflate_requires_complete_stream_and_consistent_headers ... ok
+test zip_lock_limit_and_cancel ... ok
+test preview_during_copy_conflict ... ok
+test junction ... ok
+test deny_create ... ok
+test create_and_rename ... ok
+test merge_retains_sources_on_late_collision ... ok
+test tree_and_move ... ok
+test zip_tree_stays_under_pinned_output ... ok
+test zip_round_trip_and_refusal ... ok
+test clipboard_partial_and_collisions ... ok
+
+test result: ok. 21 passed; 0 failed; 10 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\search.rs (target\debug\build\anova-fs/165f7f4f86c68329\out\search-165f7f4f86c68329.exe)
+
+running 4 tests
+test measure_search ... ignored, Run via docs/validation/m7/bench.py
+test boundaries ... ok
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\.tmpD6RyaH\cycle <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\.tmpD6RyaH
+test denied_directory_reports_permission_error ... ok
+test cycle_and_hidden ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\tools.rs (target\debug\build\anova-fs/d8574c411c63925f\out\tools-d8574c411c63925f.exe)
+
+running 21 tests
+test advanced_scale ... ignored, release workload
+test links_and_live_replacement ... ignored, requires symlink permission and room for four disposable 128 MiB files
+test ntfs_storage_matrix ... ignored, requires NTFS, fsutil sparse, compact and icacls
+test stage_metrics ... ignored, release advanced stage metrics
+test independently_ranked_roots_and_treemap_ids ... ok
+test explicit_gnu_algorithm_and_line_diagnostics ... ok
+test manifest_boundaries ... ok
+test pasted_case_and_directory_policies ... ok
+test wide_storage_and_cancel ... ignored, creates 100,000 disposable NTFS files for release measurements
+test numeric_duplicate_filters_and_cancelled_publication ... ok
+test totals ... ok
+test multi_run_sort_and_filter_are_stable ... ok
+test reports_quote_fields_and_reject_unstable_manifests ... ok
+test stale_inputs_locked_files_and_atomic_cancellation ... ok
+test round_trip ... ok
+test all_selection_helpers_preserve_a_keeper_per_group ... ok
+test interactive_cancellation_keeps_discovered_rows ... ok
+test independent_copies ... ok
+test marked_cleanup_preflight ... ok
+test same_edges_and_names_are_insufficient_and_keeper_must_survive ... ok
+test partial_folder_and_bounded_progress ... ok
+
+test result: ok. 16 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+     Running unittests src\lib.rs (target\debug\build\anova-ui/74db5e3016a5ea91\out\anova_ui-74db5e3016a5ea91.exe)
+
+running 8 tests
+test batch::tests::command_routing_refuses_zip_and_preserves_single_rename ... ok
+test batch::tests::every_rule_has_a_parseable_editor_and_numbering_checks_bounds ... ok
+test batch::tests::preview_from_previous_edit_cannot_publish ... ok
+test tools::superseded_work_cannot_publish_even_if_it_finished_successfully ... ok
+test tools::view::narrow_columns_keep_the_unicode_suffix ... ok
+test zip::tests::replacement_and_close_retire_generation ... ok
+test zip::tests::independent_history_and_read_only_members ... ok
+test tabs::tests::eviction_releases_snapshot_and_large_selection ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests anova_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests anova_fs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests anova_ui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+cargo test --workspace --locked exited 0
+   Compiling anova-app v0.1.0 (D:\code\AnovaFiles\crates\anova-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.77s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+cargo build --workspace --locked exited 0
+   Compiling anova-ui v0.1.0 (D:\code\AnovaFiles\crates\anova-ui)
+   Compiling anova-app v0.1.0 (D:\code\AnovaFiles\crates\anova-app)
+    Finished `release` profile [optimized] target(s) in 27.73s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+cargo build --workspace --release --locked exited 0
