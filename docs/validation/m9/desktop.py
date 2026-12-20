@@ -61,12 +61,20 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             (folder / name).write_bytes(name.encode())
     extra = os.getenv("M9_EXTRA")
     if extra:
-        assert extra in ("large", "manifest", "replace", "preview", "matrix")
+        assert extra in ("large", "manifest", "replace", "preview", "matrix", "keyboard", "stress", "navigation", "shutdown", "files")
         assert dpi in (96,120,144,192) and count == 4 and not os.getenv("M9_RECYCLE")
         report = root / "out.json"
         if extra == "matrix":
             (folder / "twin").write_bytes(b"README")
-        if extra in ("large", "replace"):
+        if extra == "stress":
+            deep = folder
+            for _ in range(10):
+                deep = deep / ("long-name-" * 3)
+                deep.mkdir()
+            (deep / "wide.csv").write_bytes(b"long and deep")
+            for i in range(10000):
+                (folder / f"input-{i:06}.dat").write_bytes(bytes(i % 2048))
+        if extra in ("large", "replace", "shutdown"):
             with (folder / "large.bin").open("wb") as handle:
                 handle.truncate(4294967297)
         if extra == "manifest":
@@ -76,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             outside.mkdir()
             (outside / "README").write_bytes(b"README")
             junction = folder / "junction"
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(outside)], check=True)
+            subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(junction), str(outside)], check=True)
             manifest = folder / "list.sha256"
             manifest.write_text(chr(10).join(
                 digest + " *" + name for name in
@@ -175,13 +183,176 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                     u.SendMessageW(hwnd, 0x102, ord(char), 1)
                 time.sleep(.3)
 
-            click(508, 116)
-            time.sleep(.5)
-            if extra == "matrix":
-                journal = session.parent / "tasks.json"
+            journal = session.parent / "tasks.json"
 
-                def trace():
-                    return json.loads(journal.read_text(encoding="utf-8"))["rows"] if journal.exists() else []
+            def trace():
+                try:
+                    return json.loads(journal.read_text(encoding="utf-8"))["rows"]
+                except (FileNotFoundError, PermissionError):
+                    return []
+
+            def sequence(*combos):
+                for combo in combos:
+                    keys(*combo)
+                    time.sleep(.28)
+
+            if extra == "files":
+                def go(path):
+                    sequence([17, 76], [17, 65])
+                    for char in str(path):
+                        assert foreground()
+                        u.SendMessageW(hwnd, 0x102, ord(char), 1)
+                    sequence([13], [117])
+                    time.sleep(.5)
+
+                def clipboard_has_only(path):
+                    if not u.OpenClipboard(None):
+                        return False
+                    try:
+                        u.GetClipboardData.restype = w.HANDLE
+                        handle = u.GetClipboardData(15)
+                        if not handle:
+                            return False
+                        query = c.windll.shell32.DragQueryFileW
+                        query.argtypes = [w.HANDLE, w.UINT, w.LPWSTR, w.UINT]
+                        if query(handle, -1, None, 0) != 1:
+                            return False
+                        text = c.create_unicode_buffer(32768)
+                        query(handle, 0, text, len(text))
+                        return Path(text.value) == path
+                    finally:
+                        u.CloseClipboard()
+
+                source, copied, moved = [root / n for n in ["src", "copy", "moved"]]
+                for path in [source, copied, moved]:
+                    path.mkdir()
+                (source / "only.txt").write_bytes(b"isolated")
+                go(source)
+                for src, dst, action in [(source, copied, 67), (copied, moved, 88)]:
+                    sequence([117], [17, 65], [17, action])
+                    wait(lambda: clipboard_has_only(src / "only.txt"), 4)
+                    go(dst)
+                    assert clipboard_has_only(src / "only.txt")
+                    sequence([17, 86])
+                    wait(lambda: (dst / "only.txt").exists(), 5)
+                    time.sleep(.65)
+                    assert (dst / "only.txt").read_bytes() == b"isolated"
+                    assert (src / "only.txt").exists() == (action == 67)
+                sequence([117], [17, 78])
+                for char in "subfolder":
+                    u.SendMessageW(hwnd, 0x102, ord(char), 1)
+                time.sleep(.45)
+                snap("create-prompt")
+                click(round(rect.right * 48 / dpi + 110), round(rect.bottom * 48 / dpi + 40))
+                wait(lambda: (moved / "subfolder").is_dir(), 4)
+                assert (source / "only.txt").read_bytes() == b"isolated"
+                snap("created")
+                print("PASS copy, cut, paste and create folder", trace())
+                raise SystemExit(0)
+            if extra == "keyboard":
+                sequence([117], [40], [17, 18, 84], [9], [9], [16, 9])
+                snap("tab-back")
+                for _ in range(14):
+                    keys(9)
+                    time.sleep(.085)
+                snap("tab-calculate")
+                sequence([13])
+                snap("tab-enter")
+                wait(lambda: trace() and "Calculate Completed" in trace()[0], 4)
+                assert "1 rows" in trace()[0] and len(trace())==1, trace()
+                sequence([117], [17, 65], [17, 67])
+                wait(lambda: "Copy selection Completed" in trace()[0], 5)
+                sequence([27], [117], [17, 65], [17, 18, 84])
+                snap("all-selected")
+                sequence([116])
+                wait(lambda: "Calculate Completed" in trace()[0], 5)
+                assert "1 rows" in trace()[0], trace()
+                print("before new selection", trace(), flush=True)
+                click(49, 214)
+                time.sleep(.8)
+                snap("multi")
+                print("new selection", trace(), flush=True)
+                wait(lambda: "4 rows" in trace()[0], 5)
+                sequence([117], [35], [38], [36], [17, 74])
+                snap("history")
+                sequence([17, 74], [117], [17, 18, 84])
+                snap("reopen")
+                print("PASS keyboard", trace())
+                raise SystemExit(0)
+            if extra == "navigation":
+                sequence([17, 76], [17, 65])
+                for char in str(folder / "folder.v1"):
+                    u.SendMessageW(hwnd, 0x102, ord(char), 1)
+                sequence([13], [18, 37], [18, 39], [18, 38])
+                snap("parent")
+                sequence([17, 84], [17, 87], [17, 16, 82], [17, 16, 84])
+                snap("reopened-tab")
+                sequence([117], [17, 18, 84])
+                click(49, 214)
+                wait(lambda: trace() and "4 rows" in trace()[0], 5)
+                sequence([27])
+                (folder / "watch-me.txt").write_bytes(b"watch")
+                time.sleep(1)
+                sequence([117], [17, 65], [17, 18, 84])
+                snap("watcher")
+                click(49, 214)
+                wait(lambda: "5 rows" in trace()[0], 5)
+                print("PASS navigation and watcher", trace())
+                raise SystemExit(0)
+
+            if extra == "matrix":
+                sequence([117], [17, 18, 84])
+                snap("entry")
+            else:
+                click(508, 116)
+            time.sleep(.5)
+            if extra == "shutdown":
+                click(49, 214)
+                time.sleep(.3)
+                u.PostMessageW(hwnd, 16, 0, 0)
+                wait(lambda: trace() and "Cancelled" in trace()[0], 5)
+                print("PASS shutdown", trace())
+                raise SystemExit(0)
+            if extra == "stress":
+                samples = []
+                for i in range(5):
+                    before = len(trace())
+                    start = time.perf_counter()
+                    if i:
+                        keys(116)
+                    else:
+                        click(170, 253)
+                    time.sleep(.25)
+                    if not i:
+                        snap("live-folders")
+                    wait(lambda: len(trace()) > before, 60)
+                    assert "10005 rows" in trace()[0], trace()
+                    samples.append((round(time.perf_counter()-start, 3), proc.num_handles(),
+                                    proc.num_threads(), proc.memory_info().wset))
+                    time.sleep(.2)
+                print("elapsed seconds, handles, threads, working set", samples, flush=True)
+                snap("before-wheel")
+                for _ in range(10):
+                    origin = w.POINT(round(rect.right*.68), round(rect.bottom*.87))
+                    u.ClientToScreen(hwnd, c.byref(origin))
+                    u.SendMessageW(hwnd, 0x20A, (-120 & 65535)<<16, origin.x+(origin.y<<16))
+                    time.sleep(.05)
+                snap("after-wheel")
+                assert (out / f"{tag}-before-wheel.png").read_bytes() != (out / f"{tag}-after-wheel.png").read_bytes()
+                assert len(trace()) == 5
+                sequence([117], [35])
+                snap("last")
+                click(49, 214)
+                time.sleep(.25)
+                sequence([17, 74])
+                snap("running")
+                sequence([18, 88])
+                wait(lambda: "Cancelled" in trace()[0], 10)
+                sequence([17, 74], [117], [17, 18, 84])
+                snap("stopped")
+                print("PASS stress", trace(), proc.memory_info().peak_wset)
+                raise SystemExit(0)
+            if extra == "matrix":
 
                 def inspect(name, x, y):
                     before = len(trace())
@@ -196,6 +367,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                         u.MoveWindow(hwnd, 10, 10, round(width*dpi/96), round(height*dpi/96), True)
                         time.sleep(.35)
                         snap(name+"-"+size)
+                        previous = len(trace())
+                        keys(116)
+                        wait(lambda: len(trace()) > previous, 5)
+                        assert "Completed" in trace()[0]
+                        print(name, size, trace()[0])
                     u.ShowWindow(hwnd, 3)
                     time.sleep(.4)
 
@@ -242,7 +418,10 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             snap(extra)
             enter(report)
             click(250, 214)
-            wait(report.exists, 4)
+            wait(report.exists, 5)
+            time.sleep(.35)
+            print("export history", trace(), flush=True)
+            wait(lambda: any("Export Completed" in r for r in trace()), 5)
             rows = json.loads(report.read_text(encoding="utf-8"))
             if extra == "manifest":
                 assert sum(r["status"] == "SHA256 Matched" for r in rows) == 1

@@ -5,7 +5,8 @@ from pathlib import Path
 import psutil
 from PIL import ImageGrab
 
-out = Path(__file__).parent
+out = Path(os.environ.get("M8_OUT", Path(__file__).parent))
+out.mkdir(parents=True, exist_ok=True)
 u = c.windll.user32
 u.SetThreadDpiAwarenessContext(c.c_void_p(-4))
 with tempfile.TemporaryDirectory(prefix="anova-m8-") as temp:
