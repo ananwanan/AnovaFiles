@@ -1,6 +1,7 @@
 use super::{
-    guard, invalid,
+    invalid,
     native::{self, Mode, stamp},
+    validate_components,
 };
 use anova_core::{FileStamp, tools::*};
 use sha2::Digest;
@@ -58,7 +59,9 @@ impl Row {
         let state = match e.kind() {
             io::ErrorKind::NotFound => ResultState::Missing,
             _ if e.to_string().starts_with("Changed") => ResultState::Changed,
-            _ if e.to_string().starts_with("Skipped") || e.to_string().contains("reparse") => {
+            _ if e.to_string().starts_with("Skipped")
+                || e.to_string().to_ascii_lowercase().contains("reparse") =>
+            {
                 ResultState::Skipped
             }
             _ if e.to_string() == "Cancelled" => ResultState::Cancelled,
@@ -75,6 +78,11 @@ impl Row {
 }
 #[derive(Default, Debug)]
 pub struct Measurements {
+    pub discovered_files: AtomicU64,
+    pub discovered_dirs: AtomicU64,
+    pub skipped: AtomicU64,
+    pub failed: AtomicU64,
+    pub logical_bytes: AtomicU64,
     pub enumeration_us: AtomicU64,
     pub grouping_us: AtomicU64,
     pub hashing_us: AtomicU64,
@@ -120,105 +128,10 @@ impl Job {
             let _ = tx.try_send((stage, recent.to_vec()));
         }
     }
-    pub fn scan(&self, roots: Vec<PathBuf>) -> io::Result<Vec<Row>> {
-        let start = std::time::Instant::now();
-        let mut pending: BTreeSet<_> = roots.into_iter().collect();
-        let mut seen = HashSet::new();
-        let mut bytes = 0u64;
-        let mut files = 0usize;
-        let mut rows = vec![];
-        while let Some(p) = pending.pop_first() {
-            self.check()?;
-            if rows.len() % 128 == 0 {
-                self.batch(
-                    format!(
-                        "Partial • {files} files • {} folders • {bytes} logical B • {}",
-                        seen.len(),
-                        p.display()
-                    ),
-                    &rows,
-                )
-            }
-            let result = (|| {
-                let f = open(&p, Mode::Inspect)?;
-                let meta = f.metadata()?;
-                use std::os::windows::fs::MetadataExt;
-                let attr = meta.file_attributes();
-                if (!self.hidden && attr & 2 != 0) || (!self.system && attr & 4 != 0) {
-                    return Err(invalid("Skipped by attribute policy"));
-                }
-                let info = stamp(&f)?;
-                let (allocated, links) =
-                    native::allocation(&f).map_or((None, 0), |(n, l)| (Some(n), l));
-                let dir = info.directory;
-                if dir && !seen.insert(info.id) {
-                    return Ok(());
-                }
-                if !dir {
-                    bytes = bytes.saturating_add(info.length);
-                    files += 1;
-                }
-                rows.push(Row {
-                    state: ResultState::Completed,
-                    direct: 0,
-                    depth: 0,
-                    members: 0,
-                    savings: None,
-                    path: p.clone(),
-                    info: Some(info),
-                    size: if dir { 0 } else { info.length },
-                    allocated: if dir { Some(0) } else { allocated },
-                    links,
-                    detail: String::new(),
-                    digest: String::new(),
-                    group: 0,
-                    marked: false,
-                    files: u64::from(!dir),
-                    dirs: 0,
-                });
-                if dir {
-                    let _pins = native::batch_parents(&p)?;
-                    for entry in fs::read_dir(&p)? {
-                        self.check()?;
-                        match entry {
-                            Ok(e) => {
-                                if !self.shallow || !e.file_type()?.is_dir() {
-                                    pending.insert(e.path());
-                                }
-                            }
-                            Err(e) => rows.push(Row::error(p.clone(), e)),
-                        }
-                    }
-                }
-                Ok::<_, io::Error>(())
-            })();
-            if let Err(e) = result {
-                rows.push(Row::failure(p, e))
-            }
-        }
-        self.check()?;
-        self.metrics
-            .enumeration_us
-            .store(elapsed(start), Ordering::Relaxed);
-        Ok(rows)
-    }
 }
-fn open(p: &Path, mode: Mode) -> io::Result<File> {
-    if p.parent().is_none() {
-        return native::batch_parents(p)?
-            .pop()
-            .ok_or_else(|| invalid("Missing root"));
-    }
-    guard(p)?;
-    let chain = native::batch_parents(p.parent().ok_or_else(|| invalid("Missing parent"))?)?;
-    native::relative(
-        chain.last().ok_or_else(|| invalid("Missing parent"))?,
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| invalid("Unsupported name"))?,
-        mode,
-    )
-}
+
+mod scan;
+use scan::open;
 
 fn source(r: &Row) -> io::Result<File> {
     let f = open(&r.path, Mode::Source)?;
@@ -421,7 +334,8 @@ impl Job {
     }
     pub fn existing_output(&self) -> io::Result<Option<FileStamp>> {
         let path = Path::new(&self.argument);
-        guard(path)?;
+        validate_components(path)?;
+        native::local(path)?;
         match open(path, Mode::Inspect).and_then(|f| stamp(&f)) {
             Ok(info) if info.directory => Err(invalid("Choose a file, not a directory")),
             Ok(info) => Ok(Some(info)),
@@ -434,9 +348,9 @@ impl Job {
             return Err(invalid("No rows to export"));
         }
         let p = Path::new(&self.argument);
-        guard(p)?;
+        validate_components(p)?;
         let parent = p.parent().ok_or_else(|| invalid("Missing parent"))?;
-        let _pins = native::batch_parents(parent)?;
+        let _pins = native::tool_parents(parent)?;
         let mut f = tempfile::NamedTempFile::new_in(parent)?;
         let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
         if ext == "csv" {
@@ -510,7 +424,7 @@ impl Job {
                 .tempdir_in(parent)?
                 .keep();
             let result = (|| {
-                let chain = native::batch_parents(&backup)?;
+                let chain = native::tool_parents(&backup)?;
                 let dir = chain.last().ok_or_else(|| invalid("Missing backup"))?;
                 self.check()?;
                 native::publish(&original, dir, name)?;
@@ -688,12 +602,12 @@ impl Job {
         {
             return Err(invalid("Independent copy required"));
         }
-        let _pins = native::batch_parents(
+        let _pins = native::tool_parents(
             keep.path
                 .parent()
                 .ok_or_else(|| invalid("Missing parent"))?,
         )?;
-        let target_chain = native::batch_parents(
+        let target_chain = native::tool_parents(
             target
                 .path
                 .parent()
@@ -1122,7 +1036,7 @@ fn staged_recycle(
         if path.as_os_str().encode_wide().count() >= 260 {
             return Err(invalid("Staged path exceeds Shell limit"));
         }
-        let chain = native::batch_parents(&dir)?;
+        let chain = native::tool_parents(&dir)?;
         let stage = chain.last().ok_or_else(|| invalid("Missing stage"))?;
         native::publish(&file, stage, name)?;
         drop(file);
@@ -1187,7 +1101,7 @@ mod safety_tests {
             let path = root.path().join("test");
             fs::write(&path, b"original")?;
             let rows = Job::default().scan(vec![path.clone()])?;
-            let parent = native::batch_parents(root.path())?;
+            let parent = native::tool_parents(root.path())?;
             let file = open(&path, Mode::VerifiedMove)?;
             let mut recovery = PathBuf::new();
             let result = staged_recycle(parent.last().unwrap(), &rows[0], file, |stage| {

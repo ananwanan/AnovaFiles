@@ -39,7 +39,7 @@ fn name_ok(name: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn guard(p: &Path) -> io::Result<()> {
+fn validate_components(p: &Path) -> io::Result<()> {
     if !matches!(p.components().next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_)|Prefix::UNC(..)|Prefix::VerbatimUNC(..)))
         || !p.is_absolute()
         || p.file_name().is_none()
@@ -55,6 +55,10 @@ fn guard(p: &Path) -> io::Result<()> {
     {
         return Err(invalid("Unsafe operation path"));
     }
+    Ok(())
+}
+fn guard(p: &Path) -> io::Result<()> {
+    validate_components(p)?;
     for ancestor in p.ancestors().skip(1) {
         if fs::symlink_metadata(ancestor)?.file_attributes() & 1024 != 0 {
             return Err(invalid("Operation through reparse point refused"));

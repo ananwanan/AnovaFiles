@@ -94,6 +94,16 @@ pub(super) fn batch_parents(path: &Path) -> io::Result<Vec<File>> {
     }
     pin_chain(path)
 }
+// Tool inputs may originate in an untrusted manifest. Check component
+// syntax without metadata probes, then descend relative to pinned handles.
+// A path-based probe of a deeper ancestor could itself traverse a junction.
+pub(super) fn tool_parents(path: &Path) -> io::Result<Vec<File>> {
+    local(path)?;
+    if path.parent().is_some() {
+        validate_components(path)?;
+    }
+    pin_chain(path)
+}
 fn pin_chain(path: &Path) -> io::Result<Vec<File>> {
     let mut parts = path.components();
     if !matches!(parts.next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))
@@ -198,9 +208,7 @@ pub(super) fn local(path: &Path) -> io::Result<()> {
         unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(volume.as_ptr()) },
         2 | 3
     ) {
-        return Err(invalid(
-            "Only local fixed and removable drives support batch rename",
-        ));
+        return Err(invalid("Requires a local fixed or removable drive"));
     }
     Ok(())
 }
