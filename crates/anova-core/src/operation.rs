@@ -51,6 +51,45 @@ pub struct RetryCopy {
     pub len: u64,
     pub modified: std::time::SystemTime,
 }
+/// Retains the catalog's native identity until a worker has locked the inputs.
+/// The callback must only be invoked on a worker. It is additional validation,
+/// never authorization to trust member names or skip parsing the locked input.
+pub type ArchiveGuard = Arc<dyn Fn() -> std::io::Result<()> + Send + Sync>;
+
+pub struct Compression {
+    /// Zero selects Store. Levels 1 through 9 select LZMA2 for 7z.
+    pub level: u8,
+    pub solid: bool,
+    pub encrypt_headers: bool,
+    pub volume_bytes: Option<u64>,
+    /// A user-configured absolute path. None selects built-in 7z creation.
+    pub rar_backend: Option<PathBuf>,
+}
+
+/// This type deliberately has no Debug or serialization support. Credentials
+/// are scoped to a submitted operation and must stay out of history.
+pub enum ArchiveJob {
+    Create {
+        sources: SelectionSnapshot,
+        destination: PathBuf,
+        options: Compression,
+        password: Option<String>,
+    },
+    Extract {
+        source: PathBuf,
+        guard: ArchiveGuard,
+        destination: PathBuf,
+        /// Catalog node IDs, including implicit folders. None selects all.
+        selected: Option<Arc<std::collections::HashSet<usize>>>,
+        password: Option<String>,
+    },
+    Test {
+        source: PathBuf,
+        guard: ArchiveGuard,
+        password: Option<String>,
+    },
+}
+
 pub enum FileOperation {
     PackZip(SelectionSnapshot),
     BatchRename(Arc<crate::BatchPlan>),
