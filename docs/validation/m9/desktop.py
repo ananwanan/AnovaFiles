@@ -356,7 +356,10 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                 raise SystemExit(0)
             if extra == "stress":
                 samples = []
-                for i in range(5):
+                runs = int(os.getenv("M9_RUNS", "5"))
+                # Keep all completions plus cancellation within the 32-row journal.
+                assert 5 <= runs <= 30
+                for i in range(runs):
                     before = len(trace())
                     start = time.perf_counter()
                     if i:
@@ -380,7 +383,11 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                     time.sleep(.05)
                 snap("after-wheel")
                 assert (out / f"{tag}-before-wheel.png").read_bytes() != (out / f"{tag}-after-wheel.png").read_bytes()
-                assert len(trace()) == 5
+                assert len(trace()) == runs
+                if runs > 5:
+                    time.sleep(5)
+                    print("idle handles, threads, working set", proc.num_handles(),
+                          proc.num_threads(), proc.memory_info().wset, flush=True)
                 sequence([117], [35])
                 snap("last")
                 click(49, 214)
