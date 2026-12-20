@@ -39,7 +39,8 @@ pub struct Tools {
     jump: Option<std::path::PathBuf>,
     folder: Option<std::path::PathBuf>,
     allocated: bool,
-    total: u128,
+    map: anova_fs::tools::MapData,
+    scroll: gpui::UniformListScrollHandle,
     current: bool,
 }
 impl Drop for Tools {
@@ -82,7 +83,8 @@ impl Tools {
             tree: Default::default(),
             jump: None,
             folder: None,
-            total: 0,
+            map: Default::default(),
+            scroll: gpui::UniformListScrollHandle::new(),
             allocated: false,
             current: false,
         }
@@ -202,7 +204,9 @@ impl Shell {
                     location = Some(row.path.clone())
                 }
                 if label == "Parent" {
-                    location = location.and_then(|p| p.parent().map(|x| x.to_owned()))
+                    location = location
+                        .and_then(|p| p.parent().map(|x| x.to_owned()))
+                        .filter(|p| tree.binary_search_by(|i| all[*i].path.cmp(p)).is_ok())
                 }
                 if matches!(label, "All sizes" | "Files" | "Folders" | "Extensions") {
                     location = None
@@ -253,7 +257,7 @@ impl Shell {
                             repeat.argument = spec.1.clone();
                             repeat.duplicates(spec.0.clone()).map(Some)
                         };
-                        let result = (|| match label {
+                        let mut result = (|| match label {
                             "Recycle one" => {
                                 job.review_one(&old,index)?;
                                 Ok(None)
@@ -286,7 +290,6 @@ impl Shell {
                                 let rows = job.usage(roots)?;
                                 location = if rows.first().is_some_and(|r| {
                                     r.directory()
-                                        && r.path.parent().is_some()
                                         && rows.iter().all(|x| x.path.starts_with(&r.path))
                                 }) {
                                     Some(rows[0].path.clone())
@@ -370,18 +373,20 @@ impl Shell {
                             }
                             _ => Err(std::io::Error::other("Unknown tool")),
                         })();
-                        let problems = result
-                            .as_ref()
-                            .ok()
-                            .and_then(|r| r.as_ref())
-                            .map_or(0, |rows| rows.iter().filter(|r| r.state.problem()).count());
-                        let total = result
-                            .as_ref()
-                            .ok()
-                            .and_then(|r| r.as_ref())
-                            .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
+                        let mut map=anova_fs::tools::MapData::default();
+                        let mut problems=0;
+                        if let Ok(Some(rows))=&result {
+                            let reports=if label=="Disk Usage"{all.as_slice()}else{rows.as_slice()};
+                            problems=reports.iter().filter(|r|r.state.problem()).count();
+                            if location.is_some() && (label=="Disk Usage" || disk && !scan) {
+                                match job.map_data(rows,allocated){
+                                    Ok(data)=>map=data,
+                                    Err(error)=>result=Err(error),
+                                }
+                            }
+                        }
                         (
-                            result, all, location, allocated, total, problems, copy, count, prompt,
+                            result, all, location, allocated, map, problems, copy, count, prompt,
                             scope, visible, tree, estimate,
                         )
                     });
@@ -414,7 +419,7 @@ impl Shell {
                         all,
                         location,
                         allocated,
-                        total,
+                        map,
                         problems,
                         copy,
                         count,
@@ -512,7 +517,7 @@ impl Shell {
                                 t.tree = if usage { tree } else { Default::default() };
                                 t.folder = if usage { location } else { None };
                                 t.allocated = allocated;
-                                t.total = total;
+                                t.map = map;
                                 let unit = if rows.len() == 1 { "row" } else { "rows" };
                                 let outcome = if generation.load(Ordering::Relaxed) {
                                     "Cancelled • "
@@ -523,11 +528,17 @@ impl Shell {
                                     "{outcome}{label} • {} {unit} • {problems} errors or skips",
                                     rows.len()
                                 );
+                                let msg=if usage && t.folder.is_some() {
+                                    let measure=if allocated{"allocated"}else{"logical"};
+                                    let capacity=t.all.first().filter(|r|r.path.parent().is_none()).map(|r|r.detail.as_str()).unwrap_or("");
+                                    format!("{msg} • {} known {measure} B • {} unknown  {capacity}",t.map.total,t.map.unknown)
+                                }else{msg};
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
                                 cx.background_executor()
                                     .spawn(async move { drop(old) })
                                     .detach();
                                 t.index = if label == "Toggle" { index } else { 0 };
+                                t.scroll.scroll_to_item(t.index,gpui::ScrollStrategy::Center);
                                 msg
                             }
                             Ok(None) if visible.is_some() => {
@@ -824,64 +835,8 @@ impl Shell {
                             }),
                     ),
             );
-            if state.folder.is_some() && state.total > 0 {
-                let mut map = div()
-                    .flex()
-                    .w_full()
-                    .h_20()
-                    .when(compact, |d| d.h_10())
-                    .bg(t.panel);
-                for (id, fraction) in anova_core::tools::strip(
-                    state.rows.iter().map(|r| weight(r, state.allocated)),
-                    state.total,
-                ) {
-                    let ratio = fraction as f32;
-                    let Some(i) = id else {
-                        map = map.child(
-                            div()
-                                .w(gpui::relative(ratio))
-                                .overflow_hidden()
-                                .child(format!("Other {:.1}%", ratio * 100.)),
-                        );
-                        continue;
-                    };
-                    let r = &state.rows[i];
-                    let n = weight(r, state.allocated);
-                    let tip = format!("{} • {} B • {:.2}%", r.path.display(), n, ratio * 100.);
-                    map = map.child(
-                        div()
-                            .id(("tile", i))
-                            .tooltip(move |w, cx| {
-                                gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                            })
-                            .w(gpui::relative(ratio))
-                            .h_full()
-                            .overflow_hidden()
-                            .bg(if i == state.index {
-                                t.selection
-                            } else if i % 2 == 0 {
-                                t.surface
-                            } else {
-                                t.border
-                            })
-                            .border_1()
-                            .border_color(t.canvas)
-                            .hover(|d| d.bg(t.hover))
-                            .on_click(cx.listener(move |s, e: &gpui::ClickEvent, w, cx| {
-                                s.tools.index = i;
-                                if e.click_count() == 2 {
-                                    s.tool("Drill", w, cx)
-                                }
-                                cx.notify()
-                            }))
-                            .child(format!(
-                                "{:.1}% {}",
-                                100. * ratio,
-                                r.path.file_name().unwrap_or_default().to_string_lossy()
-                            )),
-                    )
-                }
-                root = root.child(map)
+            if state.folder.is_some() && state.map.total > 0 {
+                root = root.child(self.storage_map(window, t, compact, cx))
             }
         }
         if !state.rows.is_empty() {
@@ -1018,6 +973,7 @@ impl Shell {
                             .collect::<Vec<_>>()
                     }),
                 )
+                .track_scroll(state.scroll.clone())
                 .flex_1()
                 .h_full(),
             ),
@@ -1026,10 +982,4 @@ impl Shell {
     }
 }
 
-fn weight(r: &Row, allocated: bool) -> u128 {
-    (if allocated {
-        r.allocated.unwrap_or_default()
-    } else {
-        r.size
-    }) as u128
-}
+mod map;

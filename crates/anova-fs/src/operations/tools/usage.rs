@@ -203,3 +203,43 @@ fn unavailable_allocation_overflow_and_denied_descendants() -> io::Result<()> {
     assert_eq!(rows[0].allocated, None);
     Ok(())
 }
+
+#[derive(Default)]
+pub struct MapData {
+    pub top: Vec<(usize, u128)>,
+    pub total: u128,
+    pub unknown: usize,
+}
+
+impl Job {
+    pub fn map_data(&self, rows: &[Row], allocated: bool) -> io::Result<MapData> {
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let mut largest = BinaryHeap::new();
+        let mut data = MapData::default();
+        for (i, row) in rows.iter().enumerate() {
+            self.check()?;
+            let size = if allocated {
+                row.allocated
+            } else {
+                row.info.map(|_| row.size)
+            };
+            let Some(n) = size else {
+                data.unknown += 1;
+                continue;
+            };
+            if n > 0 {
+                data.total += u128::from(n);
+                largest.push(Reverse((n, Reverse(i))));
+                if largest.len() > 48 {
+                    largest.pop();
+                }
+            }
+        }
+        data.top = largest
+            .into_sorted_vec()
+            .into_iter()
+            .map(|Reverse((n, Reverse(i)))| (i, u128::from(n)))
+            .collect();
+        Ok(data)
+    }
+}

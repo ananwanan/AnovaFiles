@@ -150,6 +150,7 @@ fn check_stamp(f: &File, r: &Row) -> io::Result<()> {
 mod checksums;
 mod duplicates;
 mod usage;
+pub use usage::MapData;
 impl Job {
     pub fn launch(&self, row: &Row, parent: bool) -> io::Result<()> {
         shell_job(|| self.open_result(row, parent))

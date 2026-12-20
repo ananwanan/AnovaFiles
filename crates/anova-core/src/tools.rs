@@ -188,3 +188,107 @@ fn strip_conserves_area() {
         assert!((end - if total == 0 { 0. } else { 1. }).abs() < 1e-8);
     }
 }
+
+/// Half-open normalized rectangles. The caller supplies at most 48
+/// candidates in descending weight order, plus a possible aggregate tail.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tile {
+    pub row: Option<usize>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+impl Tile {
+    pub fn contains(self, x: f64, y: f64) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+}
+
+pub fn treemap(weights: &[(usize, u128)], total: u128, aspect: f64) -> Vec<Tile> {
+    let parts = strip(weights.iter().map(|p| p.1), total);
+    let mut tiles = Vec::with_capacity(parts.len());
+    if parts.is_empty() {
+        return tiles;
+    }
+    let mut todo = vec![(
+        parts.as_slice(),
+        Tile {
+            row: None,
+            x: 0.,
+            y: 0.,
+            width: 1.,
+            height: 1.,
+        },
+    )];
+    while let Some((slice, rect)) = todo.pop() {
+        if slice.len() == 1 {
+            tiles.push(Tile {
+                row: slice[0].0.map(|i| weights[i].0),
+                ..rect
+            });
+            continue;
+        }
+        let sum = slice.iter().map(|p| p.1).sum::<f64>();
+        let mut cut = 1;
+        let mut left = slice[0].1;
+        while cut + 1 < slice.len()
+            && (sum / 2. - left).abs() > (sum / 2. - left - slice[cut].1).abs()
+        {
+            left += slice[cut].1;
+            cut += 1;
+        }
+        let (mut a, mut b) = (rect, rect);
+        if rect.width * aspect >= rect.height {
+            a.width *= left / sum;
+            b.x += a.width;
+            b.width -= a.width;
+        } else {
+            a.height *= left / sum;
+            b.y += a.height;
+            b.height -= a.height;
+        }
+        todo.push((&slice[cut..], b));
+        todo.push((&slice[..cut], a));
+    }
+    tiles
+}
+
+#[test]
+fn layout_is_bounded_and_hit_testable() {
+    for aspect in [0.4, 1., 8., 20.] {
+        for count in [0, 1, 8, 48, 100, 1000] {
+            let data: Vec<_> = (0..count).map(|i| (i, (count - i - 1) as u128)).collect();
+            let sum = data.iter().map(|p| p.1).sum();
+            let tiles = treemap(&data, sum, aspect);
+            assert_eq!(tiles, treemap(&data, sum, aspect));
+            if sum == 0 {
+                assert!(tiles.is_empty());
+                continue;
+            }
+            assert!(tiles.len() <= 49);
+            let area = tiles.iter().map(|t| t.width * t.height).sum::<f64>();
+            assert!((area - 1.).abs() < 1e-9);
+            for (i, a) in tiles.iter().enumerate() {
+                assert!(
+                    a.x >= 0.
+                        && a.y >= 0.
+                        && a.x + a.width <= 1.0000001
+                        && a.y + a.height <= 1.0000001
+                );
+                assert!(a.contains(a.x + a.width / 2., a.y + a.height / 2.));
+                if let Some(row) = a.row {
+                    assert!((a.width * a.height - data[row].1 as f64 / sum as f64).abs() < 1e-9);
+                }
+                for b in &tiles[..i] {
+                    assert!(
+                        a.x >= b.x + b.width - 1e-9
+                            || b.x >= a.x + a.width - 1e-9
+                            || a.y >= b.y + b.height - 1e-9
+                            || b.y >= a.y + a.height - 1e-9
+                    );
+                }
+            }
+        }
+    }
+}
