@@ -384,7 +384,7 @@ impl Shell {
         let Some(owner) = self.writes.owner else {
             return self.menu(point, window, cx);
         };
-        if self.writes.native_busy || self.selection.count() == 0 {
+        if self.writes.native_busy || self.modal() || self.zip.active {
             return;
         }
         if self.selection.count() > 2048 {
@@ -393,6 +393,17 @@ impl Shell {
         let selection = self.selection.snapshot().checked(self.results.is_some());
         let menu_selection = selection.clone();
         let count = self.selection.count();
+        let background = if count == 0 {
+            let Some(location) = self.history.current() else {
+                return self.menu(point, window, cx);
+            };
+            if self.pending.is_some() || self.source.is_none() || self.results.is_some() {
+                return self.menu(point, window, cx);
+            }
+            Some(location.0.clone())
+        } else {
+            None
+        };
         let origin = (self.id, self.generation);
         let scale = window.scale_factor();
         let (x, y) = (
@@ -404,10 +415,11 @@ impl Shell {
         if std::thread::Builder::new()
             .name("anova-menu".into())
             .spawn(move || {
-                let _ = tx.send_blocking(
-                    anova_fs::interaction::menu(owner, x, y, menu_selection)
-                        .map_err(|e| e.to_string()),
-                );
+                let result = match background {
+                    Some(folder) => anova_fs::interaction::background_menu(owner, x, y, folder),
+                    None => anova_fs::interaction::menu(owner, x, y, menu_selection),
+                };
+                let _ = tx.send_blocking(result.map_err(|e| e.to_string()));
             })
             .is_err()
         {
@@ -419,17 +431,25 @@ impl Shell {
             let _ = cx.update(|w, cx| {
                 shell.update(cx, |this, cx| {
                     this.writes.native_busy = false;
-                    if (this.id, this.generation) != origin || this.modal() {
+                    use anova_fs::interaction::MenuOutcome;
+                    if matches!(result, Ok(Ok(MenuOutcome::Finished | MenuOutcome::Changed))) {
+                        // Refresh only the original generation, even if focus
+                        // moved to the other side during native tracking.
+                        if let Some(side) = this.workspace.current().panes.iter().position(|p| {
+                            (p.id, p.generation) == origin && !p.zip.active && p.pending.is_none()
+                        }) {
+                            if matches!(result, Ok(Ok(MenuOutcome::Changed))) {
+                                this.writes.notice = "Selection changed. Command cancelled.".into();
+                            }
+                            this.open(side, Navigation::Refresh, cx);
+                        }
                         return;
                     }
-                    use anova_fs::interaction::MenuOutcome;
+                    if (this.id, this.generation) != origin || this.modal() || this.zip.active {
+                        return;
+                    }
                     match result {
                         Ok(Ok(MenuOutcome::Dismissed)) => {}
-                        Ok(Ok(MenuOutcome::Finished)) => {
-                            if this.results.is_some() {
-                                this.navigate(Navigation::Refresh, cx)
-                            }
-                        }
                         Ok(Ok(MenuOutcome::ConfirmRecycle)) => {
                             if this.pending.is_some() || this.source.is_none() {
                                 this.writes.notice = "Wait for the folder to load".into();
