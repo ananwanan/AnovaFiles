@@ -1,7 +1,8 @@
 # AnovaFiles
 
 AnovaFiles is a native Windows file manager built with Rust and GPUI.
-[M9.1](docs/milestones/M9.md) adds batch rename on Windows.
+[Advanced tools](#advanced-tools-on-windows) include batch rename, checksums,
+duplicate detection and disk usage analysis.
 See [validation and limitations](docs/milestones/M9-REPORT.md).
 
 ## Batch Rename
@@ -280,12 +281,25 @@ See [LICENSE](LICENSE).
 
 ## Advanced tools on Windows
 
-Choose **Tools** in the toolbar or context menu of a local drive folder.
+Choose **Tools** in the toolbar or Shift+right-click menu, or press
+**Ctrl+Alt+T** in a local file list. The active pane supplies the paths.
+Hidden and System start off. Tools skip reparse points, including junctions.
+ZIP members and network shares cannot be used as local inputs.
 With no selection the scope is the current folder. Toggle Current to override a
 selection, and Recursive, Hidden and System to change traversal. Hide preserves
 the session. Tasks (Ctrl+J) shows the latest status and offers cancellation.
 Starting a scan during another scan cancels the older generation.
-Sort result rows with the By controls and Reverse. Quick Look uses the
+Use Tab and Shift+Tab to reach controls, Enter to activate and F6 to focus
+results. Arrows, Home, End and Page Up/Down move the selection. Enter
+previews a file or drills into a storage directory. **Ctrl+C** copies
+a digest or path. **Ctrl+A**, then **Ctrl+C**, copies visible rows as text.
+This never marks files for removal.
+
+Use **F5** or **Rescan** to repeat the last scan with its original roots
+and options. Use the named scan button for a new scope. **Alt+X** cancels
+the current tool inside Tools, or the active tool in Tasks when the
+file-operation queue is empty. On close, wait for cancellation and close
+again. Sort result rows with the By controls and Reverse. Quick Look uses the
 existing preview service for a file. Escape returns to results.
 Batch Rename retains Ctrl+Alt+R. See [M9 evidence](docs/milestones/M9-REPORT.md).
 
@@ -294,26 +308,52 @@ Batch Rename retains Ctrl+Alt+R. See [M9 evidence](docs/milestones/M9-REPORT.md)
   algorithm. Manifest takes an absolute manifest path. Choose one algorithm
   for GNU hex followed by two spaces or a space and star. BSD entries such
   as `CRC32 (file.txt) = 352441c2` specify their algorithm. Use UTF-8,
-  optional BOM, LF or CRLF, up to 8 MiB. Paths are relative to the manifest's
+  optional BOM, LF or CRLF, up to 8 MiB and 100,000 lines. Paths are relative to the manifest's
   parent. Duplicate path/algorithm pairs fail. Escaped GNU names are unsupported.
+  Absolute names, parent traversal, device names, streams and reparse
+  escapes are refused. Malformed lines give diagnostics. Missing, changed,
+  unreadable and mismatched files fail verification. Cancelling a calculation
+  keeps finished digests and flags unfinished discovered files.
+  The selected row shows full details. Copy hash, Copy line and Copy all
+  copy digest text or GNU-style lines to the clipboard.
 - **Find Duplicates** accepts a blank field or filters such as
-  `min=1;max=1048576;include=*.txt;exclude=temp*`. Empty files are included
-  by default. Select a verified row to see marking helpers. Keep first,
+  `min=1;max=1048576;ext=txt;include=*.txt;exclude=temp*`. Empty files are included
+  by default. Only repeated sizes are hashed. SHA256 buckets are split by
+  streaming byte comparisons. Hard-link aliases are listed separately.
+  Group savings estimate the allocation of independent files after
+  keeping the first copy. Unknown allocation is shown as a question mark.
+  Select a verified row to see marking helpers. Keep first,
   newest or oldest marks other independent files. Review marked checks the
   files again. Confirm marked requests Windows recycling. Recycle one has
-  separate confirmation. Successful cleanup rescans the original scope. Rescan manually after partial
+  separate confirmation. A changed or missing retained copy blocks that pair.
+  Cleanup is per file. Space can remain occupied until the Recycle Bin is
+  emptied. Success rescans the original scope. Rescan manually after partial
   failures. Use Members, Duplicate bytes and Reclaimable to rank groups,
-  Match rows to filter by path or detail, and Collapse or Expand all to
+  Match rows to filter by path, detail or an exact numeric field, and
+  Collapse or Expand all to
   control visibility. Expand all before making a bulk decision.
+  Exact fields include members=3, size=128, group=1, duplicate=256,
+  reclaimable=4096 and modified=134000000000000000 (raw Windows timestamp).
 - **Disk Usage** takes a blank field for the current scope or an absolute
-  local path. Click a strip to select, double-click a directory or choose
+  local path. Multiple roots open as a ranked list. Click a tile to
+  select, double-click a directory or choose
   Drill to descend, and use Parent to go back. Allocated switches accounting.
   All sizes mixes directory totals and files, so do not sum that view.
   Select a folder in the directory tree or a breadcrumb to navigate.
-  Hover a strip for its path, weight and share. Folder details include direct
-  logical bytes and fractions of the parent and the scanned total. Filter matches path substrings. Files, Folders and Extensions show ranked views.
-- **Export** takes an absolute new filename ending in lowercase .json or
-  .csv for the visible results. Other suffixes write BSD checksums when the
+  Hover a tile for its path, weight and share. Small tiles combine into Other. Folder details include direct
+  logical bytes and fractions of the parent and scanned total. Filter matches
+  path text. Files, Folders and Extensions rank the whole scan. Logical size
+  counts every link name. Allocation is charged to the first ordered name
+  per file identity. Sparse and compressed files can occupy much less than
+  their logical lengths. Unavailable allocation is marked unknown. Directory
+  totals cover the observed subset when access fails. Drive capacity is
+  separate from scanned bytes. Metadata, excluded or inaccessible files and
+  changes during scanning can leave a gap. Above one million entries, choose
+  a smaller scope.
+- **Export** takes an absolute new filename ending in .json or
+  .csv for the visible results. CSV quotes text fields and prefixes potential
+  formulas with an apostrophe. Unsupported native names fail explicitly.
+  Other suffixes write completed or matched BSD checksums when the
   output folder contains the inputs. If a report exists, check the path and use Replace output. Changing the
   destination invalidates the confirmation. Clear
   the shared input before switching tools. Copy all has an 8 MiB limit.
