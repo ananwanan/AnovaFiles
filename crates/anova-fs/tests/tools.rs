@@ -404,3 +404,65 @@ fn explicit_gnu_algorithm_and_line_diagnostics() -> std::io::Result<()> {
     assert_eq!(rows.iter().filter(|r| r.state == Failed).count(), 4);
     Ok(())
 }
+
+#[test]
+fn same_edges_and_names_are_insufficient_and_keeper_must_survive() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("scope");
+    let other = root.join("nested");
+    fs::create_dir_all(&other)?;
+    let sentinel = temp.path().join("outside");
+    fs::write(&sentinel, b"unchanged")?;
+    let mut bytes = vec![7; 524288];
+    let keep = root.join("a.txt");
+    fs::write(&keep, &bytes)?;
+    fs::write(root.join("b.TXT"), &bytes)?;
+    fs::write(root.join("no.bin"), &bytes)?;
+    bytes[262144] = 8;
+    fs::write(other.join("a.txt"), bytes)?;
+    let job = Job {
+        argument: "ext=txt;min=1;max=524288;exclude=temp*".into(),
+        ..Default::default()
+    };
+    let rows = job.duplicates(vec![root.clone(), other, keep.clone(), root.clone()])?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        job.metrics
+            .hashed
+            .load(std::sync::atomic::Ordering::Relaxed),
+        3
+    );
+    job.review_one(&rows, 1)?;
+    fs::remove_file(&keep)?;
+    assert!(job.review_one(&rows, 1).is_err());
+    assert!(job.recycle_one(&rows, 1).is_err());
+    assert!(root.join("b.TXT").exists());
+    assert_eq!(fs::read(sentinel)?, b"unchanged");
+    Ok(())
+}
+
+#[test]
+fn all_selection_helpers_preserve_a_keeper_per_group() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    for i in 0..9 {
+        fs::write(temp.path().join(i.to_string()), vec![3; i % 3])?
+    }
+    let job = Job::default();
+    let mut rows = job.duplicates(vec![temp.path().into()])?;
+    assert_eq!(rows.len(), 9);
+    for mode in [
+        "Keep newest",
+        "Keep oldest",
+        "Keep first",
+        "Toggle",
+        "Invert",
+        "Clear",
+    ] {
+        rows = job.mark(&rows, mode, 0)?;
+        for group in 1..=3 {
+            assert!(rows.iter().any(|r| r.group == group && !r.marked));
+        }
+    }
+    assert!(rows.iter().all(|r| !r.marked));
+    Ok(())
+}

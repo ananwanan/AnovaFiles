@@ -161,20 +161,6 @@ impl Shell {
                 t.focus.focus(w);
                 self.tool_preview(None, w, cx)
             }
-            "Recycle one" => {
-                if t.rows
-                    .get(index)
-                    .is_some_and(|r| r.group > 0 && r.links == 1)
-                {
-                    t.confirm = Some(index);
-                    t.status = format!(
-                        "Recycle {}? A different copy will be rechecked.",
-                        t.rows[index].path.display()
-                    )
-                } else {
-                    t.status = "Select an independent verified duplicate".into()
-                }
-            }
             "Confirm marked" if !bulk => (),
             "Confirm recycle" if confirm != Some(index) => (),
             "Current" => t.current = !t.current,
@@ -255,6 +241,7 @@ impl Shell {
                         };
                         let mut count = 0;
                         let mut copy = None;
+                        let mut estimate = None;
                         let mut prompt = None;
                         let mut visible = None;
                         let previous_scope = scope.clone();
@@ -267,9 +254,14 @@ impl Shell {
                             repeat.duplicates(spec.0.clone()).map(Some)
                         };
                         let result = (|| match label {
+                            "Recycle one" => {
+                                job.review_one(&old,index)?;
+                                Ok(None)
+                            }
                             "Review marked" | "Confirm marked" => {
                                 let execute = label == "Confirm marked";
                                 count = job.recycle_marked(&old, execute)?;
+                                estimate=old.iter().filter(|r|r.marked).try_fold(0u128,|sum,r|Some(sum+u128::from(r.allocated?)));
                                 if execute { refresh(&job) } else { Ok(None) }
                             }
                             "Keep first" | "Keep newest" | "Keep oldest" | "Toggle" | "Clear"
@@ -390,7 +382,7 @@ impl Shell {
                             .map_or(0, |rows| rows.iter().map(|r| weight(r, allocated)).sum());
                         (
                             result, all, location, allocated, total, problems, copy, count, prompt,
-                            scope, visible, tree,
+                            scope, visible, tree, estimate,
                         )
                     });
                     while let Ok((msg, batch)) = rx.recv().await {
@@ -429,7 +421,7 @@ impl Shell {
                         prompt,
                         scope,
                         visible,
-                        tree,
+                        tree, estimate,
                     ) = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
@@ -544,10 +536,14 @@ impl Shell {
                                 t.index = view.first().copied().unwrap_or(t.rows.len());
                                 format!("{} visible • Expand all restores every row", view.len())
                             }
+                            Ok(None) if label=="Recycle one" && index==t.index=>{
+                                t.confirm=Some(index);
+                                format!("Recycle {}? Verified an independent copy.", t.rows[index].path.display())
+                            }
                             Ok(None) if label == "Review marked" => {
                                 t.bulk = true;
                                 format!(
-                                    "Recycle {count} marked files? Review paths before confirming."
+                                    "Recycle {count} marked files? ~{} B after emptying the Recycle Bin. Review marked paths.",estimate.map_or("?".into(),|x|x.to_string())
                                 )
                             }
                             Ok(None) if prompt.is_some() => {

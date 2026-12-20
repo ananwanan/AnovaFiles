@@ -78,6 +78,7 @@ pub struct DuplicateFilter {
     max: Option<u64>,
     include: Option<regex::Regex>,
     exclude: Option<regex::Regex>,
+    extension: Option<String>,
 }
 impl DuplicateFilter {
     pub fn parse(text: &str) -> Result<Self, &'static str> {
@@ -89,6 +90,7 @@ impl DuplicateFilter {
             match key {
                 "min" => result.min = value.parse().map_err(|_| "Invalid minimum bytes")?,
                 "max" => result.max = Some(value.parse().map_err(|_| "Invalid maximum bytes")?),
+                "ext" => result.extension = Some(value.trim_start_matches('.').to_lowercase()),
                 "include" | "exclude" => {
                     let glob = value
                         .split('*')
@@ -106,12 +108,22 @@ impl DuplicateFilter {
                 _ => return Err("Unknown duplicate filter"),
             }
         }
+        if result.max.is_some_and(|max| max < result.min) {
+            return Err("Maximum is smaller than minimum");
+        }
         Ok(result)
     }
     pub fn accepts(&self, path: &Path, size: u64) -> bool {
         let n = path.file_name().unwrap_or_default().to_string_lossy();
         size >= self.min
             && self.max.is_none_or(|m| size <= m)
+            && self.extension.as_ref().is_none_or(|ext| {
+                path.extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    == *ext
+            })
             && self.include.as_ref().is_none_or(|r| r.is_match(&n))
             && !self.exclude.as_ref().is_some_and(|r| r.is_match(&n))
     }
