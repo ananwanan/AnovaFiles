@@ -299,6 +299,31 @@ fn stage_metrics() -> std::io::Result<()> {
             start.elapsed() / 1000
         );
     }
+    // Exercise the full geometry budget as well as a wide view where
+    // every individual file falls below the one-percent cutoff.
+    {
+        let mut sample = rows.iter().find(|r| !r.directory()).unwrap().clone();
+        sample.size = 1;
+        let mut data = vec![sample; 100_000];
+        for (i, item) in data.iter_mut().step_by(2048).take(48).enumerate() {
+            item.size = 100_000 + 1000 * i as u64;
+        }
+        let start = Instant::now();
+        let map = job.map_data(&data, false)?;
+        let prep = start.elapsed();
+        let layout = || anova_core::tools::treemap(&map.top, map.total, 8.);
+        let tiles = layout();
+        assert_eq!(tiles.len(), 49);
+        assert_eq!(tiles.iter().filter(|t| t.row.is_none()).count(), 1);
+        let start = Instant::now();
+        for _ in 0..10_000 {
+            std::hint::black_box(layout());
+        }
+        println!(
+            "100000 rows, 48 heavy tiles plus Other, prep {prep:?}, geometry {:?}/layout",
+            start.elapsed() / 10_000
+        );
+    }
     let big = root.join("large");
     fs::File::create(&big)?.set_len(1024 * 1024 * 1024)?;
     let hash = Job {
