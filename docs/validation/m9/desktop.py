@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             (folder / name).write_bytes(name.encode())
     extra = os.getenv("M9_EXTRA")
     if extra:
-        assert extra in ("large", "manifest", "replace", "preview", "matrix", "keyboard", "stress", "navigation", "shutdown", "files")
+        assert extra in ("large", "manifest", "replace", "preview", "matrix", "keyboard", "stress", "navigation", "shutdown", "files", "drive")
         assert dpi in (96,120,144,192) and count == 4 and not os.getenv("M9_RECYCLE")
         report = root / "out.json"
         if extra == "matrix":
@@ -314,6 +314,39 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             else:
                 click(508, 116)
             time.sleep(.5)
+            if extra == "drive":
+                import shutil
+                mask = c.windll.kernel32.GetLogicalDrives()
+                assert mask
+                letter = next(chr(65+i) + ":" for i in range(25, 2, -1) if not mask & (1 << i))
+                drive = Path(letter + "\\")
+                subprocess.run(["subst", letter, str(folder)], check=True)
+                try:
+                    assert drive.samefile(folder)
+                    total = shutil.disk_usage(folder).total
+                    enter(drive)
+                    click(170, 253)
+                    wait(lambda: trace() and "Disk Usage Completed" in trace()[0], 6)
+                    time.sleep(.4)
+                    snap("capacity")
+                    click(243, 319)  # All sizes includes the drive root.
+                    wait(lambda: "All sizes Completed" in trace()[0], 6)
+                    enter(report)
+                    click(250, 214)
+                    wait(report.exists, 5)
+                    rows = json.loads(report.read_text(encoding="utf-8"))
+                    top, = (row for row in rows if Path(row["path"]) == drive)
+                    print("Drive", top, flush=True)
+                    assert top["files"] == 4 and top["folders"] == 1 and top["logical"] == 35
+                    assert f"drive {total} B" in top["status"] and "unaccounted " in top["status"]
+                    assert "scanned 35 logical B" in top["status"]
+                    wait(lambda: "Export Completed" in trace()[0], 6)
+                    time.sleep(.3)
+                    print("PASS drive", trace())
+                finally:
+                    if drive.exists() and drive.samefile(folder):
+                        subprocess.run(["subst", letter, "/D"], check=True)
+                raise SystemExit(0)
             if extra == "shutdown":
                 click(49, 214)
                 time.sleep(.3)

@@ -772,3 +772,84 @@ fn pasted_case_and_directory_policies() -> std::io::Result<()> {
     assert!(job.checksums(vec![name], false).is_err());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires symlink permission and room for four disposable 128 MiB files"]
+fn links_and_live_replacement() -> std::io::Result<()> {
+    use anova_core::tools::ResultState;
+    use std::{
+        os::windows::fs::{symlink_dir, symlink_file},
+        sync::atomic::Ordering,
+    };
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("scan");
+    let outside = tmp.path().join("outside");
+    fs::create_dir(&root)?;
+    fs::create_dir(&outside)?;
+    let sentinel = outside.join("untouched");
+    fs::write(&sentinel, b"abc")?;
+    symlink_dir(&outside, root.join("escape"))?;
+    symlink_dir(&root, root.join("loop"))?;
+    symlink_file(&sentinel, root.join("alias"))?;
+    symlink_file(outside.join("absent"), root.join("dangling"))?;
+    let rows = Job::default().usage(vec![root.clone()])?;
+    assert_eq!(
+        (rows.len(), rows[0].files, rows[0].size, rows[0].incomplete),
+        (5, 0, 0, 4)
+    );
+    let manifest = root.join("list");
+    fs::write(
+        &manifest,
+        "352441c2 *alias\n352441c2 *escape/untouched\n352441c2 *loop/alias",
+    )?;
+    let verify = Job {
+        argument: manifest.display().to_string(),
+        algorithms: [false, true, false, false, false, false],
+        ..Default::default()
+    };
+    let checks = verify.checksums(vec![], true)?;
+    assert_eq!(checks.len(), 3);
+    assert!(
+        checks
+            .iter()
+            .all(|r| r.state == ResultState::Skipped && r.digest.is_empty())
+    );
+    assert_eq!(verify.metrics.hashed_bytes.load(Ordering::Relaxed), 0);
+
+    let swap = root.join("b");
+    let vanish = root.join("c");
+    let replacement = tmp.path().join("replacement");
+    for path in [
+        root.join("a"),
+        swap.clone(),
+        vanish.clone(),
+        replacement.clone(),
+    ] {
+        fs::File::create(path)?.set_len(128 << 20)?;
+    }
+    let job = Job::default();
+    let rows = std::thread::scope(|scope| -> std::io::Result<_> {
+        let worker = scope.spawn(|| job.duplicates(vec![root.clone()]));
+        // Wait for enumeration to finish, then change two pending candidates
+        // while the first member of their size bucket is being streamed.
+        while job.metrics.hashed_bytes.load(Ordering::Relaxed) == 0 && !worker.is_finished() {
+            std::thread::yield_now();
+        }
+        fs::rename(&swap, tmp.path().join("old"))?;
+        fs::rename(&replacement, &swap)?;
+        fs::remove_file(&vanish)?;
+        worker.join().unwrap()
+    })?;
+    assert!(
+        rows.iter()
+            .any(|r| r.path == swap && r.state == ResultState::Changed)
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r.path == vanish && r.state == ResultState::Missing)
+    );
+    assert!(rows.iter().all(|r| r.group == 0 && r.digest.is_empty()));
+    assert_eq!(job.metrics.hashed.load(Ordering::Relaxed), 1);
+    assert_eq!(fs::read(&sentinel)?, b"abc");
+    Ok(())
+}
