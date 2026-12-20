@@ -463,3 +463,10 @@ foreach ($env:M9_EXTRA in 'preview','replace','manifest','large') { python docs/
   working set was 168255488 bytes in this trial. The trial does not measure
   cancellation latency. An earlier task center trial showed live hashing,
   cancellation from Ctrl+J and Cancelled on reopening.
+
+## 2026-12-20 hosted follow-up
+
+PASS for merge ab37d2af79eaea8d79e84f56f441d22e18275a504f69924753a095058f083cb8.
+[Windows push run 50623707319](https://github.com/ananwanan/AnovaFiles/actions/runs/50623707319)
+completed successfully. The merge tree matches 176f629. This resolves the
+hosted check left open at capture for M9. Recheck Phase A independently.
