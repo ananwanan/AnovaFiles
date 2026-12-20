@@ -27,9 +27,10 @@ outside the supported set.
 
 ## Priority
 
-[M9.1 Batch Rename](milestones/M9.md) is active. Track
-[validation](milestones/M9-REPORT.md) before advancing. Checksums,
-duplicate detection and disk usage analysis remain out of scope.
+[M9 Advanced tools](milestones/M9.md) covers M9.1 Batch Rename, M9.2
+checksums, M9.3 duplicate detection and confirmed recycling, M9.4 disk
+usage and M9.5 shell and task integration. Track
+[Windows acceptance](milestones/M9-REPORT.md) separately from delivery.
 
 P0: reliable browsing, navigation, selection, file operations, tabs and change notifications. P1: dual-pane, system integration, task management, previews and search. P2: archives and advanced tools. P3: remote providers and extensions. Optional local AI features require a separate design proposal; they are not core requirements.
 

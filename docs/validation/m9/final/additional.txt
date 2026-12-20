@@ -1,0 +1,83 @@
+## additional
+
+Finished `release` profile [optimized] target(s) in 0.30s
+     Running unittests src\lib.rs (target\release\build\anova-core/21ff4a5a0f33dbc0\out\anova_core-21ff4a5a0f33dbc0.exe)
+
+running 1 test
+Synthetic 1000000: sorted projection in 592.19ms
+test view::tests::synthetic_projection_stress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 1.39s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 3.31s
+     Running tests\local.rs (target\release\build\anova-fs/7926ea24c8e85a77\out\local-7926ea24c8e85a77.exe)
+
+running 1 test
+test directory_and_dangling_file_symlinks ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s
+
+    Finished `release` profile [optimized] target(s) in 0.47s
+     Running tests\operations.rs (target\release\build\anova-fs/160e3be957170f4d\out\operations-160e3be957170f4d.exe)
+
+running 1 test
+test symbolic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.01s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 19.18s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 1 test
+test preview::regression::link ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.01s
+
+## links
+
+Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 4.49s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+test links_and_live_replacement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.16s
+
+## geometry
+
+Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 4.57s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 1 test
+unique 29.1922ms rows=1 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 32640, enumeration_us: 28640, grouping_us: 199, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+mostly 84.852ms rows=17 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 32520, enumeration_us: 27666, grouping_us: 192, hashing_us: 29726, comparison_us: 26314, aggregation_us: 0, hashed: 16, hashed_bytes: 3840, compared_bytes: 7200, groups: 1, recycled: 0 }
+identical 971.3936ms rows=257 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 2105344, enumeration_us: 28769, grouping_us: 94, hashing_us: 474808, comparison_us: 461459, aggregation_us: 0, hashed: 256, hashed_bytes: 2097152, compared_bytes: 4177920, groups: 1, recycled: 0 }
+same-size 482.1546ms rows=1 Measurements { discovered_files: 257, discovered_dirs: 1, skipped: 0, failed: 0, logical_bytes: 2056, enumeration_us: 35262, grouping_us: 91, hashing_us: 437261, comparison_us: 211, aggregation_us: 0, hashed: 256, hashed_bytes: 2048, compared_bytes: 0, groups: 0, recycled: 0 }
+first progress 320µs
+mixed tree 828.685ms, 1162 rows Measurements { discovered_files: 1092, discovered_dirs: 70, skipped: 0, failed: 0, logical_bytes: 2172560, enumeration_us: 815035, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 13065, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0, recycled: 0 }
+100 sort 59.6µs, filter 16.3µs (100 rows), strip 1.26µs/layout
+1000 sort 568.5µs, filter 127.5µs (1000 rows), strip 170ns/layout
+10000 sort 9.1821ms, filter 1.3099ms (10000 rows), strip 172ns/layout
+100000 sort 109.2126ms, filter 15.3362ms (100000 rows), strip 173ns/layout
+100000 rows, 48 heavy tiles plus Other, prep 5.7573ms, geometry 2.432µs/layout
+cancel to worker exit 1.5675ms Measurements { discovered_files: 1, discovered_dirs: 0, skipped: 0, failed: 0, logical_bytes: 1073741824, enumeration_us: 859, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 1048576, compared_bytes: 0, groups: 0, recycled: 0 }
+test stage_metrics ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 5.15s
+
+## journal
+
+Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.81s
+     Running unittests src\lib.rs (target\debug\build\anova-fs/2b8ed28f2c38a8c7\out\anova_fs-2b8ed28f2c38a8c7.exe)
+
+running 3 tests
+test journal::tool_and_copy_recover_independently ... ok
+test journal::recovery ... ok
+test journal::tool_completion_survives_a_short_lived_reader ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.03s

@@ -5,6 +5,7 @@ use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, div,
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{collections::VecDeque, path::PathBuf};
 
+#[cfg(not(windows))]
 pub const TOOLS: [&str; 7] = [
     "New",
     "Cut",
@@ -13,6 +14,17 @@ pub const TOOLS: [&str; 7] = [
     "Rename",
     "Delete",
     "Batch Rename",
+];
+#[cfg(windows)]
+pub const TOOLS: [&str; 8] = [
+    "New",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Rename",
+    "Delete",
+    "Batch Rename",
+    "Tools",
 ];
 enum Prompt {
     Menu(Point<Pixels>),
@@ -26,7 +38,7 @@ pub struct Writes {
     details: VecDeque<String>,
     retries: VecDeque<RetryCopy>,
     conflict_id: Option<TaskId>,
-    worker: Option<Operations>,
+    pub(super) worker: Option<Operations>,
     owner: Option<isize>,
     pub zones: anova_fs::drops::Zones,
     native_busy: bool,
@@ -190,6 +202,12 @@ fn progress(p: &TaskProgress, running: bool) -> String {
 impl Shell {
     pub(crate) fn prepare_close(&mut self, cx: &mut Context<Self>) -> bool {
         if self.writes.native_busy {
+            return false;
+        }
+        #[cfg(windows)]
+        if self.tools.stop_for_close() {
+            self.writes.notice = "Cancelling tools. Close again after completion.".into();
+            cx.notify();
             return false;
         }
         if self.writes.pending.is_empty() {
@@ -510,6 +528,12 @@ impl Shell {
         let prompt = self.writes.prompt.take();
         self.files_focus.focus(window);
         match label {
+            #[cfg(windows)]
+            "Cancel scan" => self.tool(label, window, cx),
+            #[cfg(windows)]
+            "Tools" if self.pending.is_none() && self.history.current().is_some_and(|p|matches!(p.0.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_))))=>self.tool(label,window,cx),
+            #[cfg(windows)]
+            "Tools" => self.writes.notice="Wait for a local drive folder to load".into(),
             "Batch Rename" if self.selection.count() == 0 => {
                 self.writes.notice = "Select files or folders first".into()
             }
@@ -540,6 +564,10 @@ impl Shell {
             "Next" | "Previous" | "Pause" | "Resume" | "Stop" | "Remove" | "Retry"
             | "Clear history" => {
                 return self.task_control(label, window, cx);
+            }
+            #[cfg(windows)]
+            "Cancel task" if self.writes.pending.is_empty() && self.tools.running => {
+                self.tool("Cancel scan", window, cx)
             }
             "Cancel task" => {
                 if let Some((_, _, c, _)) = self.writes.pending.front() {
@@ -710,6 +738,11 @@ impl Shell {
         }
         let i = self.selected_task();
         let n = self.writes.pending.len();
+        #[cfg(windows)]
+        if n == 0 && self.tools.running && matches!(label, "Stop" | "Remove") {
+            self.tool("Cancel scan", _window, cx);
+            return;
+        }
         if label == "Clear history" && n == 0 {
             if let Some(w) = &self.writes.worker {
                 w.clear_history()
@@ -775,6 +808,17 @@ impl Shell {
             .overflow_y_scroll()
             .h(px(144.))
             .px(Tokens::GUTTER);
+        #[cfg(windows)]
+        if !self.tools.status.is_empty() {
+            list = list.child(
+                div()
+                    .child(self.tools.status.clone())
+                    .child(command_button("Tools", t, cx))
+                    .when(self.tools.running, |d| {
+                        d.child(command_button("Cancel scan", t, cx))
+                    }),
+            )
+        }
         if let Some((_, _, token, _)) = w.pending.get(i) {
             head = head
                 .child(command_button("Previous", t, cx))

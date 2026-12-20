@@ -100,6 +100,7 @@ pub enum Message {
 pub struct TaskEvent(pub TaskId, pub Message);
 struct Job(TaskId, Cancel, FileOperation, Option<u32>);
 pub struct Operations {
+    tools: Sender<(u64, String, bool)>,
     native: bool,
     archive: Archive,
     clear: Arc<AtomicBool>,
@@ -129,6 +130,48 @@ impl Drop for Operations {
     }
 }
 impl Operations {
+    pub fn begin_tool(&mut self, label: &'static str) -> io::Result<TaskId> {
+        if self.tools.len() >= 28 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.next += 1;
+        let id = TaskId(self.next);
+        self.tools
+            .try_send((id.0, label.into(), false))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        let _ = self.wake.try_send(());
+        Ok(id)
+    }
+    pub fn finish_tool(
+        &self,
+        id: TaskId,
+        label: &'static str,
+        state: TaskState,
+        items: usize,
+        elapsed: Duration,
+        metrics: &crate::tools::Measurements,
+    ) {
+        let mut row = format!(
+            "{label} {state:?} | {items} rows | {:.2}s",
+            elapsed.as_secs_f64()
+        );
+        let files = metrics.discovered_files.load(Ordering::Relaxed);
+        let dirs = metrics.discovered_dirs.load(Ordering::Relaxed);
+        let hashed = metrics.hashed.load(Ordering::Relaxed);
+        let bytes = metrics
+            .hashed_bytes
+            .load(Ordering::Relaxed)
+            .saturating_add(metrics.compared_bytes.load(Ordering::Relaxed));
+        if files + dirs > 0 {
+            row.push_str(&format!(" | {files} files, {dirs} folders"));
+        }
+        if hashed > 0 || bytes > 0 {
+            row.push_str(&format!(" | {hashed} hashed, {bytes} B read"));
+        }
+
+        let _ = self.tools.try_send((id.0, row, true));
+        let _ = self.wake.try_send(());
+    }
     pub fn history(&self) -> (VecDeque<String>, bool) {
         self.archive
             .lock()
@@ -144,6 +187,7 @@ impl Operations {
     }
     pub fn with_owner(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
         let (wake, rx) = bounded(1);
+        let (tools, updates) = bounded(32);
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         let jobs = queue.clone();
         let active = Arc::new(Mutex::new(None));
@@ -176,6 +220,9 @@ impl Operations {
                     }
 
                     loop {
+                        while let Ok((id,row,done))=updates.try_recv(){
+                         if let Ok(Some(j))=&mut journal{j.tool(id,row,done);update(&journal,true)}
+                        }
                         let Some(Job(id, cancel, op, version)) =
                             jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
                         else {
@@ -256,6 +303,7 @@ impl Operations {
             })?;
         Ok((
             Self {
+                tools,
                 native: owner.is_some(),
                 archive,
                 clear,

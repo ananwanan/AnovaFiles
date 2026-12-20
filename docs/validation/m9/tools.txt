@@ -1,0 +1,27 @@
+    Finished `release` profile [optimized] target(s) in 0.45s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 4 tests
+test advanced_scale ... 0 multi=false 5.3998ms
+0 multi=true 5.9971ms
+4096 multi=false 5.2269ms
+4096 multi=true 4.5431ms
+1048576 multi=false 5.8157ms
+1048576 multi=true 12.5834ms
+104857600 multi=false 78.7764ms
+104857600 multi=true 726.9533ms
+1073741824 multi=false 736.0762ms
+1073741824 multi=true 7.2900786s
+1000 mode=0 rows=1001 1.6571951s
+sort 100 64.9µs
+sort 1000 475.9µs
+sort 10000 6.2469ms
+sort 100000 71.1973ms
+1000 mode=1 rows=1000 8.7187428s
+1000 mode=2 rows=6000 5.2299935s
+ok
+test independent_copies ... ok
+test round_trip ... ok
+test totals ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.14s

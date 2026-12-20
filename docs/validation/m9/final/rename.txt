@@ -1,0 +1,49 @@
+   Compiling anova-core v0.1.0 (D:\code\AnovaFiles\crates\anova-core)
+    Finished `release` profile [optimized] target(s) in 2.54s
+     Running unittests src\lib.rs (target\release\build\anova-core/21ff4a5a0f33dbc0\out\anova_core-21ff4a5a0f33dbc0.exe)
+
+running 1 test
+100: generate 58.9µs, conflicts 50.1µs, full 82.2µs, cancel 3.6µs
+1000: generate 374.9µs, conflicts 276.4µs, full 752.5µs, cancel 19.9µs
+10000: generate 3.5171ms, conflicts 2.7179ms, full 7.5725ms, cancel 165.8µs
+100000: generate 35.4977ms, conflicts 34.1196ms, full 82.8954ms, cancel 1.6315ms
+test rename::tests::scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.23s
+
+   Compiling anova-core v0.1.0 (D:\code\AnovaFiles\crates\anova-core)
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 7.24s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 4 tests
+test operations::batch::tests::alias_and_late_competitor_are_rejected ... ok
+test operations::batch::tests::cycles_case_chains_and_inverse ... ok
+test operations::batch::tests::disk_timings ... 100 preview 5.9671ms rename 48.0088ms throughput 2083.0/s undo 46.631ms
+1000 preview 50.1543ms rename 469.0395ms throughput 2132.0/s undo 451.1191ms
+10000 preview 497.052ms rename 4.7428451s throughput 2108.4/s undo 4.8392129s
+ok
+test operations::batch::tests::staged_failures ... Cancel to completed rollback 465.9µs
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 16.52s
+
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 1 test
+100 first progress Some(233.7µs)
+100 open 423.6µs reindex 50.3µs 10k lookups 8.3µs cancel 11.2µs
+1000 first progress Some(230.6µs)
+1000 open 559.6µs reindex 250.2µs 10k lookups 8.3µs cancel 24.2µs
+10000 first progress Some(1.0043ms)
+10000 open 2.9691ms reindex 1.7142ms 10k lookups 8.4µs cancel 65.2µs
+30000 first progress Some(2.5919ms)
+30000 open 7.9042ms reindex 5.318ms 10k lookups 8.6µs cancel 107.3µs
+32768 first progress Some(2.7468ms)
+32768 open 9.2809ms reindex 6.2392ms 10k lookups 8.3µs cancel 90.7µs
+32769 first progress None
+32769 rejected 249.1µs
+test archive::catalog_scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.04s

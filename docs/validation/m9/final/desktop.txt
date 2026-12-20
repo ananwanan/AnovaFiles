@@ -1,0 +1,143 @@
+## files
+
+120-dark-4
+2026-12-20T10:20:07.227931Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:20:08.418661Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:20:08.431644Z  INFO anova_app: Opened the main window
+2026-12-20T10:20:21.973448Z  INFO anova_app: AnovaFiles exited
+PASS copy, cut, paste and create folder ['Create Completed | 1 OK / 0 skipped / 0 failed | 0 B | 0.01s', 'Paste Completed | 1 OK / 0 skipped / 0 failed | 0 B | 0.01s', 'Clipboard Completed | 1 OK / 0 skipped / 0 failed | 0 B | 0.00s', 'Paste Completed | 1 OK / 0 skipped / 0 failed | 8 B | 0.01s', 'Clipboard Completed | 1 OK / 0 skipped / 0 failed | 0 B | 0.00s']
+
+## drive
+
+120-dark-4
+2026-12-20T10:27:45.184794Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:27:46.228569Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:27:46.234905Z  INFO anova_app: Opened the main window
+Drive {'path': 'Z:\\', 'logical': 35, 'allocated': 48, 'state': 'Completed', 'unavailable': 0, 'direct': 30, 'files': 4, 'folders': 1, 'links': 1, 'modified': 134422360651271632, 'members': 0, 'savings': None, 'status': '4 files • 1 folders • 30 direct B • 100.00% parent • 100.00% scanned (logical) • drive 998942699520 B • free 347948052480 B • used 650994647040 B • scanned 35 logical B • scanned 48 allocated B • unaccounted 650994646992 B', 'digest': '', 'group': 0}
+2026-12-20T10:27:53.733109Z  INFO anova_app: AnovaFiles exited
+PASS drive ['Export Completed | 6 rows | 0.09s', 'All sizes Completed | 6 rows | 0.08s', 'Disk Usage Completed | 4 rows | 0.18s | 4 files, 2 folders']
+
+## large
+
+120-dark-4
+2026-12-20T10:20:35.343668Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:20:36.417268Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:20:36.424864Z  INFO anova_app: Opened the main window
+export history ['Export Completed | 5 rows | 0.09s', 'Calculate Completed | 5 rows | 2.83s | 5 files, 2 folders | 5 hashed, 4294967332 B read', 'Calculate Cancelled | 3 rows | 0.85s | 5 files, 2 folders | 3 hashed, 1178599449 B read']
+2026-12-20T10:20:51.911292Z  INFO anova_app: AnovaFiles exited
+PASS large 130777088
+
+## shutdown
+
+120-dark-4
+2026-12-20T10:21:05.955238Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:21:07.006177Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:21:07.014917Z  INFO anova_app: Opened the main window
+2026-12-20T10:21:11.943262Z  INFO anova_app: AnovaFiles exited
+PASS shutdown ['Calculate Cancelled | 3 rows | 0.46s | 5 files, 2 folders | 3 hashed, 520880153 B read']
+
+## stress
+
+120-dark-4
+2026-12-20T10:21:26.163818Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:21:27.218959Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:21:27.226567Z  INFO anova_app: Opened the main window
+elapsed seconds, handles, threads, working set [(0.798, 1005, 57, 146984960), (0.695, 1012, 59, 149483520), (0.647, 1012, 59, 148561920), (0.64, 1012, 59, 150540288), (0.667, 1012, 59, 148885504)]
+2026-12-20T10:21:39.608122Z  INFO anova_app: AnovaFiles exited
+PASS stress ['Calculate Cancelled | 341 rows | 0.84s | 10005 files, 12 folders | 341 hashed, 56978 B read', 'Disk Usage Completed | 10005 rows | 0.65s | 10005 files, 12 folders', 'Disk Usage Completed | 10005 rows | 0.63s | 10005 files, 12 folders', 'Disk Usage Completed | 10005 rows | 0.63s | 10005 files, 12 folders', 'Disk Usage Completed | 10005 rows | 0.66s | 10005 files, 12 folders', 'Disk Usage Completed | 10005 rows | 0.65s | 10005 files, 12 folders'] 173068288
+
+## manifest
+
+120-dark-4
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\anova-m9-qw_7x3mw\Records\junction <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\anova-m9-qw_7x3mw\other
+2026-12-20T10:21:47.739536Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:21:49.050823Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:21:49.074195Z  INFO anova_app: Opened the main window
+export history ['Export Completed | 4 rows | 0.09s', 'Manifest Partial | 4 rows | 0.09s | 1 files, 0 folders | 1 hashed, 6 B read']
+2026-12-20T10:21:56.567577Z  INFO anova_app: AnovaFiles exited
+PASS manifest 127164416
+
+## replace
+
+120-dark-4
+2026-12-20T10:22:10.093080Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:22:11.140312Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:22:11.146564Z  INFO anova_app: Opened the main window
+export history ['Export Completed | 5 rows | 0.09s', 'Disk Usage Completed | 5 rows | 0.17s | 5 files, 2 folders', 'Calculate Cancelled | 3 rows | 0.72s | 5 files, 2 folders | 3 hashed, 890241049 B read']
+2026-12-20T10:22:22.629778Z  INFO anova_app: AnovaFiles exited
+PASS replace 127614976
+
+## preview
+
+120-dark-4
+2026-12-20T10:22:23.866989Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:22:25.103763Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:22:25.130141Z  INFO anova_app: Opened the main window
+export history ['Export Completed | 4 rows | 0.09s', 'Calculate Completed | 4 rows | 0.19s | 4 files, 2 folders | 4 hashed, 35 B read']
+2026-12-20T10:22:33.947293Z  INFO anova_app: AnovaFiles exited
+PASS preview 126234624
+
+## changed
+
+120-dark-4
+2026-12-20T10:22:34.581651Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:22:35.668013Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:22:35.674601Z  INFO anova_app: Opened the main window
+2026-12-20T10:22:45.522321Z  INFO anova_app: AnovaFiles exited
+PASS changed
+
+## recycled
+
+120-dark-4
+2026-12-20T10:22:46.283332Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:22:47.337836Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:22:47.343467Z  INFO anova_app: Opened the main window
+2026-12-20T10:22:57.144449Z  INFO anova_app: AnovaFiles exited
+PASS recycled
+
+## regression
+
+120-dark-4
+2026-12-20T10:22:57.631913Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:22:58.743400Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:22:58.754286Z  INFO anova_app: Opened the main window
+Peak working set 125538304
+2026-12-20T10:23:14.778834Z  INFO anova_app: AnovaFiles exited
+Apply to last observed name ms 25.71
+Undo to last observed name ms 25.59
+PASS 120-dark-4
+
+## m8-smoke
+
+2026-12-20T10:23:15.317988Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:23:16.354727Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:23:16.362925Z  INFO anova_app: Opened the main window
+2026-12-20T10:23:22.327089Z  INFO anova_app: AnovaFiles exited
+120 [530, 235, 2030, 1235]
+Peak private, threads, handles [143179776, 58, 1009]
+PASS smoke
+
+## m8-compete
+
+2026-12-20T10:23:23.110693Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:23:24.289137Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:23:24.300751Z  INFO anova_app: Opened the main window
+2026-12-20T10:23:28.462537Z  INFO anova_app: AnovaFiles exited
+120 [530, 235, 2030, 1235]
+Stages at copy submission 73
+Stages at search submission 168
+Stages at preview request 213
+Peak private, threads, handles [148848640, 58, 1277]
+PASS compete
+
+## m8-cancel
+
+2026-12-20T10:23:29.861319Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-20T10:23:30.956391Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-20T10:23:30.964543Z  INFO anova_app: Opened the main window
+2026-12-20T10:23:34.813047Z  INFO anova_app: AnovaFiles exited
+120 [530, 235, 2030, 1235]
+Stage detected ms 26.52959999977611
+Cancel to cleanup ms 4.271400015568361
+Peak private, threads, handles [142471168, 58, 998]
+PASS cancel

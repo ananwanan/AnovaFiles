@@ -1,0 +1,70 @@
+   Compiling anova-core v0.1.0 (D:\code\AnovaFiles\crates\anova-core)
+    Finished `release` profile [optimized] target(s) in 5.94s
+     Running unittests src\lib.rs (target\release\build\anova-core/21ff4a5a0f33dbc0\out\anova_core-21ff4a5a0f33dbc0.exe)
+
+running 1 test
+100: generate 205.7µs, conflicts 153.3µs, full 298.4µs, cancel 11.4µs
+1000: generate 1.3984ms, conflicts 1.213ms, full 4.0764ms, cancel 86.9µs
+10000: generate 10.0363ms, conflicts 5.3138ms, full 17.0049ms, cancel 390.3µs
+100000: generate 77.5446ms, conflicts 63.0094ms, full 183.3919ms, cancel 2.824ms
+test rename::tests::scale ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.52s
+
+   Compiling anova-core v0.1.0 (D:\code\AnovaFiles\crates\anova-core)
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 19.47s
+     Running unittests src\lib.rs (target\release\build\anova-fs/5e2c362332a2fc8c\out\anova_fs-5e2c362332a2fc8c.exe)
+
+running 1 test
+100 preview 22.4622ms rename 84.2512ms throughput 1186.9/s undo 93.4925ms
+1000 preview 172.9409ms rename 909.4213ms throughput 1099.6/s undo 882.8468ms
+10000 preview 1.3091904s rename 10.2378401s throughput 976.8/s undo 10.4141957s
+test operations::batch::tests::disk_timings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 35.31s
+
+   Compiling anova-fs v0.1.0 (D:\code\AnovaFiles\crates\anova-fs)
+    Finished `release` profile [optimized] target(s) in 17.44s
+     Running tests\tools.rs (target\release\build\anova-fs/cc4f474852721ee6\out\tools-cc4f474852721ee6.exe)
+
+running 9 tests
+test advanced_scale ... 0 multi=false 9.849ms
+0 multi=true 4.3282ms
+4096 multi=false 4.0494ms
+4096 multi=true 5.4683ms
+1048576 multi=false 5.4299ms
+1048576 multi=true 11.9511ms
+104857600 multi=false 74.0625ms
+104857600 multi=true 702.6935ms
+1073741824 multi=false 750.7839ms
+1073741824 multi=true 7.1284015s
+1000 mode=0 rows=1001 1.2833748s
+sort 100 62.9µs
+sort 1000 912.1µs
+sort 10000 8.6262ms
+sort 100000 121.2123ms
+1000 mode=1 rows=1000 6.7030821s
+1000 mode=2 rows=6000 4.0431428s
+ok
+test independent_copies ... ok
+test manifest_boundaries ... ok
+test marked_cleanup_preflight ... ok
+test multi_run_sort_and_filter_are_stable ... ok
+test round_trip ... ok
+test stage_metrics ... unique 387.1592ms rows=1 Measurements { enumeration_us: 386857, grouping_us: 207, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0 }
+mostly 481.1298ms rows=17 Measurements { enumeration_us: 383749, grouping_us: 144, hashing_us: 49726, comparison_us: 47041, aggregation_us: 0, hashed: 16, hashed_bytes: 3840, compared_bytes: 7200, groups: 1 }
+identical 2.0138258s rows=257 Measurements { enumeration_us: 379867, grouping_us: 127, hashing_us: 802890, comparison_us: 826860, aggregation_us: 0, hashed: 256, hashed_bytes: 2097152, compared_bytes: 4177920, groups: 1 }
+same-size 1.161507s rows=1 Measurements { enumeration_us: 385087, grouping_us: 136, hashing_us: 769506, comparison_us: 78, aggregation_us: 0, hashed: 256, hashed_bytes: 2048, compared_bytes: 0, groups: 0 }
+first progress 780.9µs
+mixed tree 3.3192815s, 1162 rows Measurements { enumeration_us: 3307335, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 11123, hashed: 0, hashed_bytes: 0, compared_bytes: 0, groups: 0 }
+100 sort 37.6µs, filter 14.7µs (100 rows), strip 1.736µs/layout
+1000 sort 616.7µs, filter 128.4µs (1000 rows), strip 169ns/layout
+10000 sort 7.9095ms, filter 1.3524ms (10000 rows), strip 183ns/layout
+100000 sort 102.0756ms, filter 14.1897ms (100000 rows), strip 171ns/layout
+cancel to worker exit 1.8473ms Measurements { enumeration_us: 950, grouping_us: 0, hashing_us: 0, comparison_us: 0, aggregation_us: 0, hashed: 0, hashed_bytes: 1048576, compared_bytes: 0, groups: 0 }
+ok
+test stale_inputs_locked_files_and_atomic_cancellation ... ok
+test totals ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.00s

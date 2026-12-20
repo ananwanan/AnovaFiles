@@ -1,0 +1,147 @@
+1.log
+120-dark-4
+2026-12-19T08:51:30.555828Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:51:31.388615Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:51:31.397545Z  INFO anova_app: Opened the main window
+Peak working set 143003648
+2026-12-19T08:51:47.981729Z  INFO anova_app: AnovaFiles exited
+Apply to last observed name ms 25.62
+Undo to last observed name ms 25.81
+PASS 120-dark-4
+
+changed.log
+120-dark-4
+2026-12-19T08:51:07.388498Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:51:08.381700Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:51:08.389925Z  INFO anova_app: Opened the main window
+2026-12-19T08:51:18.499857Z  INFO anova_app: AnovaFiles exited
+PASS changed
+
+large.log
+120-dark-4
+2026-12-19T08:50:50.160873Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:50:51.089551Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:50:51.097175Z  INFO anova_app: Opened the main window
+2026-12-19T08:51:06.384310Z  INFO anova_app: AnovaFiles exited
+PASS large 142458880
+
+manifest.log
+120-dark-4
+Junction created for C:\Users\ANANWA~1\AppData\Local\Temp\anova-m9-ykagmanf\Records\junction <<===>> C:\Users\ANANWA~1\AppData\Local\Temp\anova-m9-ykagmanf\other
+2026-12-19T08:50:31.907556Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:50:32.893335Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:50:32.903083Z  INFO anova_app: Opened the main window
+2026-12-19T08:50:40.313212Z  INFO anova_app: AnovaFiles exited
+PASS manifest 142626816
+
+matrix-120-0.log
+120-dark-4
+2026-12-19T08:44:46.782959Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:44:48.204602Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:44:48.211392Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.09s
+duplicates Find Duplicates Completed | 2 rows | 0.18s
+storage Disk Usage Completed | 5 rows | 0.17s
+2026-12-19T08:44:59.042907Z  INFO anova_app: AnovaFiles exited
+PASS matrix 120-dark-4 145264640
+
+matrix-120-1.log
+120-light-4
+2026-12-19T08:44:25.079814Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:44:26.283449Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:44:26.522234Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.08s
+duplicates Find Duplicates Completed | 2 rows | 0.18s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:44:36.648453Z  INFO anova_app: AnovaFiles exited
+PASS matrix 120-light-4 141856768
+
+matrix-144-0.log
+144-dark-4
+2026-12-19T08:48:00.958203Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:48:01.968491Z  INFO anova_app: Initialized native window scale=1.5
+2026-12-19T08:48:01.974723Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.09s
+duplicates Find Duplicates Completed | 2 rows | 0.19s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:48:12.375072Z  INFO anova_app: AnovaFiles exited
+PASS matrix 144-dark-4 158842880
+
+matrix-144-1.log
+144-light-4
+2026-12-19T08:48:12.890233Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:48:13.896857Z  INFO anova_app: Initialized native window scale=1.5
+2026-12-19T08:48:13.903405Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.09s
+duplicates Find Duplicates Completed | 2 rows | 0.18s
+storage Disk Usage Completed | 5 rows | 0.17s
+2026-12-19T08:48:24.250290Z  INFO anova_app: AnovaFiles exited
+PASS matrix 144-light-4 155856896
+
+matrix-192-0.log
+192-dark-4
+2026-12-19T08:48:53.738318Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:48:54.675216Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-19T08:48:54.684920Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.09s
+duplicates Find Duplicates Completed | 2 rows | 0.18s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:49:06.631783Z  INFO anova_app: AnovaFiles exited
+PASS matrix 192-dark-4 134795264
+
+matrix-192-1.log
+192-light-4
+2026-12-19T08:49:07.164175Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:49:08.235521Z  INFO anova_app: Initialized native window scale=2.0
+2026-12-19T08:49:08.240834Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.08s
+duplicates Find Duplicates Completed | 2 rows | 0.19s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:49:20.183685Z  INFO anova_app: AnovaFiles exited
+PASS matrix 192-light-4 134082560
+
+matrix-96-0.log
+96-dark-4
+2026-12-19T08:45:55.809952Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:46:00.494380Z  INFO anova_app: Initialized native window scale=1.0
+2026-12-19T08:46:00.508136Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.08s
+duplicates Find Duplicates Completed | 2 rows | 0.18s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:46:11.771542Z  INFO anova_app: AnovaFiles exited
+PASS matrix 96-dark-4 133058560
+
+matrix-96-1.log
+96-light-4
+2026-12-19T08:45:38.792551Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:45:39.835360Z  INFO anova_app: Initialized native window scale=1.0
+2026-12-19T08:45:39.841126Z  INFO anova_app: Opened the main window
+checksums Calculate Completed | 5 rows | 0.09s
+duplicates Find Duplicates Completed | 2 rows | 0.17s
+storage Disk Usage Completed | 5 rows | 0.18s
+2026-12-19T08:45:50.051212Z  INFO anova_app: AnovaFiles exited
+PASS matrix 96-light-4 132337664
+
+preview.log
+120-dark-4
+2026-12-19T08:49:58.853958Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:49:59.818398Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:49:59.824115Z  INFO anova_app: Opened the main window
+2026-12-19T08:50:08.492333Z  INFO anova_app: AnovaFiles exited
+PASS preview 145817600
+
+recycled.log
+120-dark-4
+2026-12-19T08:51:18.975727Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:51:19.949565Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:51:19.954323Z  INFO anova_app: Opened the main window
+2026-12-19T08:51:30.058752Z  INFO anova_app: AnovaFiles exited
+PASS recycled
+
+replace.log
+120-dark-4
+2026-12-19T08:50:18.548808Z  INFO anova_app: Starting AnovaFiles version="0.1.0"
+2026-12-19T08:50:19.537273Z  INFO anova_app: Initialized native window scale=1.25
+2026-12-19T08:50:19.544286Z  INFO anova_app: Opened the main window
+2026-12-19T08:50:30.782198Z  INFO anova_app: AnovaFiles exited
+PASS replace 142221312

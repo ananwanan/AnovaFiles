@@ -512,3 +512,65 @@ rollback normally removes the journal. Partial rollback preserves it.
 4. Verify names, contents and identities before archiving the journal.
    Startup never replays it or deletes orphans. This is best-effort recovery
    without a power-loss or multi-file atomicity guarantee.
+
+## M9 native tools
+
+Core validates digests, relative manifest entries and duplicate filters.
+The Windows adapter opens components relative to pinned local directory
+handles and rejects reparse points. It uses ordered iterative traversal,
+file ID and timestamp snapshots and a 256 KiB streaming buffer. The
+scanner reuses a pinned parent chain across sibling lookups. It validates
+components without path-based probes through untrusted ancestors.
+Directory IDs prevent cycles. A job accepts up to one million entries
+and one million digest rows. Manifest verification pins the selected
+manifest directory and accepts up to 8 MiB and 100,000 lines.
+Hashing uses RustCrypto, crc32fast and BLAKE3. Cancellation between
+chunks leaves unprocessed checksum rows explicitly cancelled.
+CSV, JSON and relative BSD reports are written incrementally.
+
+Duplicate
+detection drops unique sizes, hashes candidates with SHA256 and partitions
+each bucket by comparing bytes to representatives. Hard-link aliases are
+excluded. Review and execution compare again and hold the retained file
+open across the Shell recycling request. The target opens for read and delete without write or delete sharing.
+An exclusive handle rename transfers it into a new random sibling folder.
+The worker pins both directory chains, checks the staged ID and metadata
+and holds a read handle allowing delete while Shell recycles that leaf.
+The original path is never handed to Shell. A hostile same-user process
+with access to the stage can still race a path-based Shell API. There is
+no permanent fallback. Failed restoration never replaces a competing file.
+
+Directory totals aggregate in reverse traversal order. Logical bytes count
+each name. The first ordered path for a physical ID gets its reported
+FileStandardInfo allocation. Sparse and compressed files use the
+FileCompressionInfo byte count. Folder totals carry a count of
+inaccessible or excluded descendants. The traversal stack supplies
+live recursive logical bytes by subtracting entry counters.
+Unknown allocation propagates up. Excluded entries, inaccessible
+paths, metadata, compression and volume accounting can produce gaps.
+Drive capacity is separate from scanned totals. Reports use a flushed temporary sibling and no-clobber publication.
+An explicit replacement binds the destination stamp, moves the old file
+by handle to a temporary backup and restores exclusively on failure.
+
+A GPUI background job owns scan work. A second scan can replace one
+running scan. The old generation is cancelled and its status and result
+are rejected using the identity of the shared cancellation token. A one-slot channel
+coalesces status and an atomic flag requests cancellation. Hide resumes
+the same session on reopen. At most two workers may overlap during replacement. Progress
+events carry up to 64 rows, including active ancestors during disk scans,
+with one pending batch. The worker owns filtering, map ranking and report
+generation. The shell holds a shared immutable scope for F5 replay.
+Final results are virtualized but resident in memory. Stable sorting
+uses runs of 1024 rows and cancellable merge passes. A bounded heap keeps the
+48 heaviest rows. Native binary treemap subdivision divides the longer
+axis near half the current weight. Tiles smaller than one percent and
+the tail are combined. GPUI recalculates this bounded geometry on resize,
+using path-based colors and a separate selected border. The task center displays
+the current job separately from the mutation queue. M5 allocates IDs
+and journals starts and completions through a bounded channel on its
+existing worker. A transient Windows conflict during atomic history
+replacement retries the same flushed temporary file with at most six
+delays totaling 63 ms. Persistent failure preserves the earlier journal
+and reports a history error. Recovery reports interrupted work without
+replaying it.
+Closing requests cancellation and waits for a subsequent close attempt.

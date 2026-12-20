@@ -219,3 +219,16 @@ pub fn shell(p: &Path, recycle: bool) -> io::Result<()> {
     Ok(())
 }
 pub(crate) mod everything;
+
+pub(crate) fn capacity(root: &Path) -> io::Result<(u64, u64)> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path = wide(root);
+    let (mut total, mut free) = (0, 0);
+    // SAFETY: path is NUL terminated and both writable outputs live through the call.
+    if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), std::ptr::null_mut(), &mut total, &mut free) }
+        == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((total, free))
+}

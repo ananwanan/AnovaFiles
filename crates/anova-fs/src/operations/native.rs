@@ -27,6 +27,8 @@ pub(super) enum Mode {
     Source,
     Inspect,
     Rename,
+    VerifiedMove,
+    RecycleRead,
     Stage,
     Folder,
 }
@@ -52,6 +54,8 @@ pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> 
         Mode::Source => (0x80000000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Mode::Folder => (0x100a0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Inspect => (0x80, 7, FILE_OPEN, 0),
+        Mode::VerifiedMove => (0x80010000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Mode::Rename => (0x10080, 1, FILE_OPEN, 0),
         Mode::Stage => (0xc0010000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
     };
@@ -87,6 +91,16 @@ pub(super) fn parents(path: &Path) -> io::Result<Vec<File>> {
 pub(super) fn batch_parents(path: &Path) -> io::Result<Vec<File>> {
     if path.parent().is_some() {
         guard(path)?;
+    }
+    pin_chain(path)
+}
+// Tool inputs may originate in an untrusted manifest. Check component
+// syntax without metadata probes, then descend relative to pinned handles.
+// A path-based probe of a deeper ancestor could itself traverse a junction.
+pub(super) fn tool_parents(path: &Path) -> io::Result<Vec<File>> {
+    local(path)?;
+    if path.parent().is_some() {
+        validate_components(path)?;
     }
     pin_chain(path)
 }
@@ -194,9 +208,7 @@ pub(super) fn local(path: &Path) -> io::Result<()> {
         unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(volume.as_ptr()) },
         2 | 3
     ) {
-        return Err(invalid(
-            "Only local fixed and removable drives support batch rename",
-        ));
+        return Err(invalid("Requires a local fixed or removable drive"));
     }
     Ok(())
 }
@@ -285,4 +297,23 @@ pub(super) fn exact_name(file: &File, expected: &str) -> io::Result<()> {
         return Err(invalid("Source alias or name changed"));
     }
     Ok(())
+}
+pub(super) fn allocation(file: &File) -> io::Result<(u64, u32)> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_COMPRESSION_INFO, FILE_STANDARD_INFO, FileCompressionInfo, FileStandardInfo,
+        GetFileInformationByHandleEx,
+    };
+    let data = file_info!(file, FileStandardInfo, FILE_STANDARD_INFO);
+    let attrs = file.metadata()?.file_attributes();
+    let bytes = if attrs & (0x200 | 0x800) != 0 && attrs & 16 == 0 {
+        file_info!(file, FileCompressionInfo, FILE_COMPRESSION_INFO).CompressedFileSize
+    } else {
+        data.AllocationSize
+    };
+    Ok((
+        bytes
+            .try_into()
+            .map_err(|_| invalid("Invalid allocation"))?,
+        data.NumberOfLinks,
+    ))
 }
