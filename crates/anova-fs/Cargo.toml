@@ -47,6 +47,7 @@ sha2 = "0.10"
 md-5 = "0.10"
 sha1 = "0.10"
 blake3 = "1"
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "cache", "hooks"] }
 
 [dev-dependencies]
 tempfile.workspace = true
