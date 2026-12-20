@@ -1258,3 +1258,55 @@ fn zip_tree_stays_under_pinned_output() {
     assert!(output.join("empty").is_dir());
     assert_eq!(fs::read(output.join("dir/other.txt")).unwrap(), b"hello");
 }
+
+#[test]
+#[ignore = "Release desktop with Windows PNG thumbnail provider and 1 GiB free"]
+fn transfer_and_thumbnail_during_checksum() -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    let tmp = tempdir()?;
+    let sentinel = tmp.path().join("sentinel");
+    fs::write(&sentinel, b"unchanged")?;
+    let root = tmp.path().join("work");
+    fs::create_dir(&root)?;
+    let input = root.join("stream.bin");
+    fs::File::create(&input)?.set_len(1 << 30)?;
+    let picture = root.join("sample.png");
+    image::RgbImage::from_pixel(160, 128, image::Rgb([42, 80, 120]))
+        .save(&picture)
+        .map_err(std::io::Error::other)?;
+    let dest = root.join("copy");
+    fs::create_dir(&dest)?;
+    let job = anova_fs::tools::Job {
+        algorithms: [true; 6],
+        ..Default::default()
+    };
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| job.checksums(vec![input.clone()], false));
+        let start = Instant::now();
+        while job.metrics.hashed_bytes.load(Ordering::Relaxed) == 0 && !worker.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!worker.is_finished());
+        assert!(fs::File::options().write(true).open(&input).is_err());
+        ok(paste(&[&picture], &dest, false));
+        let preview = anova_fs::artwork::extract(&dest.join("sample.png"), 96, true)?;
+        assert_eq!(
+            preview.bgra.len(),
+            (preview.width * preview.height * 4) as usize
+        );
+        assert_eq!(fs::read(picture)?, fs::read(dest.join("sample.png"))?);
+        assert!(!worker.is_finished());
+        println!(
+            "{}x{} thumbnail and copy complete at {:?}, {} bytes streamed",
+            preview.width,
+            preview.height,
+            start.elapsed(),
+            job.metrics.hashed_bytes.load(Ordering::Relaxed)
+        );
+        job.cancel.store(true, Ordering::Relaxed);
+        assert!(worker.join().unwrap().is_err());
+        assert_eq!(fs::read(sentinel)?, b"unchanged");
+        Ok(())
+    })
+}

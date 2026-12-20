@@ -186,10 +186,18 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             journal = session.parent / "tasks.json"
 
             def trace():
-                try:
-                    return json.loads(journal.read_text(encoding="utf-8"))["rows"]
-                except (FileNotFoundError, PermissionError):
+                # Let the M5 writer atomically replace the journal during polling.
+                import msvcrt
+                open_file = c.windll.kernel32.CreateFileW
+                open_file.argtypes = (w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID,
+                                      w.DWORD, w.DWORD, w.HANDLE)
+                open_file.restype = w.HANDLE
+                handle = open_file(str(journal), 0x80000000, 7, None, 3, 0, None)
+                if handle == w.HANDLE(-1).value:
                     return []
+                fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+                with os.fdopen(fd, 'rb') as file:
+                    return json.load(file)["rows"]
 
             def sequence(*combos):
                 for combo in combos:
@@ -259,7 +267,7 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                 sequence([13])
                 snap("tab-enter")
                 wait(lambda: trace() and "Calculate Completed" in trace()[0], 4)
-                assert "1 rows" in trace()[0] and len(trace())==1, trace()
+                assert "1 rows" in trace()[0] and len(trace()) == 1, trace()
                 sequence([117], [17, 65], [17, 67])
                 wait(lambda: "Copy selection Completed" in trace()[0], 5)
                 sequence([27], [117], [17, 65], [17, 18, 84])
@@ -365,10 +373,10 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
                     u.ShowWindow(hwnd, 9)
                     for size, width, height in [("normal", 1120, 680), ("small", 840, 570)]:
                         u.MoveWindow(hwnd, 10, 10, round(width*dpi/96), round(height*dpi/96), True)
-                        time.sleep(.35)
+                        time.sleep(.6)
                         snap(name+"-"+size)
                         previous = len(trace())
-                        keys(116)
+                        sequence([117], [116])
                         wait(lambda: len(trace()) > previous, 5)
                         assert "Completed" in trace()[0]
                         print(name, size, trace()[0])
@@ -618,5 +626,5 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
             app.kill()
             app.wait()
         assert sentinel.read_bytes() == b"outside"
-        assert app.returncode == 0
+        assert app.returncode == 0, app.returncode
     print("PASS", tag)
