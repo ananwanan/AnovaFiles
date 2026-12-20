@@ -321,3 +321,86 @@ fn stage_metrics() -> std::io::Result<()> {
     });
     Ok(())
 }
+
+#[test]
+fn interactive_cancellation_keeps_discovered_rows() -> std::io::Result<()> {
+    use anova_core::tools::ResultState;
+    use std::sync::atomic::Ordering;
+    let tmp = tempfile::tempdir()?;
+    let first = tmp.path().join("a");
+    fs::write(&first, [])?;
+    fs::File::create(tmp.path().join("b"))?.set_len(128 << 20)?;
+    fs::write(tmp.path().join("c"), b"tail")?;
+    let job = Job {
+        algorithms: [true; 6],
+        ..Default::default()
+    };
+    let rows = std::thread::scope(|s| {
+        let worker = s.spawn(|| job.checksum_rows(vec![tmp.path().into()], false));
+        while job.metrics.hashed_bytes.load(Ordering::Relaxed) < 262144 && !worker.is_finished() {
+            std::thread::yield_now()
+        }
+        job.cancel.store(true, Ordering::Relaxed);
+        worker.join().unwrap()
+    })?;
+    assert_eq!(rows.len(), 8);
+    assert_eq!(
+        rows[0].digest,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert!(
+        rows[6..]
+            .iter()
+            .all(|r| r.state == ResultState::Cancelled && r.digest.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn reports_quote_fields_and_reject_unstable_manifests() -> std::io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("a ,文");
+    fs::write(&file, b"abc")?;
+    let mut job = Job {
+        algorithms: [true, false, false, false, false, false],
+        argument: "0".repeat(64),
+        ..Default::default()
+    };
+    let mut rows = job.checksums(vec![file], false)?;
+    job.argument = tmp.path().join("unsafe.sha256").display().to_string();
+    assert!(job.export(&rows).is_err());
+    assert!(!std::path::Path::new(&job.argument).exists());
+    job.argument = tmp.path().join("report.CSV").display().to_string();
+    rows[0].path = "=SUM(1,2)".into();
+    rows[0].detail = "\t@abc,\"quote\"".into();
+    job.export(&rows)?;
+    let report = fs::read_to_string(&job.argument)?;
+    assert!(report.contains("\"'=SUM(1,2)\""));
+    assert!(report.contains("\"'\t@abc,\"\"quote\"\"\""));
+    Ok(())
+}
+
+#[test]
+fn explicit_gnu_algorithm_and_line_diagnostics() -> std::io::Result<()> {
+    use anova_core::tools::ResultState::*;
+    let tmp = tempfile::tempdir()?;
+    let list = tmp.path().join("list");
+    fs::write(tmp.path().join("abc x"), b"abc")?;
+    fs::write(
+        &list,
+        "\u{feff}352441C2 *abc x\r\nFOO (a) = abc\n1234  x\n352441c2  missing\n352441c2  C:\\a\n352441c2  NUL\n",
+    )?;
+    let job = Job {
+        algorithms: [false, true, false, false, false, false],
+        argument: list.display().to_string(),
+        ..Default::default()
+    };
+    let rows = job.checksums(vec![], true)?;
+    assert_eq!(rows.len(), 6);
+    assert!(rows[0].detail.contains("Line 2: Unsupported"));
+    assert!(rows[1].detail.contains("Invalid hex"));
+    assert_eq!(rows.iter().filter(|r| r.state == Matched).count(), 1);
+    assert_eq!(rows.iter().filter(|r| r.state == Missing).count(), 1);
+    assert_eq!(rows.iter().filter(|r| r.state == Failed).count(), 4);
+    Ok(())
+}

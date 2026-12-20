@@ -12,30 +12,48 @@ pub fn valid(hex: &str, index: usize) -> bool {
         && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 pub fn parse_line(line: &str, default: usize) -> Option<(PathBuf, usize, String)> {
+    manifest_entry(line, default).ok()
+}
+
+pub fn manifest_entry(
+    line: &str,
+    default: usize,
+) -> Result<(PathBuf, usize, String), &'static str> {
     let (name, index, hex) = if let Some((alg, tail)) = line.split_once(" (").filter(|(a, _)| {
         !a.contains(' ') && a.len() < 10 && !a.bytes().all(|b| b.is_ascii_hexdigit())
     }) {
-        let (name, hex) = tail.rsplit_once(") = ")?;
+        let (name, hex) = tail.rsplit_once(") = ").ok_or("Malformed BSD entry")?;
         (
             name,
             ALGORITHMS
                 .iter()
-                .position(|a| a.0.eq_ignore_ascii_case(&alg.replace('-', "")))?,
+                .position(|a| a.0.eq_ignore_ascii_case(&alg.replace('-', "")))
+                .ok_or("Unsupported BSD algorithm")?,
             hex,
         )
     } else {
-        let (hex, tail) = line.split_once(' ')?;
-        (tail.strip_prefix([' ', '*'])?, default, hex)
+        let (hex, tail) = line
+            .split_once(' ')
+            .ok_or("Expected digest and file name")?;
+        (
+            tail.strip_prefix([' ', '*'])
+                .ok_or("Invalid GNU mode marker")?,
+            default,
+            hex,
+        )
     };
     let p = Path::new(name);
-    (valid(hex, index)
-        && !name.is_empty()
+    if !valid(hex, index) {
+        return Err("Invalid hex digest or length for selected algorithm");
+    }
+    (!name.is_empty()
         && !name.contains([':', '\0'])
         && !name.starts_with(['/', '\\'])
         && p.components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
         && !name.split(['/', '\\']).any(|x| x == ".."))
     .then(|| (p.to_owned(), index, hex.to_ascii_lowercase()))
+    .ok_or("Unsafe relative path")
 }
 #[cfg(test)]
 mod tests {

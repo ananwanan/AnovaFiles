@@ -374,7 +374,7 @@ impl Shell {
                                         "Enter expected digest or absolute manifest path",
                                     ));
                                 }
-                                job.checksums(roots, label == "Manifest").map(Some)
+                                job.checksum_rows(roots, label == "Manifest").map(Some)
                             }
                             _ => Err(std::io::Error::other("Unknown tool")),
                         })();
@@ -435,6 +435,9 @@ impl Shell {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
                             use anova_core::TaskState;
                             let state = match &result {
+                                _ if generation.load(Ordering::Relaxed) && scan => {
+                                    TaskState::Cancelled
+                                }
                                 Err(_) if generation.load(Ordering::Relaxed) => {
                                     TaskState::Cancelled
                                 }
@@ -519,8 +522,13 @@ impl Shell {
                                 t.allocated = allocated;
                                 t.total = total;
                                 let unit = if rows.len() == 1 { "row" } else { "rows" };
+                                let outcome = if generation.load(Ordering::Relaxed) {
+                                    "Cancelled • "
+                                } else {
+                                    ""
+                                };
                                 let msg = format!(
-                                    "{label} • {} {unit} • {problems} errors or skips",
+                                    "{outcome}{label} • {} {unit} • {problems} errors or skips",
                                     rows.len()
                                 );
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
