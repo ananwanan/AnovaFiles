@@ -1,5 +1,6 @@
 pub mod batch;
 mod native;
+pub(crate) use native::local;
 mod zip_job;
 use super::{tasks::Task, windows};
 use anova_core::*;

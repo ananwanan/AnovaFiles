@@ -25,10 +25,8 @@ impl Default for Journal {
 }
 impl Journal {
     pub fn path() -> io::Result<PathBuf> {
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join("AnovaFiles/tasks.json"))
+        crate::storage::data_directory()
+            .map(|p| p.join("tasks.json"))
             .ok_or_else(|| io::Error::other("Missing LOCALAPPDATA"))
     }
     pub fn read(path: &Path) -> io::Result<Self> {

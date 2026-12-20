@@ -195,7 +195,7 @@ fn pinned_directory_cannot_be_swapped_or_redirected() {
     assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
 }
 
-pub(super) fn local(path: &Path) -> io::Result<()> {
+pub(crate) fn local(path: &Path) -> io::Result<()> {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return Err(invalid("Expected local drive"));
     };
