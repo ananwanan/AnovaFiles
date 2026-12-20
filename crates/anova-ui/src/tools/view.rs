@@ -34,13 +34,8 @@ impl Shell {
                 .when(compact, |d| d.h_6())
                 .when(!enabled, |d| d.text_color(t.disabled).cursor_not_allowed())
                 .when(enabled, |d| {
+                    // GPUI dispatches one keyboard click on Enter or Space release.
                     d.tab_index(0)
-                        .on_key_down(cx.listener(move |s, e: &gpui::KeyDownEvent, w, cx| {
-                            if e.keystroke.key == "enter" && !e.is_held {
-                                cx.stop_propagation();
-                                s.tool(label, w, cx)
-                            }
-                        }))
                         .focus(|d| d.bg(t.focus).text_color(t.canvas))
                         .when(on, |d| d.bg(t.selection).text_color(t.accent))
                         .on_click(cx.listener(move |s, _, w, cx| s.tool(label, w, cx)))
@@ -498,8 +493,12 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens) -> gpui::Div {
             } else {
                 status.clone()
             },
-            if disk { status } else { r.digest.clone() },
-            r.path.display().to_string(),
+            if disk {
+                brief(&status, 22)
+            } else {
+                brief(&r.digest, 16)
+            },
+            path_tail(&r.path),
         ]
     } else {
         [
@@ -521,4 +520,21 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens) -> gpui::Div {
         )
     }
     cols
+}
+
+fn brief(text: &str, n: usize) -> String {
+    if text.chars().count() <= n {
+        text.to_owned()
+    } else {
+        format!("{}…", text.chars().take(n - 1).collect::<String>())
+    }
+}
+fn path_tail(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    let suffix = text.chars().rev().take(20).collect::<Vec<_>>();
+    if text.chars().count() <= 20 {
+        text.into_owned()
+    } else {
+        format!("…{}", suffix.into_iter().rev().collect::<String>())
+    }
 }
