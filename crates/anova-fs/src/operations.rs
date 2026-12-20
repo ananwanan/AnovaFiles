@@ -127,7 +127,8 @@ fn stamp(p: &Path) -> io::Result<Stamp> {
 }
 pub(crate) fn check_hit(entry: &FileEntry) -> io::Result<()> {
     let current = stamp(&entry.id.0)?;
-    if entry.kind.is_directory() != current.dir
+    if entry.identity.is_some_and(|id| id != current.id)
+        || entry.kind.is_directory() != current.dir
         || entry.size.is_some_and(|n| n != current.len)
         || entry.modified != Some(current.modified)
     {

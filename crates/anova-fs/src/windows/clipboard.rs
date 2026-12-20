@@ -337,6 +337,7 @@ fn million_path_clipboard() -> io::Result<()> {
     let native = PathBuf::from(OsString::from_wide(&units));
     selection.select(
         Arc::new(anova_core::FileEntry {
+            identity: None,
             id: anova_core::EntryId(native),
             name: Default::default(),
             kind: EntryKind::File,

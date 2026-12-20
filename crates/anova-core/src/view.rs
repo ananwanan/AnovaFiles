@@ -128,6 +128,7 @@ mod tests {
     fn fixture(index: usize) -> Arc<FileEntry> {
         let name = format!("Demo {index:07} 日本語 🐈.txt");
         Arc::new(FileEntry {
+            identity: None,
             id: EntryId(std::path::Path::new("Pictures").join(&name)),
             name: name.into(),
             kind: EntryKind::File,

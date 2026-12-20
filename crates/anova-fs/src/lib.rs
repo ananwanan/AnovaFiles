@@ -83,6 +83,7 @@ fn read_entry(entry: fs::DirEntry) -> Result<FileEntry, FilesystemError> {
     })?;
     let (kind, hidden) = classify(&path, &metadata);
     Ok(FileEntry {
+        identity: None,
         id: EntryId(path),
         name: entry.file_name(),
         kind,

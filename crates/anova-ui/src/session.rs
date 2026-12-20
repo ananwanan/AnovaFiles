@@ -483,6 +483,7 @@ impl crate::Pane {
         });
         if let Some(path) = self.select.take()
             && let Some(index) = view.indexes.get(&anova_core::FileEntry {
+                identity: None,
                 id: anova_core::EntryId(path),
                 name: Default::default(),
                 kind: anova_core::EntryKind::Other,

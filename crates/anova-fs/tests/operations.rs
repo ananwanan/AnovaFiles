@@ -15,6 +15,7 @@ fn selected(paths: &[&Path]) -> SelectionSnapshot {
     for p in paths {
         state.select(
             Arc::new(FileEntry {
+                identity: None,
                 id: EntryId(p.to_path_buf()),
                 name: p.file_name().unwrap_or_default().into(),
                 kind: EntryKind::File,
@@ -460,6 +461,7 @@ fn queue_memory_and_navigation() {
         let name = format!("synthetic-{index}");
         state.select(
             Arc::new(FileEntry {
+                identity: None,
                 id: EntryId(root.path().join(&name)),
                 name: name.into(),
                 kind: EntryKind::File,

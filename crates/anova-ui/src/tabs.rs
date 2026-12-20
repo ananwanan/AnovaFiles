@@ -373,6 +373,7 @@ mod tests {
         let mut view = DirectoryView::default();
         for i in 0..2049 {
             view.push(Arc::new(FileEntry {
+                identity: None,
                 id: EntryId(i.to_string().into()),
                 name: Default::default(),
                 size: None,

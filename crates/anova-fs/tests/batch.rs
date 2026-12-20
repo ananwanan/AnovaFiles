@@ -9,6 +9,7 @@ fn preview(paths: &[&Path]) -> Result<Arc<BatchPlan>, String> {
     for path in paths {
         selected.select(
             Arc::new(FileEntry {
+                identity: None,
                 id: EntryId(path.to_path_buf()),
                 name: path.file_name().unwrap().to_owned(),
                 kind: if path.is_dir() {

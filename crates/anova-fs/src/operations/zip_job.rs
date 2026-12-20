@@ -451,6 +451,7 @@ fn staging_failure_or_late_collision_preserves_unrelated_files() {
     let mut selection = SelectionState::default();
     selection.select(
         Arc::new(FileEntry {
+            identity: None,
             id: EntryId(input.clone()),
             name: "source.zip".into(),
             kind: EntryKind::File,

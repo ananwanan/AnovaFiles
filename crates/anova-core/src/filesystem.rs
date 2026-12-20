@@ -33,6 +33,9 @@ impl EntryKind {
 
 #[derive(Debug)]
 pub struct FileEntry {
+    /// Indexed snapshots carry a volume and file number for mutation preflight.
+    /// Selection and sorting continue to use the native path.
+    pub identity: Option<(u32, u64)>,
     pub id: EntryId,
     pub name: OsString,
     pub kind: EntryKind,
