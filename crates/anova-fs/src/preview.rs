@@ -234,6 +234,43 @@ fn verify_unchanged(path: &std::path::Path, before: &fs::Metadata) -> Result<(),
     Ok(())
 }
 
+/// Decode one bounded archive member in memory on a worker. Never cache
+/// decrypted data, create a launchable file or hand a member path to the OS.
+pub fn decode_member(data: &[u8], flag: &AtomicBool) -> Result<Preview, Error> {
+    check(flag)?;
+    if data.len() > 2 << 20 {
+        return Err(Error::TooLarge);
+    }
+    let content = match Provider::detect(data) {
+        Provider::Text => decode_text(data, false, flag)?,
+        Provider::Image => decode_image(data, flag)?,
+        Provider::Media(_) | Provider::Pdf => return Err(Error::Unsupported),
+    };
+    check(flag)?;
+    Ok(Preview {
+        bytes: data.len() as u64,
+        content,
+        pages: None,
+    })
+}
+
+#[test]
+fn archive_member_decoder_is_bounded_and_never_plays_media() {
+    let flag = AtomicBool::new(false);
+    let preview = decode_member("雪\n".as_bytes(), &flag).unwrap();
+    assert!(matches!(preview.content, Content::Text { body, .. } if &*body == "雪\n"));
+    assert_eq!(
+        decode_member(&vec![0; (2 << 20) + 1], &flag).unwrap_err(),
+        Error::TooLarge
+    );
+    assert_eq!(
+        decode_member(b"RIFF0000WAVE", &flag).unwrap_err(),
+        Error::Unsupported
+    );
+    flag.store(true, Ordering::Relaxed);
+    assert_eq!(decode_member(b"abc", &flag).unwrap_err(), Error::Cancelled);
+}
+
 fn decode_text(data: &[u8], truncated: bool, flag: &AtomicBool) -> Result<Content, Error> {
     let (body, encoding) = if data.starts_with(&[255, 254]) || data.starts_with(&[254, 255]) {
         let le = data[0] == 255;

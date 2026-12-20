@@ -125,7 +125,8 @@ fn stamp(p: &Path) -> io::Result<Stamp> {
         modified: m.modified()?,
     })
 }
-pub(crate) fn check_hit(entry: &FileEntry) -> io::Result<()> {
+/// Revalidate a selected search result on a worker before using its path.
+pub fn check_hit(entry: &FileEntry) -> io::Result<()> {
     let current = stamp(&entry.id.0)?;
     if entry.identity.is_some_and(|id| id != current.id)
         || entry.kind.is_directory() != current.dir

@@ -125,6 +125,8 @@ mod operations;
 #[cfg(windows)]
 pub use operations::batch::preview_batch;
 #[cfg(windows)]
+pub use operations::check_hit;
+#[cfg(windows)]
 pub mod storage;
 #[cfg(windows)]
 mod tasks;
