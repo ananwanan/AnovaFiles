@@ -4,6 +4,11 @@ impl Shell {
         let t = Tokens::new(self.theme);
         let state = &self.tools;
         let compact = window.viewport_size().height < gpui::px(620.);
+        // Reserve the tree and column gaps before abbreviating labels. Keep
+        // filename suffixes readable even in the smallest supported view.
+        let table_width =
+            f32::from(window.viewport_size().width) * if state.tree.is_empty() { 1. } else { 0.77 };
+        let column_chars = ((table_width - 64.) / 48.).clamp(6., 48.) as usize;
         let row = state.rows.get(state.index);
         let control = |label: &'static str, on: bool| {
             let enabled = match label {
@@ -350,7 +355,7 @@ impl Shell {
                     .when(!state.tree.is_empty(), |d| {
                         d.child(div().w(gpui::relative(0.23)).child("Folders"))
                     })
-                    .child(result_columns(None, !state.all.is_empty(), t)),
+                    .child(result_columns(None, !state.all.is_empty(), t, column_chars)),
             );
         }
         let mut body = div().flex().flex_1().min_h_0();
@@ -440,7 +445,12 @@ impl Shell {
                                                 cx.notify()
                                             },
                                         ))
-                                        .child(result_columns(Some(r), !s.tools.all.is_empty(), t)),
+                                        .child(result_columns(
+                                            Some(r),
+                                            !s.tools.all.is_empty(),
+                                            t,
+                                            column_chars,
+                                        )),
                                 )
                             })
                             .collect::<Vec<_>>()
@@ -455,7 +465,7 @@ impl Shell {
     }
 }
 
-fn result_columns(row: Option<&Row>, disk: bool, t: Tokens) -> gpui::Div {
+fn result_columns(row: Option<&Row>, disk: bool, t: Tokens, column_chars: usize) -> gpui::Div {
     let mut cols = div()
         .flex()
         .flex_1()
@@ -491,14 +501,14 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens) -> gpui::Div {
             if disk {
                 r.allocated.map_or("?".into(), |v| v.to_string())
             } else {
-                brief(&status, 22)
+                brief(&status, column_chars)
             },
             if disk {
-                brief(&status, 22)
+                brief(&status, column_chars)
             } else {
-                brief(&r.digest, 16)
+                brief(&r.digest, column_chars.min(24))
             },
-            path_tail(&r.path),
+            path_tail(&r.path, column_chars),
         ]
     } else {
         [
@@ -529,12 +539,26 @@ fn brief(text: &str, n: usize) -> String {
         format!("{}…", text.chars().take(n - 1).collect::<String>())
     }
 }
-fn path_tail(path: &std::path::Path) -> String {
+fn path_tail(path: &std::path::Path, cells: usize) -> String {
     let text = path.to_string_lossy();
-    let suffix = text.chars().rev().take(20).collect::<Vec<_>>();
-    if text.chars().count() <= 20 {
+    let mut remaining = cells.saturating_sub(2);
+    let mut start = text.len();
+    for (offset, c) in text.char_indices().rev() {
+        let Some(space) = remaining.checked_sub(if c.is_ascii() { 1 } else { 2 }) else {
+            break;
+        };
+        remaining = space;
+        start = offset;
+    }
+    if start == 0 {
         text.into_owned()
     } else {
-        format!("…{}", suffix.into_iter().rev().collect::<String>())
+        format!("…{}", &text[start..])
     }
+}
+
+#[test]
+fn narrow_columns_keep_the_unicode_suffix() {
+    assert_eq!(path_tail("long-folder/照片.png".as_ref(), 10), "…照片.png");
+    assert_eq!(path_tail("README".as_ref(), 12), "README");
 }
