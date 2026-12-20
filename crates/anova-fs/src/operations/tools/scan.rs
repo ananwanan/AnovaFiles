@@ -23,11 +23,14 @@ impl Job {
             pending.insert(root);
         }
         let mut seen = HashSet::new();
+        let mut single_link_ids = HashSet::new();
+        let multiple_roots = pending.len() > 1;
         let mut files = 0u64;
         let mut bytes = 0u64;
         let mut rows: Vec<Row> = vec![];
         let mut parents: Option<(PathBuf, Vec<File>)> = None;
         let mut active: Vec<(usize, u64, u64)> = vec![];
+        let mut overflow = false;
         let mut errors = 0;
         let mut skips = 0;
         while let Some(p) = pending.pop_first() {
@@ -99,6 +102,11 @@ impl Job {
                     return Ok(());
                 }
                 if !dir {
+                    // Two different spellings of a single-link file are
+                    // duplicate inputs. True link names retain logical weight.
+                    if multiple_roots && links == 1 && !single_link_ids.insert(info.id) {
+                        return Ok(());
+                    }
                     bytes = bytes.saturating_add(info.length);
                     files += 1;
                 }
@@ -146,6 +154,7 @@ impl Job {
                                     }
                                 }
                                 if pending.len() + rows.len() >= MAX_ENTRIES {
+                                    overflow = true;
                                     return Err(invalid(
                                         "Scope exceeds one million entries. Select a smaller subtree.",
                                     ));
@@ -162,7 +171,7 @@ impl Job {
                 Ok::<_, io::Error>(())
             })();
             if let Err(e) = result {
-                if e.to_string().starts_with("Scope exceeds") {
+                if overflow {
                     return Err(e);
                 }
                 let failure = Row::failure(p, e);

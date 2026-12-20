@@ -692,3 +692,83 @@ fn wide_storage_and_cancel() -> std::io::Result<()> {
     assert_eq!(fs::read(&sentinel)?, b"untouched");
     Ok(())
 }
+
+#[test]
+fn independently_ranked_roots_and_treemap_ids() -> std::io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let a = tmp.path().join("A");
+    let b = tmp.path().join("B");
+    fs::create_dir(&a)?;
+    fs::create_dir(&b)?;
+    fs::write(a.join("first"), [0; 128])?;
+    fs::write(b.join("other"), [0; 1024])?;
+    let job = Job::default();
+    let rows = job.usage(vec![a.clone(), b.clone(), a.join("FIRST")])?;
+    let roots = job.summary(&rows, "Roots", false)?;
+    assert_eq!(rows.len(), 4);
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[0].path, b);
+    let reversed = job.sorted(&roots, "Reverse")?;
+    let map = job.map_data(&reversed, false)?;
+    assert_eq!(map.total, 1152);
+    assert_eq!(map.top, [(1, 1024), (0, 128)]);
+    let sub = job.view(&rows, Some(&a), false, "")?;
+    assert_eq!(sub.len(), 1);
+    assert_eq!(sub[0].size, 128);
+    Ok(())
+}
+
+#[test]
+fn numeric_duplicate_filters_and_cancelled_publication() -> std::io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for name in ["first", "second", "third"] {
+        fs::write(tmp.path().join(name), b"duplicate")?;
+    }
+    let mut job = Job::default();
+    let rows = job.duplicates(vec![tmp.path().into()])?;
+    for query in [
+        "members=3".into(),
+        "duplicate=18".into(),
+        "size=9".into(),
+        "group=1".into(),
+        format!("reclaimable={}", rows[0].savings.unwrap()),
+    ] {
+        job.argument = query;
+        assert_eq!(job.visible(&rows, None)?.len(), 3);
+    }
+    job.argument = format!("modified={}", rows[0].info.unwrap().modified);
+    assert!(job.visible(&rows, None)?.contains(&0));
+    assert_eq!(job.visible(&rows, Some(1))?, [0]);
+    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(job.visible(&rows, None).is_err());
+    assert!(job.duplicates(vec![tmp.path().into()]).is_err());
+    Ok(())
+}
+
+#[test]
+fn pasted_case_and_directory_policies() -> std::io::Result<()> {
+    use anova_core::tools::ResultState::*;
+    let tmp = tempfile::tempdir()?;
+    let sub = tmp.path().join("sub");
+    let name = tmp.path().join("item");
+    fs::create_dir(&sub)?;
+    fs::write(sub.join("another"), b"abc")?;
+    fs::write(&name, b"abc")?;
+    let mut job = Job {
+        shallow: true,
+        algorithms: [false, true, false, false, false, false],
+        argument: "352441C2".into(),
+        ..Default::default()
+    };
+    let rows = job.checksums(vec![tmp.path().into(), name.clone()], false)?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, Matched);
+    job.argument = "12345678".into();
+    assert_eq!(
+        job.checksums(vec![name.clone()], false)?[0].state,
+        Mismatched
+    );
+    job.algorithms[0] = true;
+    assert!(job.checksums(vec![name], false).is_err());
+    Ok(())
+}

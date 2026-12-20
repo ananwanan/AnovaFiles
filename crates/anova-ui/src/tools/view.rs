@@ -287,7 +287,7 @@ impl Shell {
                             }),
                     ),
             );
-            if state.folder.is_some() && state.map.total > 0 {
+            if state.map.total > 0 {
                 root = root.child(self.storage_map(window, t, compact, cx))
             }
         }
@@ -491,7 +491,7 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens) -> gpui::Div {
             if disk {
                 r.allocated.map_or("?".into(), |v| v.to_string())
             } else {
-                status.clone()
+                brief(&status, 22)
             },
             if disk {
                 brief(&status, 22)

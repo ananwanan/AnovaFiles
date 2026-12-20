@@ -39,6 +39,7 @@ pub struct Tools {
     jump: Option<std::path::PathBuf>,
     folder: Option<std::path::PathBuf>,
     allocated: bool,
+    view: worker::StorageView,
     map: anova_fs::tools::MapData,
     scroll: gpui::UniformListScrollHandle,
     current: bool,
@@ -84,6 +85,7 @@ impl Tools {
             tree: Default::default(),
             jump: None,
             folder: None,
+            view: Default::default(),
             map: Default::default(),
             scroll: gpui::UniformListScrollHandle::new(),
             allocated: false,
@@ -226,6 +228,14 @@ impl Shell {
                 }
                 let mut allocated = t.allocated;
                 let disk = !all.is_empty();
+                use worker::StorageView;
+                let view = match label {
+                    "Disk Usage" | "Parent" | "Navigate" | "Drill" => StorageView::Children,
+                    "Files" | "Folders" | "Extensions" => StorageView::Summary(label),
+                    "All sizes" => StorageView::All,
+                    "Filter" if location.is_none() => StorageView::All,
+                    _ => t.view,
+                };
                 if label == "Drill" {
                     let Some(row) = old.get(index).filter(|r| r.directory()) else {
                         return;
@@ -266,15 +276,20 @@ impl Shell {
                 t.partial.clear();
                 t.running = true;
                 t.select_all = false;
-                t.status = format!("{label} • Starting");
+                t.status = format!("{label} • Queued");
                 cx.spawn(async move |shell, cx| {
                     let worker = cx.background_executor().spawn(async move {
-                        let roots: Vec<std::path::PathBuf> = if rescan { scope.as_ref().map_or_else(Vec::new,|s|s.roots.clone()) } else if current {
+                        let roots = if rescan {
+                            scope.as_ref().map_or_else(Vec::new, |s| s.roots.clone())
+                        } else if current {
                             vec![folder]
                         } else {
                             selection.iter_paths().map(|x| x.to_owned()).collect()
                         };
-                        worker::Request {label,job,old,index,scope,filter,all,tree,location,allocated,overwrite}.run(roots,scan)
+                        worker::Request {
+                            view, label, job, old, index, scope, filter,
+                            all, tree, location, allocated, overwrite,
+                        }.run(roots, scan)
                     });
                     while let Ok((msg, batch)) = rx.recv().await {
                         if shell
@@ -312,7 +327,8 @@ impl Shell {
                         prompt,
                         scope,
                         visible,
-                        tree, estimate,
+                        tree,
+                        estimate,
                     } = worker.await;
                     let _ = shell.update(cx, |s, cx| {
                         if let (Some(ops), Some(id)) = (&s.writes.worker, task) {
@@ -345,6 +361,7 @@ impl Shell {
                                         .map_or(0, Vec::len)
                                 },
                                 started.elapsed(),
+                                &metrics,
                             )
                         }
                         let t = &mut s.tools;
@@ -372,29 +389,7 @@ impl Shell {
                                     let previous=std::mem::replace(&mut t.scope,scope);
                                     cx.background_executor().spawn(async move {drop(previous)}).detach();
                                 }
-                                let usage = (disk
-                                    && matches!(
-                                        label,
-                                        "Reverse"
-                                            | "By name"
-                                            | "By size"
-                                            | "By date"
-                                            | "By path"
-                                            | "By group"
-                                    ))
-                                    || matches!(
-                                        label,
-                                        "Disk Usage"
-                                            | "Navigate"
-                                            | "Drill"
-                                            | "Parent"
-                                            | "Allocated"
-                                            | "Filter"
-                                            | "All sizes"
-                                            | "Files"
-                                            | "Folders"
-                                            | "Extensions"
-                                    );
+                                let usage = label == "Disk Usage" || (disk && !scan);
                                 let previous = std::mem::replace(
                                     &mut t.all,
                                     if usage { all } else { Arc::default() },
@@ -405,6 +400,7 @@ impl Shell {
                                 t.tree = if usage { tree } else { Default::default() };
                                 t.folder = if usage { location } else { None };
                                 t.allocated = allocated;
+                                t.view=view;
                                 t.map = map;
                                 let unit = if rows.len() == 1 { "row" } else { "rows" };
                                 let outcome = if generation.load(Ordering::Relaxed) {
@@ -416,7 +412,7 @@ impl Shell {
                                     "{outcome}{label} • {} {unit} • {problems} errors or skips",
                                     rows.len()
                                 );
-                                let msg=if usage && t.folder.is_some() {
+                                let msg=if usage && t.view==StorageView::Children {
                                     let measure=if allocated{"allocated"}else{"logical"};
                                     let capacity=t.all.first().filter(|r|r.path.parent().is_none()).map(|r|r.detail.as_str()).unwrap_or("");
                                     format!("{msg} • {} known {measure} B • {} unknown  {capacity}",t.map.total,t.map.unknown)
@@ -454,7 +450,7 @@ impl Shell {
                                 )
                             }
                             Ok(None) => format!("{label} complete"),
-                            Err(e) if scan => {
+                            Err(e) if scan || (matches!(label,"Confirm marked"|"Confirm recycle") && count>0) => {
                                 let rows=std::mem::take(&mut t.rows);
                                 let all=std::mem::take(&mut t.all);
                                 t.tree=Default::default();
@@ -463,7 +459,7 @@ impl Shell {
                                 t.index=0;
                                 let previous=std::mem::replace(&mut t.scope,scope);
                                 cx.background_executor().spawn(async move {drop((rows,all,previous))}).detach();
-                                e.to_string()
+                                if count>0 {format!("{count} recycled • {e} • Rescan to refresh")}else{e.to_string()}
                             }
                             Err(e) => e.to_string(),
                         };

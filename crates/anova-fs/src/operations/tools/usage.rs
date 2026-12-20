@@ -150,6 +150,12 @@ impl Job {
         let mut result = Vec::new();
         for r in rows {
             self.check()?;
+            if mode == "Roots" {
+                if r.depth == 0 {
+                    result.push(r.clone())
+                }
+                continue;
+            }
             if r.info.is_none() {
                 continue;
             }

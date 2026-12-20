@@ -214,13 +214,11 @@ impl Job {
             self.check()?;
             result.push(r.clone())
         }
-        if mode == "Reverse" {
-            result.reverse();
-            return Ok(result);
-        }
+
         self.order(result, |a, b| match mode {
             "By name" => a.path.file_name().cmp(&b.path.file_name()),
             "By size" => b.size.cmp(&a.size),
+            "By allocation" => b.allocated.cmp(&a.allocated),
             "By date" => b.info.map(|x| x.modified).cmp(&a.info.map(|x| x.modified)),
             "By group" => a.group.cmp(&b.group),
             "Members" => b.members.cmp(&a.members).then(a.group.cmp(&b.group)),
@@ -278,6 +276,24 @@ impl Job {
         let mut visible = Vec::new();
         let mut first = true;
         let term = self.argument.to_lowercase();
+        let constraint = if collapse.is_none() {
+            term.split_once('=')
+                .filter(|(field, _)| {
+                    matches!(
+                        *field,
+                        "members" | "group" | "size" | "duplicate" | "reclaimable" | "modified"
+                    )
+                })
+                .map(|(field, value)| {
+                    value
+                        .parse::<u128>()
+                        .map(|v| (field, v))
+                        .map_err(|_| invalid("Enter a non-negative integer after ="))
+                })
+                .transpose()?
+        } else {
+            None
+        };
         for (i, row) in rows.iter().enumerate() {
             self.check()?;
             if let Some(group) = collapse {
@@ -286,6 +302,18 @@ impl Job {
                         continue;
                     }
                     first = false
+                }
+            } else if let Some((key, expected)) = constraint {
+                let value = match key {
+                    "members" => Some(row.members as u128),
+                    "group" => Some(row.group as u128),
+                    "size" => Some(row.size as u128),
+                    "duplicate" => Some(row.duplicate_bytes()),
+                    "reclaimable" => row.savings.map(u128::from),
+                    _ => row.info.and_then(|s| s.modified.try_into().ok()),
+                };
+                if value != Some(expected) {
+                    continue;
                 }
             } else if !row.path.to_string_lossy().to_lowercase().contains(&term)
                 && !row.detail.to_lowercase().contains(&term)

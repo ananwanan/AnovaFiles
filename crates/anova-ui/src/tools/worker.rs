@@ -54,7 +54,16 @@ fn visible_rows<'a>(
     Ok(Cow::Owned(output))
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StorageView {
+    #[default]
+    Children,
+    All,
+    Summary(&'static str),
+}
+
 pub(super) struct Request {
+    pub view: StorageView,
     pub label: &'static str,
     pub job: Job,
     pub old: Arc<Vec<Row>>,
@@ -88,6 +97,7 @@ impl Request {
     pub fn run(self, roots: Vec<PathBuf>, scan: bool) -> Finished {
         let Self {
             label,
+            view,
             mut job,
             old,
             index,
@@ -138,7 +148,12 @@ impl Request {
                 }
                 "Reverse" | "By name" | "By size" | "By date" | "By path" | "By group"
                 | "Members" | "Duplicate bytes" | "Reclaimable" => {
-                    job.sorted(&old, label).map(Some)
+                    let sort = if disk && label == "By size" && allocated {
+                        "By allocation"
+                    } else {
+                        label
+                    };
+                    job.sorted(&old, sort).map(Some)
                 }
                 "Copy selection" => {
                     let rows = visible_rows(&job, &old, filter.as_deref())?;
@@ -191,7 +206,17 @@ impl Request {
                             .collect(),
                     );
                     all = Arc::new(rows);
-                    job.view(&all, location.as_deref(), allocated, "").map(Some)
+                    if location.is_none() {
+                        job.summary(&all, "Roots", allocated).map(Some)
+                    } else {
+                        job.view(&all, location.as_deref(), allocated, "").map(Some)
+                    }
+                }
+                "Allocated" if let StorageView::Summary(mode) = view => {
+                    job.summary(&all, mode, allocated).map(Some)
+                }
+                "Parent" | "Allocated" if location.is_none() && view == StorageView::Children => {
+                    job.summary(&all, "Roots", allocated).map(Some)
                 }
                 "Navigate" | "Drill" | "Parent" | "Allocated" | "Filter" | "All sizes" => job
                     .view(
@@ -222,6 +247,7 @@ impl Request {
                 }
                 "Confirm recycle" => {
                     job.recycle_one(&old, index)?;
+                    job.metrics.recycled.store(1, Ordering::Relaxed);
                     count = 1;
                     refresh(&job)
                 }
@@ -268,7 +294,7 @@ impl Request {
                 rows.as_slice()
             };
             problems = reports.iter().filter(|r| r.state.problem()).count();
-            if location.is_some() && (label == "Disk Usage" || disk && !scan) {
+            if view == StorageView::Children && (label == "Disk Usage" || disk && !scan) {
                 match job.map_data(rows, allocated) {
                     Ok(data) => map = data,
                     Err(error) => result = Err(error),

@@ -149,11 +149,26 @@ impl Operations {
         state: TaskState,
         items: usize,
         elapsed: Duration,
+        metrics: &crate::tools::Measurements,
     ) {
-        let row = format!(
+        let mut row = format!(
             "{label} {state:?} | {items} rows | {:.2}s",
             elapsed.as_secs_f64()
         );
+        let files = metrics.discovered_files.load(Ordering::Relaxed);
+        let dirs = metrics.discovered_dirs.load(Ordering::Relaxed);
+        let hashed = metrics.hashed.load(Ordering::Relaxed);
+        let bytes = metrics
+            .hashed_bytes
+            .load(Ordering::Relaxed)
+            .saturating_add(metrics.compared_bytes.load(Ordering::Relaxed));
+        if files + dirs > 0 {
+            row.push_str(&format!(" | {files} files, {dirs} folders"));
+        }
+        if hashed > 0 || bytes > 0 {
+            row.push_str(&format!(" | {hashed} hashed, {bytes} B read"));
+        }
+
         let _ = self.tools.try_send((id.0, row, true));
         let _ = self.wake.try_send(());
     }

@@ -24,7 +24,10 @@ impl Job {
         let mut total = 0u64;
         loop {
             self.check()?;
-            let n = f.read(&mut buf)?;
+            let n = match f.read(&mut buf) {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
             if n == 0 {
                 break;
             }
@@ -202,6 +205,14 @@ impl Job {
             .filter(|r| !r.directory() && r.info.is_some())
             .count();
         let bytes = rows.iter().map(|r| u128::from(r.size)).sum::<u128>();
+        if manifest {
+            self.metrics
+                .discovered_files
+                .store(total as u64, Ordering::Relaxed);
+            self.metrics
+                .logical_bytes
+                .store(bytes.try_into().unwrap_or(u64::MAX), Ordering::Relaxed);
+        }
         if total.saturating_mul(self.algorithms.iter().filter(|x| **x).count()) > 1_000_000 {
             return Err(invalid(
                 "More than one million digest rows. Reduce scope or algorithm count.",
