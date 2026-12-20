@@ -12,8 +12,17 @@ pub enum SearchScope {
     Directory(PathBuf),
     Tree(PathBuf),
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Strategy {
+    #[default]
+    Automatic,
+    Index,
+    Recursive,
+    Everything,
+}
 #[derive(Default)]
 pub struct SearchOptions {
+    pub strategy: Strategy,
     pub case_sensitive: bool,
     pub wildcard: bool,
     pub extension: Option<String>,
@@ -39,6 +48,7 @@ pub struct SearchProgress {
 }
 #[derive(Default, Debug)]
 pub struct SearchSummary {
+    pub source: String,
     pub progress: SearchProgress,
     pub truncated: bool,
     pub first_error: Option<SearchError>,
@@ -49,6 +59,10 @@ pub enum SearchEvent {
     Finished(Result<SearchSummary, SearchError>),
 }
 pub trait SearchSink {
+    fn source(&mut self, _source: String) {}
+    fn cancellation(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        None
+    }
     fn cancelled(&self) -> bool;
     /// Return false to end traversal immediately.
     fn visit(&mut self, item: Result<Option<FileEntry>, SearchError>) -> bool;

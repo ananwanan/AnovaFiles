@@ -31,6 +31,39 @@ fn fold(s: &str, o: &SearchOptions) -> String {
         s.to_lowercase()
     }
 }
+pub(crate) fn matcher(q: &SearchQuery) -> impl Fn(&FileEntry) -> bool + '_ {
+    let o = &q.options;
+    let pat = fold(&q.pattern, o);
+    let glob: Vec<_> = pat.chars().collect();
+    let ext = o
+        .extension
+        .as_ref()
+        .map(|e| fold(e.trim_start_matches('.'), o));
+    move |f: &FileEntry| {
+        if o.directories.is_some_and(|d| d != f.kind.is_directory())
+            || o.min_size.is_some_and(|v| f.size.is_none_or(|x| x < v))
+            || o.max_size.is_some_and(|v| f.size.is_none_or(|x| x > v))
+            || o.after.is_some_and(|v| f.modified.is_none_or(|x| x < v))
+            || o.before.is_some_and(|v| f.modified.is_none_or(|x| x > v))
+            || ext.as_ref().is_some_and(|e| {
+                Path::new(&f.name)
+                    .extension()
+                    .is_none_or(|x| fold(&x.to_string_lossy(), o) != *e)
+            })
+        {
+            return false;
+        }
+        if pat.is_empty() {
+            return true;
+        }
+        let name = fold(&f.name.to_string_lossy(), o);
+        if o.wildcard {
+            wildcard(&glob, &name)
+        } else {
+            name.contains(&pat)
+        }
+    }
+}
 fn open(path: &Path) -> Result<fs::ReadDir, SearchError> {
     let check = || {
         let m = fs::symlink_metadata(path)?;
@@ -61,42 +94,16 @@ impl SearchProvider for Recursive {
                 io::ErrorKind::InvalidInput.into(),
             ));
         }
-        let pat = fold(&q.pattern, o);
-        let glob: Vec<_> = pat.chars().collect();
-        let ext = o
-            .extension
-            .as_ref()
-            .map(|e| fold(e.trim_start_matches('.'), o));
-        let matches = |f: &FileEntry| {
-            if o.directories.is_some_and(|d| d != f.kind.is_directory())
-                || o.min_size.is_some_and(|v| f.size.is_none_or(|x| x < v))
-                || o.max_size.is_some_and(|v| f.size.is_none_or(|x| x > v))
-                || o.after.is_some_and(|v| f.modified.is_none_or(|x| x < v))
-                || o.before.is_some_and(|v| f.modified.is_none_or(|x| x > v))
-                || ext.as_ref().is_some_and(|e| {
-                    Path::new(&f.name)
-                        .extension()
-                        .is_none_or(|x| fold(&x.to_string_lossy(), o) != *e)
-                })
-            {
-                return false;
-            }
-            if pat.is_empty() {
-                return true;
-            }
-            let name = fold(&f.name.to_string_lossy(), o);
-            if o.wildcard {
-                wildcard(&glob, &name)
-            } else {
-                name.contains(&pat)
-            }
-        };
+        let matches = matcher(q);
         let mut stack = vec![(root.clone(), open(root)?)];
         // IPC is opt-in. Hints influence ordering only, never path construction.
         #[cfg(windows)]
         let hints = if recursive
             && !o.wildcard
-            && std::env::var_os("ANOVA_EVERYTHING").as_deref() == Some(std::ffi::OsStr::new("1"))
+            && (o.strategy == Strategy::Everything
+                || (o.strategy == Strategy::Automatic
+                    && std::env::var_os("ANOVA_EVERYTHING").as_deref()
+                        == Some(std::ffi::OsStr::new("1"))))
         {
             crate::windows::everything::hints(root, &q.pattern, s).unwrap_or_default()
         } else {
@@ -104,6 +111,16 @@ impl SearchProvider for Recursive {
         };
         #[cfg(not(windows))]
         let hints = std::collections::HashSet::<std::ffi::OsString>::new();
+        if o.strategy == Strategy::Everything {
+            s.source(
+                if hints.is_empty() {
+                    "Recursive · no Everything hints"
+                } else {
+                    "Recursive · Everything hints"
+                }
+                .into(),
+            );
+        }
         let mut deferred = std::collections::VecDeque::<std::path::PathBuf>::new();
         while !stack.is_empty() {
             let depth = stack.len();

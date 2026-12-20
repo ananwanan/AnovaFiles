@@ -106,6 +106,12 @@ impl Collector<'_> {
     }
 }
 impl SearchSink for Collector<'_> {
+    fn source(&mut self, source: String) {
+        self.summary.source = source;
+    }
+    fn cancellation(&self) -> Option<Flag> {
+        Some(self.flag.clone())
+    }
     fn cancelled(&self) -> bool {
         self.flag.load(Ordering::Relaxed) || self.out.is_closed()
     }

@@ -130,6 +130,7 @@ impl Form {
             },
             pattern,
             options: SearchOptions {
+                strategy: Strategy::Automatic,
                 case_sensitive: self.case,
                 wildcard: self.glob,
                 hidden,
