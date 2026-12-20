@@ -147,6 +147,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-8", Tab8, Some("Anova")),
         KeyBinding::new("ctrl-9", Tab9, Some("Anova")),
         KeyBinding::new("escape", DismissPrompt, Some("OperationPrompt")),
+        KeyBinding::new("menu", ShellMenu, Some("FileList")),
         KeyBinding::new("shift-f10", ShellMenu, Some("FileList")),
         KeyBinding::new("ctrl-c", CopyFiles, Some("FileList")),
         KeyBinding::new("ctrl-x", CutFiles, Some("FileList")),
