@@ -590,3 +590,105 @@ fn ntfs_storage_matrix() -> std::io::Result<()> {
     assert_eq!(fs::read(sentinel)?, b"external");
     Ok(())
 }
+
+#[test]
+#[ignore = "creates 100,000 disposable NTFS files for release measurements"]
+fn wide_storage_and_cancel() -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("wide");
+    fs::create_dir(&root)?;
+    let sentinel = tmp.path().join("sentinel");
+    fs::write(&sentinel, b"untouched")?;
+    let mut expected = 0;
+    for dir in 0..100 {
+        let folder = root.join(format!("{dir:03}"));
+        fs::create_dir(&folder)?;
+        for i in 0..1000 {
+            let path = folder.join(format!("{i:04}.dat"));
+            let size = if i % 3 == 0 {
+                0
+            } else {
+                (dir * 1000 + i) % 4096
+            };
+            fs::File::create(path)?.set_len(size)?;
+            expected += size;
+        }
+    }
+    for pass in 1..=2 {
+        let (tx, rx) = async_channel::bounded(1);
+        let job = Job {
+            progress: Some(tx),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let rows = std::thread::scope(|s| {
+            let worker = s.spawn(|| job.usage(vec![root.clone()]));
+            loop {
+                if let Ok((_, batch)) = rx.try_recv() {
+                    if !batch.is_empty() {
+                        println!("pass={pass} first nonempty batch {:?}", start.elapsed());
+                        break;
+                    }
+                } else if worker.is_finished() {
+                    panic!("no partial results")
+                } else {
+                    std::thread::sleep(Duration::from_millis(1))
+                }
+            }
+            worker.join().unwrap()
+        })?;
+        println!("pass={pass} total={:?} {:?}", start.elapsed(), job.metrics);
+        assert_eq!(
+            (rows[0].files, rows[0].dirs, rows[0].size),
+            (100000, 100, expected)
+        );
+        let start = Instant::now();
+        let sorted = job.summary(&rows, "Files", false)?;
+        let sort = start.elapsed();
+        let start = Instant::now();
+        let filtered = job.view(&rows, None, false, "001.dat")?;
+        let filter = start.elapsed();
+        assert_eq!(filtered.len(), 100);
+        let start = Instant::now();
+        let map = job.map_data(&sorted, false)?;
+        let prep = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..10000 {
+            std::hint::black_box(anova_core::tools::treemap(&map.top, map.total, 5.));
+        }
+        println!(
+            "pass={pass} sort {sort:?} filter {filter:?} map prep {prep:?} layout {:?}",
+            start.elapsed() / 10000
+        );
+    }
+    for mode in ["duplicates", "usage"] {
+        let (tx, rx) = async_channel::bounded(1);
+        let job = Job {
+            progress: Some(tx),
+            ..Default::default()
+        };
+        std::thread::scope(|s| {
+            let worker = s.spawn(|| {
+                if mode == "usage" {
+                    job.usage(vec![root.clone()])
+                } else {
+                    job.duplicates(vec![root.clone()])
+                }
+            });
+            while !worker.is_finished() {
+                if rx.try_recv().is_ok_and(|(_, batch)| !batch.is_empty()) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            let start = Instant::now();
+            job.cancel.store(true, Ordering::Relaxed);
+            assert!(worker.join().unwrap().is_err());
+            println!("{mode} cancellation to exit {:?}", start.elapsed());
+        });
+    }
+    assert_eq!(fs::read(&sentinel)?, b"untouched");
+    Ok(())
+}
