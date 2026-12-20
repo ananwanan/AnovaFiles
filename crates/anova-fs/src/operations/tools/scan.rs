@@ -111,6 +111,7 @@ impl Job {
                     } else {
                         ResultState::Completed
                     },
+                    incomplete: 0,
                     direct: 0,
                     depth: active.len().saturating_sub(usize::from(dir)),
                     members: 0,

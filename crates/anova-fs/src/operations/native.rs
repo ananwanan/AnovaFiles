@@ -300,11 +300,18 @@ pub(super) fn exact_name(file: &File, expected: &str) -> io::Result<()> {
 }
 pub(super) fn allocation(file: &File) -> io::Result<(u64, u32)> {
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_STANDARD_INFO, FileStandardInfo, GetFileInformationByHandleEx,
+        FILE_COMPRESSION_INFO, FILE_STANDARD_INFO, FileCompressionInfo, FileStandardInfo,
+        GetFileInformationByHandleEx,
     };
     let data = file_info!(file, FileStandardInfo, FILE_STANDARD_INFO);
-    Ok((
+    let attrs = file.metadata()?.file_attributes();
+    let bytes = if attrs & (0x200 | 0x800) != 0 && attrs & 16 == 0 {
+        file_info!(file, FileCompressionInfo, FILE_COMPRESSION_INFO).CompressedFileSize
+    } else {
         data.AllocationSize
+    };
+    Ok((
+        bytes
             .try_into()
             .map_err(|_| invalid("Invalid allocation"))?,
         data.NumberOfLinks,

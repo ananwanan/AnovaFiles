@@ -185,6 +185,7 @@ impl Job {
                         let mut r = Row::error(p, "");
                         r.state = ResultState::Pending;
                         r.info = Some(s);
+                        r.incomplete = 0;
                         r.size = s.length;
                         v.push(r)
                     }
@@ -329,7 +330,7 @@ impl Job {
                     }
                     serde_json::to_writer(
                         &mut f,
-                        &serde_json::json!({"path":path,"logical":r.size,"allocated":r.allocated,"state":format!("{:?}",r.state),"direct":r.direct,"files":r.files,"folders":r.dirs,"links":r.links,"modified":r.info.map(|s|s.modified),"members":r.members,"savings":r.savings,"status":r.detail,"digest":r.digest,"group":r.group}),
+                        &serde_json::json!({"path":path,"logical":r.size,"allocated":r.allocated,"state":format!("{:?}",r.state),"unavailable":r.incomplete,"direct":r.direct,"files":r.files,"folders":r.dirs,"links":r.links,"modified":r.info.map(|s|s.modified),"members":r.members,"savings":r.savings,"status":r.detail,"digest":r.digest,"group":r.group}),
                     )?
                 }
                 _ => {

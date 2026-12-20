@@ -466,3 +466,127 @@ fn all_selection_helpers_preserve_a_keeper_per_group() -> std::io::Result<()> {
     assert!(rows.iter().all(|r| !r.marked));
     Ok(())
 }
+
+#[test]
+fn partial_folder_and_bounded_progress() -> std::io::Result<()> {
+    use anova_core::tools::ResultState;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    for i in 0..300 {
+        fs::write(root.join(i.to_string()), [1; 17])?
+    }
+    let (tx, rx) = async_channel::bounded(4);
+    let job = Job {
+        progress: Some(tx),
+        ..Default::default()
+    };
+    let rows = job.usage(vec![root.into()])?;
+    assert_eq!(rows[0].direct, 5100);
+    let snapshots: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(snapshots.iter().all(|(_, batch)| batch.len() <= 64));
+    assert!(snapshots.iter().any(|(_, batch)| {
+        batch
+            .iter()
+            .any(|r| r.state == ResultState::Calculating && r.path == root && r.size == 127 * 17)
+    }));
+    Ok(())
+}
+
+#[test]
+#[allow(unsafe_code)]
+#[ignore = "requires NTFS, fsutil sparse, compact and icacls"]
+fn ntfs_storage_matrix() -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::process::Command;
+    use windows_sys::Win32::Storage::FileSystem::GetCompressedFileSizeW;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("tree");
+    let outside = tmp.path().join("other");
+    let blocked = root.join("denied");
+    fs::create_dir_all(&blocked)?;
+    fs::create_dir(&outside)?;
+    let sentinel = outside.join("sentinel");
+    fs::write(&sentinel, b"external")?;
+    fs::write(blocked.join("denied"), b"secret")?;
+    let sparse = root.join("sparse");
+    fs::File::create(&sparse)?;
+    assert!(
+        Command::new("fsutil")
+            .args(["sparse", "setflag"])
+            .arg(&sparse)
+            .status()?
+            .success()
+    );
+    fs::File::options()
+        .write(true)
+        .open(&sparse)?
+        .set_len(4_294_967_297)?;
+    let packed = root.join("packed");
+    fs::write(&packed, vec![42; 1024 * 1024])?;
+    assert!(
+        Command::new("compact")
+            .args(["/c", "/f", "/q"])
+            .arg(&packed)
+            .status()?
+            .success()
+    );
+    let junction = root.join("junction");
+    assert!(
+        Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&outside)
+            .status()?
+            .success()
+    );
+    let other = tmp.path().join("independent");
+    fs::create_dir(&other)?;
+    let link = other.join("link");
+    fs::hard_link(&packed, &link)?;
+    let acl = |a: &[&str]| Command::new("icacls").arg(&blocked).args(a).status();
+    assert!(acl(&["/deny", "*S-1-1-0:(RD)"])?.success());
+    let result = Job::default().usage(vec![
+        root.clone(),
+        sparse.clone(),
+        other.clone(),
+        packed.clone(),
+    ]);
+    assert!(acl(&["/remove:d", "*S-1-1-0"])?.success());
+    let rows = result?;
+    let find = |path: &std::path::Path| {
+        rows.iter()
+            .find(|r| r.path == path && r.info.is_some())
+            .unwrap()
+    };
+    assert_eq!(find(&root).size, 4_294_967_297 + 1_048_576);
+    assert_eq!(find(&root).incomplete, 2);
+    assert_eq!(find(&root).allocated, None);
+    assert_eq!(find(&packed).allocated, Some(0));
+    for p in [&sparse, &link] {
+        let mut high = 0;
+        let wide: Vec<_> = p.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: A terminated local test path and valid output pointer are live for the query.
+        let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+        assert_ne!(low, u32::MAX);
+        let expected = (u64::from(high) << 32) | u64::from(low);
+        println!(
+            "{} logical={} allocated={} independent={expected}",
+            p.file_name().unwrap().to_string_lossy(),
+            find(p).size,
+            find(p).allocated.unwrap()
+        );
+        assert_eq!(find(p).allocated, Some(expected));
+        assert!(expected < find(p).size);
+    }
+    let manifest = root.join("manifest");
+    fs::write(&manifest, "352441c2 *junction/sentinel")?;
+    let job = Job {
+        argument: manifest.display().to_string(),
+        algorithms: [false, true, false, false, false, false],
+        ..Default::default()
+    };
+    let entry = job.checksums(vec![], true)?.remove(0);
+    assert!(entry.digest.is_empty() && entry.detail.to_lowercase().contains("reparse"));
+    assert_eq!(fs::read(sentinel)?, b"external");
+    Ok(())
+}
