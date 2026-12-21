@@ -1,3 +1,5 @@
+mod advanced;
+mod create;
 use super::*;
 use crate::archive::{Member, classic};
 use std::io::{Seek, SeekFrom};
@@ -10,7 +12,7 @@ fn leaf(path: &Path) -> io::Result<&str> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| invalid("Unsupported ZIP filename"))?;
+        .ok_or_else(|| invalid("Unsupported archive filename"))?;
     name_ok(name)?;
     Ok(name)
 }
@@ -21,14 +23,20 @@ struct Layout {
     files: Vec<(usize, String, usize)>,
 }
 fn layout(rows: &[Member]) -> io::Result<Layout> {
+    layout_paths(rows.iter().map(|m| (m.ordinal, m.raw_name.as_ref())), 256)
+}
+fn layout_paths<'a>(
+    rows: impl Iterator<Item = (usize, &'a [u8])>,
+    directory_limit: usize,
+) -> io::Result<Layout> {
     use std::collections::{HashMap, HashSet};
     let mut paths = HashMap::new();
     let mut explicit = HashSet::new();
     let mut result = Layout::default();
-    for m in rows {
-        let raw = std::str::from_utf8(&m.raw_name).map_err(|_| invalid("Expected UTF-8"))?;
+    for (ordinal, bytes) in rows {
+        let raw = std::str::from_utf8(bytes).map_err(|_| invalid("Expected UTF-8"))?;
         if raw.encode_utf16().count() > 1024 {
-            return Err(invalid("ZIP path too long"));
+            return Err(invalid("Archive path too long"));
         }
         let mut parts = raw.strip_suffix('/').unwrap_or(raw).split('/').peekable();
         let mut parent = 0;
@@ -36,29 +44,29 @@ fn layout(rows: &[Member]) -> io::Result<Layout> {
         while let Some(name) = parts.next() {
             depth += 1;
             if depth > 32 {
-                return Err(invalid("ZIP depth limit"));
+                return Err(invalid("Archive depth limit"));
             }
             name_ok(name)?;
             let folder = parts.peek().is_some() || raw.ends_with('/');
             let key = (parent, name.to_uppercase());
             if parts.peek().is_none() && !explicit.insert(key.clone()) {
-                return Err(invalid("Duplicate ZIP path"));
+                return Err(invalid("Duplicate archive path"));
             }
             if let Some(&(previous, id)) = paths.get(&key) {
                 if previous != name || !folder || id == 0 {
-                    return Err(invalid("ZIP file, directory or case collision"));
+                    return Err(invalid("Archive file, directory or case collision"));
                 }
                 parent = id;
             } else if folder {
-                if result.directories.len() >= 256 {
-                    return Err(invalid("Too many ZIP directories"));
+                if result.directories.len() >= directory_limit {
+                    return Err(invalid("Too many archive directories"));
                 }
                 result.directories.push((parent, name.to_owned()));
                 parent = result.directories.len();
                 paths.insert(key, (name, parent));
             } else {
                 paths.insert(key, (name, 0));
-                result.files.push((parent, name.to_owned(), m.ordinal));
+                result.files.push((parent, name.to_owned(), ordinal));
             }
         }
     }
