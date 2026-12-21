@@ -104,7 +104,7 @@ fn parse(data: &[u32], mut bytes: usize) -> Option<Vec<PathBuf>> {
         }
         let next = record[0] as usize;
         let len = record[2] as usize;
-        if len == 0 || len % 2 != 0 || len > bytes - 12 {
+        if len == 0 || !len.is_multiple_of(2) || len > bytes - 12 {
             return None;
         }
         // Case aliases and missing halves of a rename need reconciliation.
@@ -127,7 +127,7 @@ fn parse(data: &[u32], mut bytes: usize) -> Option<Vec<PathBuf>> {
         if next == 0 {
             return Some(out);
         }
-        if next < 12 + len || next > bytes || next % 4 != 0 {
+        if next < 12 + len || next > bytes || !next.is_multiple_of(4) {
             return None;
         }
         bytes -= next;

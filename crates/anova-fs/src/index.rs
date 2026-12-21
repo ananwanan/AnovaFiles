@@ -21,7 +21,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const MAX_ROOTS: usize = 32;
 const BATCH: usize = 512;
 const MIGRATION: &str = "ALTER TABLE roots ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0;
@@ -41,7 +41,9 @@ fn decode(bytes: Vec<u8>) -> Result<OsString> {
     }
     Ok(OsString::from_wide(
         &bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|x| u16::from_le_bytes([x[0], x[1]]))
             .collect::<Vec<_>>(),
     ))
@@ -162,6 +164,22 @@ impl Store {
         }
         if version < 2 {
             tx.execute_batch(MIGRATION)?
+        }
+        if version < 3 {
+            // The external-content table stores postings only. Populate any
+            // v2 rows in the same transaction as the schema change.
+            tx.execute_batch(
+                "CREATE VIRTUAL TABLE grams USING fts5(
+                folded, content='entries',content_rowid='id',tokenize='trigram case_sensitive 1');
+                INSERT INTO grams(grams) VALUES('rebuild');
+                CREATE TRIGGER entries_added AFTER INSERT ON entries BEGIN
+                    INSERT INTO grams(rowid,folded) VALUES(new.id,new.folded);
+                END;
+                CREATE TRIGGER entries_removed AFTER DELETE ON entries BEGIN
+                    INSERT INTO grams(grams,rowid,folded) VALUES('delete',old.id,old.folded);
+                END;
+                PRAGMA user_version=3;",
+            )?;
         }
         tx.execute_batch("UPDATE roots SET interrupted=(state='scanning' OR interrupted),
             diagnostic=CASE WHEN state='scanning' THEN 'Interrupted scan. Reconciling' ELSE diagnostic END,

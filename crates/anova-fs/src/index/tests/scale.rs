@@ -82,6 +82,7 @@ fn real_scale() -> Result<()> {
     let start = Instant::now();
     fs::write(f.root.join("added"), "test")?;
     assert!(f.store.reconcile(&f.current()?, vec!["added".into()])?);
+    println!("incremental_apply_ms {:.3}", ms(start.elapsed()));
     assert_eq!(run(&provider, &f.query("added"))?.items.len(), 1);
     println!(
         "incremental_apply_plus_substring_ms {:.3}",

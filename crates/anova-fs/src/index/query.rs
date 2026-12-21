@@ -61,8 +61,19 @@ pub(super) fn sql(q: &SearchQuery) -> (String, Vec<String>) {
     // matching cannot safely prefilter a context-dependent lowercase mapping.
     if !q.options.case_sensitive && !folded.is_empty() {
         if !q.options.wildcard {
-            sql.push_str(" AND instr(folded,?)>0");
-            args.push(folded);
+            if folded.chars().take(3).count() == 3 && !folded.contains('\0') {
+                // CROSS JOIN keeps the streaming FTS cursor outermost. Each
+                // posting costs a rowid lookup, without materializing all hits.
+                sql = sql.replace(
+                    " FROM entries WHERE",
+                    " FROM grams CROSS JOIN entries ON entries.id=grams.rowid WHERE",
+                );
+                sql.push_str(" AND grams MATCH ?");
+                args.push(format!("\"{}\"", folded.replace('"', "\"\"")));
+            } else {
+                sql.push_str(" AND instr(folded,?)>0");
+                args.push(folded);
+            }
         } else if !folded.contains(['*', '?']) {
             sql.push_str(" AND folded=?");
             args.push(folded);
