@@ -46,149 +46,40 @@ fn parse(selection: SelectionSnapshot) -> windows::core::Result<Items> {
         Ok(ids)
     }
 }
-unsafe extern "system" fn messages(
-    h: HWND,
-    msg: u32,
-    w: WPARAM,
-    l: LPARAM,
-    _: usize,
-    data: usize,
-) -> LRESULT {
-    // SAFETY: installed only during synchronous tracking on the owning thread.
-    unsafe {
-        if matches!(
-            msg,
-            WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR
-        ) {
-            let menu = &*(data as *const IContextMenu);
-            let mut result = LRESULT(0);
-            if let Ok(v) = menu.cast::<IContextMenu3>() {
-                if v.HandleMenuMsg2(msg, w, l, Some(&mut result)).is_ok() {
-                    return result;
-                }
-            } else if let Ok(v) = menu.cast::<IContextMenu2>()
-                && v.HandleMenuMsg(msg, w, l).is_ok()
-            {
-                return result;
-            }
-        }
-        DefSubclassProc(h, msg, w, l)
-    }
-}
-struct Popup(HMENU);
-impl Drop for Popup {
-    fn drop(&mut self) {
-        // SAFETY: created on this thread and never assigned to a window.
-        unsafe {
-            let _ = DestroyMenu(self.0);
-        }
-    }
-}
-struct Host(HWND);
-impl Drop for Host {
-    fn drop(&mut self) {
-        // SAFETY: thread-local ephemeral popup owner.
-        unsafe {
-            let _ = DestroyWindow(self.0);
-        }
-    }
-}
+mod popup;
+#[cfg(test)]
+use popup::Popup;
+pub use popup::{MenuOutcome, background_menu, menu};
+
 fn is_delete(menu: &IContextMenu, offset: usize) -> bool {
     let mut verb = [0u16; 128];
-    // SAFETY: GCS_VERBW writes at most the supplied number of UTF-16 units.
-    if unsafe {
+    // SAFETY: ask first for a canonical UTF-16 verb. Legacy handlers can
+    // return E_NOTIMPL or an empty verb and only implement GCS_VERBA.
+    unsafe {
+        if menu
+            .GetCommandString(
+                offset,
+                GCS_VERBW,
+                None,
+                windows::core::PSTR(verb.as_mut_ptr().cast()),
+                verb.len() as u32,
+            )
+            .is_ok()
+            && verb[0] != 0
+        {
+            let end = verb.iter().position(|c| *c == 0).unwrap_or(verb.len());
+            return String::from_utf16_lossy(&verb[..end]).eq_ignore_ascii_case("delete");
+        }
+        let mut ansi = [0u8; 128];
         menu.GetCommandString(
             offset,
-            GCS_VERBW,
+            GCS_VERBA,
             None,
-            windows::core::PSTR(verb.as_mut_ptr().cast()),
-            verb.len() as u32,
+            windows::core::PSTR(ansi.as_mut_ptr()),
+            ansi.len() as u32,
         )
-    }
-    .is_err()
-    {
-        return false;
-    }
-    let end = verb.iter().position(|c| *c == 0).unwrap_or(verb.len());
-    String::from_utf16_lossy(&verb[..end]).eq_ignore_ascii_case("delete")
-}
-
-pub enum MenuOutcome {
-    Dismissed,
-    Finished,
-    ConfirmRecycle,
-}
-
-pub fn menu(
-    owner: isize,
-    x: i32,
-    y: i32,
-    selection: SelectionSnapshot,
-) -> windows::core::Result<MenuOutcome> {
-    if selection.requires_validation() {
-        for entry in selection.entries() {
-            crate::operations::check_hit(entry)
-                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?
-        }
-    }
-    // SAFETY: all COM objects, the popup and the subclass are scoped to this STA.
-    // Only ClientToScreen and the OS owner relationship borrow the app HWND.
-    unsafe {
-        OleInitialize(None)?;
-        let _ole = Ole;
-        let hwnd = HWND(owner as _);
-        let mut pos = POINT { x, y };
-        ClientToScreen(hwnd, &mut pos).ok()?;
-        let array = items(selection)?;
-        let menu: IContextMenu = array.BindToHandler(None, &BHID_SFUIObject)?;
-        let popup = Popup(CreatePopupMenu()?);
-        menu.QueryContextMenu(popup.0, 0, 1, 0x7fff, CMF_NORMAL)
-            .ok()?;
-        let host = Host(CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            w!("STATIC"),
-            None,
-            WS_POPUP,
-            pos.x,
-            pos.y,
-            0,
-            0,
-            Some(hwnd),
-            None,
-            None,
-            None,
-        )?);
-        SetWindowSubclass(host.0, Some(messages), 1, (&raw const menu) as usize).ok()?;
-        let _ = SetForegroundWindow(host.0);
-        let id = TrackPopupMenu(
-            popup.0,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
-            pos.x,
-            pos.y,
-            None,
-            host.0,
-            None,
-        )
-        .0;
-        let _ = RemoveWindowSubclass(host.0, Some(messages), 1);
-        let _ = SetForegroundWindow(hwnd);
-        if id <= 0 {
-            return Ok(MenuOutcome::Dismissed);
-        }
-        {
-            let offset = (id - 1) as usize;
-            if is_delete(&menu, offset) {
-                return Ok(MenuOutcome::ConfirmRecycle);
-            }
-            menu.InvokeCommand(&CMINVOKECOMMANDINFO {
-                cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
-                hwnd,
-                lpVerb: PCSTR(offset as _),
-                nShow: SW_SHOWNORMAL.0,
-                ..Default::default()
-            })?;
-        }
-        Ok(MenuOutcome::Finished)
+        .is_ok()
+            && ansi[..7].eq_ignore_ascii_case(b"delete\0")
     }
 }
 
@@ -294,107 +185,4 @@ fn shell_binds_single_and_multiple_file_selections() -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod owner_draw {
-    use super::*;
-    use std::{cell::Cell, rc::Rc};
-    use windows::core::{HRESULT, PSTR, Result, implement};
-
-    #[implement(IContextMenu3)]
-    struct Probe(Rc<Cell<u32>>);
-    impl IContextMenu_Impl for Probe_Impl {
-        fn QueryContextMenu(&self, _: HMENU, _: u32, _: u32, _: u32, _: u32) -> HRESULT {
-            E_NOTIMPL
-        }
-        fn InvokeCommand(&self, _: *const CMINVOKECOMMANDINFO) -> Result<()> {
-            Err(E_NOTIMPL.into())
-        }
-        fn GetCommandString(&self, _: usize, _: u32, _: *const u32, _: PSTR, _: u32) -> Result<()> {
-            Err(E_NOTIMPL.into())
-        }
-    }
-    impl IContextMenu2_Impl for Probe_Impl {
-        fn HandleMenuMsg(&self, _: u32, _: WPARAM, _: LPARAM) -> Result<()> {
-            Err(E_NOTIMPL.into())
-        }
-    }
-    impl IContextMenu3_Impl for Probe_Impl {
-        fn HandleMenuMsg2(
-            &self,
-            msg: u32,
-            _: WPARAM,
-            l: LPARAM,
-            result: *mut LRESULT,
-        ) -> Result<()> {
-            use windows::Win32::Graphics::Gdi::{COLOR_MENU, FillRect, GetSysColorBrush};
-            use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
-            // SAFETY: the test host forwards synchronous Windows menu callbacks.
-            // System-owned item structures and DC remain valid during dispatch.
-            unsafe {
-                match msg {
-                    WM_INITMENUPOPUP => self.0.set(self.0.get() | 1),
-                    WM_MEASUREITEM => {
-                        let item = &mut *(l.0 as *mut MEASUREITEMSTRUCT);
-                        item.itemWidth = 100;
-                        item.itemHeight = 30;
-                        self.0.set(self.0.get() | 2);
-                    }
-                    WM_DRAWITEM => {
-                        let item = &*(l.0 as *const DRAWITEMSTRUCT);
-                        if FillRect(item.hDC, &item.rcItem, GetSysColorBrush(COLOR_MENU)) != 0 {
-                            self.0.set(self.0.get() | 4);
-                        }
-                    }
-                    _ => return Err(E_NOTIMPL.into()),
-                }
-                if !result.is_null() {
-                    *result = LRESULT(1);
-                }
-            }
-            Ok(())
-        }
-    }
-    unsafe extern "system" fn close(h: HWND, _: u32, id: usize, _: u32) {
-        // SAFETY: timer belongs to the test popup on this STA.
-        unsafe {
-            let _ = KillTimer(Some(h), id);
-            let _ = EndMenu();
-        }
-    }
-    #[test]
-    #[ignore = "Opens a native owner-drawn menu on an interactive desktop"]
-    fn native_owner_draw() -> Result<()> {
-        // SAFETY: the window and subclass never outlive the interface on this STA.
-        unsafe {
-            OleInitialize(None)?;
-            let _ole = Ole;
-            let calls = Rc::new(Cell::new(0));
-            let provider: IContextMenu3 = Probe(calls.clone()).into();
-            let menu: IContextMenu = provider.cast()?;
-            let popup = Popup(CreatePopupMenu()?);
-            AppendMenuW(popup.0, MF_OWNERDRAW, 1, None)?;
-            let host = Host(CreateWindowExW(
-                WS_EX_TOOLWINDOW,
-                w!("STATIC"),
-                None,
-                WS_POPUP,
-                100,
-                100,
-                0,
-                0,
-                None,
-                None,
-                None,
-                None,
-            )?);
-            SetWindowSubclass(host.0, Some(messages), 1, (&raw const menu) as usize).ok()?;
-            assert_ne!(SetTimer(Some(host.0), 1, 750, Some(close)), 0);
-            let _ = TrackPopupMenu(popup.0, TPM_RETURNCMD, 100, 100, None, host.0, None);
-            RemoveWindowSubclass(host.0, Some(messages), 1).ok()?;
-            assert_eq!(calls.get(), 7);
-        }
-        Ok(())
-    }
 }
