@@ -53,6 +53,18 @@ fn rar_error(error: RarError) -> ProbeError {
     }
 }
 
+// Legacy RAR and encrypted 7z headers may fail the format check before
+// a codec can distinguish a wrong key from damaged encrypted metadata.
+fn header_error(error: ProbeError, supplied: bool) -> ProbeError {
+    match error {
+        ProbeError::Invalid(_) if supplied => ProbeError::WrongPassword,
+        ProbeError::Read(ref e) if supplied && e.kind() == io::ErrorKind::InvalidData => {
+            ProbeError::WrongPassword
+        }
+        other => other,
+    }
+}
+
 fn name(raw: &str, dir: bool) -> Result<String, ProbeError> {
     let mut path = raw.replace('\\', "/");
     if dir && !path.ends_with('/') {
@@ -95,7 +107,7 @@ impl Input {
                 password.unwrap_or_default().into(),
                 DICTIONARY_KIB,
             )
-            .map_err(seven_error)?;
+            .map_err(|e| header_error(seven_error(e), password.is_some()))?;
             r.set_thread_count(1);
             let a = r.archive();
             if a.files.len() > MAX_ENTRIES {
@@ -149,7 +161,7 @@ impl Input {
                 Some(p) => RarArchive::open_with_password(metered(file), p),
                 None => RarArchive::open(metered(file)),
             }
-            .map_err(rar_error)?;
+            .map_err(|e| header_error(rar_error(e), password.is_some()))?;
             let mut limits = unrar_rs::Limits::default();
             limits.max_unpacked_size = MAX_FILE;
             limits.max_dict_size = (DICTIONARY_KIB as u64) << 10;

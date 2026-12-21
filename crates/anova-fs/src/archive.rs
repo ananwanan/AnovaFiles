@@ -5,7 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 mod backend;
 pub(crate) mod classic;
 mod volumes;
-pub(crate) use backend::Input;
+pub(crate) use backend::{Input, MAX_FILE, MAX_JOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -262,13 +262,25 @@ impl Snapshot {
             .iter()
             .position(|m| m.encrypted && m.expanded > 0)
         {
-            input.visit(Some(i), |_, _| {
-                if stop() {
-                    Err(ProbeError::Cancelled)
-                } else {
-                    Ok(())
-                }
-            })?;
+            input
+                .visit(Some(i), |_, _| {
+                    if stop() {
+                        Err(ProbeError::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .map_err(|e| match e {
+                    // RAR4 has no independent password check. A wrong key can
+                    // decode to invalid tables or an impossible dictionary size.
+                    // Retry without relaxing the decoder's resource limits.
+                    ProbeError::Invalid(_) | ProbeError::Limit("RAR decoder")
+                        if input.format == Format::Rar4 =>
+                    {
+                        ProbeError::WrongPassword
+                    }
+                    e => e,
+                })?;
         }
         let mut processed = 0usize;
         let nodes = input.nodes(|| {
