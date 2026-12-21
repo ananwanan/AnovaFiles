@@ -91,6 +91,7 @@ pub enum ArchiveJob {
 }
 
 pub enum FileOperation {
+    Archive(Box<ArchiveJob>),
     PackZip(SelectionSnapshot),
     BatchRename(Arc<crate::BatchPlan>),
     UnpackZip(SelectionSnapshot),

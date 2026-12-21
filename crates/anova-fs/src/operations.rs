@@ -195,6 +195,7 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            Archive(job) => return self.archive_job(*job),
             BatchRename(plan) => return self.batch_rename(&plan),
             PackZip(snapshot) => return self.zip_job(snapshot, false),
             UnpackZip(snapshot) => return self.zip_job(snapshot, true),

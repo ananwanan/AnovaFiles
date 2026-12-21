@@ -5,6 +5,12 @@ type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
 fn kind(op: &FileOperation) -> &'static str {
     use FileOperation::*;
     match op {
+        Archive(job) => match job.as_ref() {
+            ArchiveJob::Create { options, .. } if options.rar_backend.is_some() => "Create RAR",
+            ArchiveJob::Create { .. } => "Create 7z",
+            ArchiveJob::Extract { .. } => "Extract archive",
+            ArchiveJob::Test { .. } => "Test archive",
+        },
         BatchRename(plan) if plan.undo => "Undo batch rename",
         BatchRename(_) => "Batch rename",
         PackZip(_) => "Create ZIP",
