@@ -121,6 +121,8 @@ mod tests {
 #[cfg(windows)]
 mod journal;
 #[cfg(windows)]
+pub mod index;
+#[cfg(windows)]
 mod operations;
 #[cfg(windows)]
 pub use operations::batch::preview_batch;

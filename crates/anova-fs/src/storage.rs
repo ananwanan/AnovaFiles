@@ -183,7 +183,10 @@ pub(crate) fn data_directory() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("ANOVA_DATA_DIR") {
         return Some(PathBuf::from(path)).filter(|p| p.is_absolute());
     }
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()).map(|p| p.join("AnovaFiles"))
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("AnovaFiles"))
 }
 pub fn start() -> io::Result<(Store, Flush)> {
     let (load, initial) = async_channel::bounded(1);
@@ -192,8 +195,7 @@ pub fn start() -> io::Result<(Store, Flush)> {
     let task = thread::Builder::new()
         .name("anova-session".into())
         .spawn(move || {
-            let Some(root) = data_directory()
-            else {
+            let Some(root) = data_directory() else {
                 let _ = load.try_send(Err(io::Error::other("LOCALAPPDATA unavailable")));
                 return;
             };
