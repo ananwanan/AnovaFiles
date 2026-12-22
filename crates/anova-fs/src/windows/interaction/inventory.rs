@@ -207,7 +207,7 @@ fn cycle(target: &Target) -> Result<()> {
 fn cycles(fresh: bool) -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("item.txt"), b"sentinel")?;
-    let target = sample(dir.path(), &["item.txt"])?;
+    let target = std::sync::Arc::new(sample(dir.path(), &["item.txt"])?);
     let apartment = || -> Result<Ole> {
         // SAFETY: balanced by the thread-local guard after COM teardown.
         unsafe {
@@ -215,11 +215,11 @@ fn cycles(fresh: bool) -> io::Result<()> {
         }
         Ok(Ole)
     };
-    let _ole = (!fresh).then(apartment).transpose()?;
+    let mut lane = MenuLane::default();
     let mut samples = vec![];
     for n in 1..=64 {
         if fresh {
-            // Match the GPUI entry point's one-worker-per-invocation lifecycle.
+            // Reproduce the retired one-worker-per-invocation lifecycle.
             std::thread::scope(|scope| {
                 scope
                     .spawn(|| {
@@ -230,7 +230,13 @@ fn cycles(fresh: bool) -> io::Result<()> {
                     .expect("Shell worker panicked")
             })?;
         } else {
-            cycle(&target)?;
+            let target = target.clone();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            lane.dispatch(Box::new(move || {
+                let _ = tx.send(cycle(&target).map_err(io::Error::from));
+            }))?;
+            rx.recv_timeout(std::time::Duration::from_secs(12))
+                .map_err(io::Error::other)??;
         }
         if n % 8 == 0 {
             let sample = resources()?;

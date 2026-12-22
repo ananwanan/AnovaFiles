@@ -42,6 +42,7 @@ pub struct Writes {
     owner: Option<isize>,
     pub zones: anova_fs::drops::Zones,
     native_busy: bool,
+    menus: anova_fs::interaction::MenuLane,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
     pub clipboard_version: u32,
@@ -137,6 +138,7 @@ impl Writes {
             zones,
             owner,
             native_busy: false,
+            menus: Default::default(),
             notice,
             input,
             focus: cx.focus_handle(),
@@ -450,22 +452,14 @@ impl Shell {
             (f32::from(point.x) * scale).round() as i32,
             (f32::from(point.y) * scale).round() as i32,
         );
-        self.writes.native_busy = true;
-        let (tx, rx) = async_channel::bounded(1);
-        if std::thread::Builder::new()
-            .name("anova-menu".into())
-            .spawn(move || {
-                let result = match background {
-                    Some(folder) => anova_fs::interaction::background_menu(owner, x, y, folder),
-                    None => anova_fs::interaction::menu(owner, x, y, menu_selection),
-                };
-                let _ = tx.send_blocking(result.map_err(|e| e.to_string()));
-            })
-            .is_err()
-        {
-            self.writes.native_busy = false;
+        let Ok(rx) = self
+            .writes
+            .menus
+            .request(owner, x, y, menu_selection, background)
+        else {
             return self.menu(point, window, cx);
-        }
+        };
+        self.writes.native_busy = true;
         cx.spawn_in(window, async move |shell, cx| {
             let result = rx.recv().await;
             let _ = cx.update(|w, cx| {

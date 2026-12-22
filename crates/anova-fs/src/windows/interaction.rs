@@ -51,6 +51,85 @@ mod popup;
 use popup::Popup;
 pub use popup::{MenuOutcome, background_menu, menu};
 
+type Work = Box<dyn FnOnce() + Send>;
+/// One lazy, bounded Shell apartment per window. No COM object crosses the channel.
+#[derive(Default)]
+pub struct MenuLane(Option<std::sync::mpsc::SyncSender<Work>>);
+impl MenuLane {
+    fn dispatch(&mut self, work: Work) -> io::Result<()> {
+        if self.0.is_none() {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Work>(1);
+            std::thread::Builder::new()
+                .name("anova-menu".into())
+                .spawn(move || {
+                    // SAFETY: this worker is a dedicated STA. The guard releases
+                    // OLE on this thread after the last callback and its COM objects.
+                    if unsafe { OleInitialize(None) }.is_err() {
+                        return;
+                    }
+                    let _ole = Ole;
+                    loop {
+                        // Service COM calls and provider windows while idle as well
+                        // as during the TrackPopupMenuEx modal message loop.
+                        let mut msg = MSG::default();
+                        for _ in 0..64 {
+                            // SAFETY: this is our own thread queue, with a writable
+                            // MSG and no borrowed application state across dispatch.
+                            unsafe {
+                                if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                                    break;
+                                }
+                                if msg.message == WM_QUIT {
+                                    return;
+                                }
+                                let _ = TranslateMessage(&msg);
+                                DispatchMessageW(&msg);
+                            }
+                        }
+                        match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                            Ok(task) => task(),
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        }
+                    }
+                })?;
+            self.0 = Some(tx);
+        }
+        let Some(sender) = self.0.as_ref() else {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        };
+        match sender.try_send(work) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                self.0 = None;
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+    }
+    pub fn request(
+        &mut self,
+        owner: isize,
+        x: i32,
+        y: i32,
+        selection: SelectionSnapshot,
+        background: Option<PathBuf>,
+    ) -> io::Result<async_channel::Receiver<Result<MenuOutcome, String>>> {
+        let (tx, rx) = async_channel::bounded(1);
+        self.dispatch(Box::new(move || {
+            if tx.is_closed() {
+                return;
+            }
+            let result = match background {
+                Some(folder) => background_menu(owner, x, y, folder),
+                None => menu(owner, x, y, selection),
+            };
+            let _ = tx.try_send(result.map_err(|e| e.to_string()));
+        }))?;
+        Ok(rx)
+    }
+}
+
 fn is_delete(menu: &IContextMenu, offset: usize) -> bool {
     let mut verb = [0u16; 128];
     // SAFETY: ask first for a canonical UTF-16 verb. Legacy handlers can
