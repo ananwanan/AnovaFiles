@@ -1,0 +1,6 @@
+Interrupted initial scan ('scanning', 0, 512)
+Restart and unpublished generation cleanup ('ready', 6001, 6002)
+Stopped during extraction staging
+Restart preserved one incomplete stage without publishing or retrying
+Closing the originating tab preserved the job and verified 256 MiB
+PASS all test-owned fixtures and cleanup

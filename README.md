@@ -3,14 +3,17 @@
 AnovaFiles is a native Windows file manager built with Rust and GPUI.
 [Advanced tools](#advanced-tools-on-windows) include batch rename, checksums,
 duplicate detection and disk usage analysis.
-See [validation and limitations](docs/milestones/M9-REPORT.md).
+This Windows development branch also includes opt-in SQLite search, native
+Shell menus and ZIP, 7z and RAR browsing. [Phase A acceptance](docs/milestones/M9.9-REPORT.md)
+is **BLOCKED** pending independent owner-draw evidence and resource validation.
+See [advanced tool limitations](docs/milestones/M9-REPORT.md).
 
 ## Batch Rename
 
 Select siblings in one local folder. Press **F2** with multiple items or
 **Ctrl+Alt+R** with one or more. Single-item F2 still opens quick rename.
 The toolbar and Shift+right-click app menu also offer **Batch Rename**.
-Ctrl+Shift+R still reopens a closed tab. ZIP members, mixed folders,
+Ctrl+Shift+R still reopens a closed tab. Archive members, mixed folders,
 links, reparse points and case-sensitive directories are unsupported.
 
 Start with a prefix or choose a different rule. **Ctrl+N** adds a rule,
@@ -45,14 +48,21 @@ After interruption, keep any `.anova-rename-*.tmp` files and
 `.anova-rename-*.jsonl` journal. Temporary names may contain your
 original data. Follow the [recovery steps](docs/ARCHITECTURE.md#batch-recovery).
 
-## ZIP archives on Windows (M8)
+## Archives on Windows
 
-Double-click a local .zip or press Enter. Use Enter on folders, Backspace
-or Alt+Up for the parent, Alt+Left/Right for history and F5 to reopen at
-the root. Escape cancels loading. Use Name or Size to reverse order,
-Ctrl+click for multiple items and Ctrl+A for all. Grid and Details show
-central-directory metadata only. Member opening, Quick Look, nested
-archives and editing are unavailable inside this view.
+Open a ZIP, 7z or RAR4/5 file with Enter or double-click. Use Backspace
+or Alt+Up for the parent, Alt+Left/Right for history and F5 to reload.
+Select entries for **Extract selected**, **Space** for bounded preview,
+or choose **Test archive**. Choose the first part of a split archive.
+A password is kept for the open view and its jobs.
+
+**Ctrl+Alt+A** opens 7z creation for selected files or folders. Choose
+Store or LZMA2, solid mode, encryption or split volumes. Reading 7z and
+RAR works without external tools. RAR creation requires an explicitly
+configured, licensed Rar.exe and remains unverified. Check the
+[capability matrix, size limits and recovery notes](docs/ARCHIVES.md).
+
+### Classic ZIP shortcuts
 
 Return to the physical folder to use the following commands. The single-pane
 toolbar also has **Create ZIP** and **Extract ZIP** buttons.
@@ -65,8 +75,7 @@ toolbar also has **Create ZIP** and **Extract ZIP** buttons.
   and Deflate with ordinary files and directories, ASCII or marked UTF-8
   names, up to 256 members, 64 MiB per file, 256 MiB total and 100:1
   expansion. Extra fields, descriptors, encryption, split archives,
-  ZIP64, links and ambiguous paths are refused. TAR, 7z and RAR have
-  no built-in archive commands.
+  ZIP64, links and ambiguous paths are refused.
 * Open Tasks with **Ctrl+J** and press **Alt+X** to cancel. Existing
   outputs block the operation. Retry by submitting again with a free
   output name. A partial result can leave committed files. A crash
@@ -100,7 +109,14 @@ the browsing directory. A search is a snapshot. Rerun it after external
 changes. A truncated search stops early at 50,000 hits or 32 MiB of
 accounted payload. A partial search skipped unreadable entries or subtrees.
 Search does not read file contents or resume after restart.
-Optional Windows acceleration is off by default. Set
+
+For local offline search, choose **Index** to add an explicit folder.
+The database stores names, paths and metadata under the user profile.
+Choose Auto, SQLite, Recursive or Everything. Auto falls back to recursive
+search for scopes without a ready index. See [index management, privacy
+and recovery](docs/INDEXING.md). No drives are enrolled by default.
+
+Everything is optional. To opt into traversal hints via the environment set
 `$env:ANOVA_EVERYTHING='1'` before starting AnovaFiles to send eligible
 drive-rooted search paths and simple filename terms to the local Everything
 IPC endpoint. It may change traversal order. Full enumeration still runs
@@ -242,7 +258,7 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 ## Working with files
 
 Focus the list with **F6**. Use the toolbar or **Shift+right-click** for app
-commands. Right-click or press **Shift+F10** for the classic Shell menu.
+commands. Right-click or press **Shift+F10** for the [classic Shell menu](docs/SHELL-INTEGRATION.md).
 Shell extensions run inside the process and may hang, crash or invoke their
 own operations. Use app commands for AnovaFiles confirmations and conflicts.
 
@@ -284,7 +300,7 @@ See [LICENSE](LICENSE).
 Choose **Tools** in the toolbar or Shift+right-click menu, or press
 **Ctrl+Alt+T** in a local file list. The active pane supplies the paths.
 Hidden and System start off. Tools skip reparse points, including junctions.
-ZIP members and network shares cannot be used as local inputs.
+Archive members and network shares cannot be used as local inputs.
 With no selection the scope is the current folder. Toggle Current to override a
 selection, and Recursive, Hidden and System to change traversal. Hide preserves
 the session. Tasks (Ctrl+J) shows the latest status and offers cancellation.

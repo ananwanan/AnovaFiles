@@ -57,7 +57,7 @@ Use windows-rs with target-specific modules. Candidate APIs: IFileOperation, ISh
 - Rust edition 2024; GPUI with compatible upstream GPUI Kit/gpui-component or direct GPUI if needed. Verify package names, version compatibility, licenses and Windows build before adopting.
 - std::fs, windows-rs, notify, GPUI executor and bounded background worker pools.
 - serde/TOML for configuration, rusqlite for indexed/persistent data when necessary, tracing for diagnostics, crossbeam/parking_lot only where justified.
-- image for image previews; libarchive for archive support (evaluate native packaging and optional reuse of AnAnArchiver); Everything SDK as optional Windows search provider with portable fallback.
+- image for image previews; dedicated ZIP, sevenz-rust2 and unrar-rs archive adapters (see M9.8); Everything SDK as optional Windows search provider with portable fallback.
 - BLAKE3/SHA-256 for checksums; Fluent for localization; WiX/NSIS for installers; GitHub Actions for CI.
 - Use a compatible pinned Rust toolchain, committed lockfile and reproducible scripts. Do not add all candidates in M0.
 
@@ -214,7 +214,8 @@ matches, or clears a completed cut. No virtual descriptors or delayed file
 rendering. Treat source paths as untrusted. Names can still be replaced
 between enumeration and operation. Clipboard access can fail under contention.
 
-Classic menus use an owned temporary popup HWND on a separate STA, screen
+[Classic menus](SHELL-INTEGRATION.md) reuse one bounded STA per window.
+Each invocation has an owned temporary popup HWND, screen
 coordinates converted from GPUI pixels and a scoped subclass for IContextMenu2
 and IContextMenu3 messages. The canonical Delete verb opens the app's Recycle Bin
 confirmation with the selection captured when the menu opened. Selection above 2,048 uses app commands.
@@ -397,15 +398,29 @@ argument to a file operation. Every subtree still needs live enumeration,
 including those omitted by the index. The same filters and budgets apply.
 This hybrid cannot guarantee a speedup or instant indexed results.
 
-SQLite was evaluated and deferred. This workload needs streaming current
-metadata even where an index omits files. A private path database adds
-retention, migration, rebuild, watcher overflow and crash recovery costs.
-Flat, warm, single-query measurements do not establish a benefit for
-repeated searches on cold, nested roots. Before adding a store, compare
-such workloads and test bounded transactions, explicit roots, disclosure,
-removal and a durable dirty marker that forces recovery after interruption.
-There is no index file or background indexing. Roadmap index acceptance
-remains open.
+### M9.6 persistent filename search
+
+M7 deferred a private catalog because it adds retention, migration and
+reconciliation costs. [The local index](INDEXING.md) now runs on a
+dedicated writer with an exclusive lease, versioned SQLite WAL generations
+and a recursive Windows watcher per enabled root. A query runs on the
+existing search lane against an independent transaction. Candidate lookup
+uses B-trees or trigram postings. Both providers share the final matcher
+and the same bounded result stream. The optional FileEntry identity supplements
+the native path for checked operations. Root availability, publication state
+and selection validation are independent checks.
+
+## M9.8 archive extension
+
+[Archive adapters](ARCHIVES.md) retain M8 browsing and strict ZIP writes.
+The browser also accepts 7z, RAR4 and RAR5 catalogs and holds identities
+for all volumes. It maps selections to snapshot ordinals and supports
+bounded in-memory Quick Look. Test, advanced creation and extraction are
+immutable M5 jobs. They reopen and revalidate the sources. Staged bytes
+and handle-relative publication keep codec code separate from destination
+authorization. These commands can use pinned existing destination folders
+and explicit conflict decisions. The M8 shortcut rules below apply to
+the original ZIP operations. Physical session locations remain authoritative.
 
 ## M8.1 ZIP browsing
 
@@ -435,7 +450,7 @@ after indexing and about every two seconds thereafter. Detection clears
 the listing and selection. Polling has a race window. In-place edits
 preserving length and timestamps, delayed timestamp updates and weak
 filesystem IDs can escape detection. No payload hashes or integrity
-checks are performed. These snapshots cannot authorize extraction.
+checks are performed during classic ZIP listing. These snapshots cannot authorize extraction.
 
 ## M8 ZIP writes
 

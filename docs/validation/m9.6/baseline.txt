@@ -1,4 +1,3 @@
-
 running 1 test
 synthetic n=100000 base=5500928 with_fts=13828096 fts_build_ms=161.168
 SELECT count(*) FROM names WHERE instr(value,?)>0 [7.909, 8.141, 8.341]

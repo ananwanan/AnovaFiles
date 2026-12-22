@@ -37,6 +37,14 @@ M10.1–M10.8 cover performance, resources, recovery, filesystem safety,
 accessibility, stability, Windows distribution and release acceptance in order.
 Linux work remains closed.
 
+### Windows validation, 2026-12-22
+
+The [consolidated report](milestones/M9.9-REPORT.md) keeps Phase A
+**BLOCKED**. The installed handlers supplied no genuine third-party
+owner-drawn item. Aggregate queries showed delayed release of ALPC ports.
+The [index](INDEXING.md), [Shell adapter](SHELL-INTEGRATION.md) and
+[archive capabilities](ARCHIVES.md) describe the implemented scope.
+
 ## Priority
 
 [M9 Advanced tools](milestones/M9.md) covers M9.1 Batch Rename, M9.2
