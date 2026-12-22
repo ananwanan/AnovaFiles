@@ -496,13 +496,8 @@ impl Shell {
         if entry.kind.is_directory() {
             self.navigate(Navigation::Open(Location(entry.id.0.clone())), cx);
         } else if entry.kind == anova_core::EntryKind::File {
-            if entry
-                .id
-                .0
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-            {
-                self.browse_zip(entry.id.0.clone(), cx);
+            if crate::zip::candidate(&entry.id.0) {
+                self.browse_archive(entry.clone(), cx);
                 return;
             }
             self.submit(

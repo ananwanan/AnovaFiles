@@ -29,6 +29,7 @@ impl Shell {
             let tab = &mut self.workspace.tabs[i];
             if let Some(mut p) = tab.panes.pop() {
                 p.suspend(cx);
+                p.zip.retire(cx);
                 self.editors.push([p.address, p.search]);
             }
             tab.side = 0;
@@ -87,14 +88,17 @@ impl Shell {
                             s.other(w, cx)
                         }
                     }))
-                    .child(p.navigation(self.theme, true, t, cx))
-                    .child(
-                        div()
-                            .px(Tokens::GUTTER)
-                            .pt(px(4.))
-                            .child(Input::new(&p.search).small()),
-                    )
-                    .child(p.file_browser(self, t, w, cx))
+                    .when(p.zip.active, |d| d.child(self.archive_pane(p, side, t, cx)))
+                    .when(!p.zip.active, |d| {
+                        d.child(p.navigation(self.theme, true, t, cx))
+                            .child(
+                                div()
+                                    .px(Tokens::GUTTER)
+                                    .pt(px(4.))
+                                    .child(Input::new(&p.search).small()),
+                            )
+                            .child(p.file_browser(self, t, w, cx))
+                    })
                     .into_any_element(),
             );
         }

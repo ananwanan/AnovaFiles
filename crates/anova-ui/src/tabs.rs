@@ -131,8 +131,10 @@ impl Shell {
         if let Some(t) = self.workspace.close(id) {
             self.closed.push_front(Self::saved_tab(&t));
             self.closed.truncate(10);
-            self.editors
-                .extend(t.panes.into_iter().map(|p| [p.address, p.search]));
+            self.editors.extend(t.panes.into_iter().map(|mut p| {
+                p.zip.retire(cx);
+                [p.address, p.search]
+            }));
         }
         if active {
             self.resume(w, cx)

@@ -1,8 +1,15 @@
+mod dialog;
+mod view;
 use crate::{Shell, Tokens, chrome::button};
+use anova_core::FileEntry;
+use anova_fs::archive::Format;
 use anova_fs::archive::{ProbeError, Snapshot};
+pub(crate) use dialog::Dialog;
+use dialog::Prompt;
 use gpui::{
     Context, ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
+use std::path::Path;
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -23,7 +30,13 @@ pub struct Browser {
     history: Vec<usize>,
     at: usize,
     cursor: usize,
-    selected: HashSet<usize>,
+    selected: Arc<HashSet<usize>>,
+    hit: Option<Arc<FileEntry>>,
+    password: Option<String>,
+    prompt: Option<Prompt>,
+    filter: String,
+    filtered: Option<Arc<Vec<usize>>>,
+    project: Option<Arc<()>>,
     scroll: UniformListScrollHandle,
     size: bool,
     reverse: bool,
@@ -33,14 +46,85 @@ pub struct Browser {
 impl Browser {
     pub fn title(&self) -> String {
         format!(
-            "ZIP · {}",
+            "{} · {}",
+            self.format(),
             self.path.file_name().unwrap_or_default().to_string_lossy()
         )
+    }
+    /// Retire large catalogs outside dispatch. The generation itself and
+    /// any credentials belong to the old view and are dropped immediately.
+    pub(crate) fn retire(&mut self, cx: &mut Context<Shell>) {
+        let old = std::mem::take(self);
+        let held = (old.snapshot, old.selected, old.filtered);
+        if held.0.is_some() || !held.1.is_empty() || held.2.is_some() {
+            cx.background_executor()
+                .spawn(async move { drop(held) })
+                .detach();
+        }
+    }
+    fn failure(&mut self, error: ProbeError, submitted_password: bool) {
+        self.snapshot = None;
+        self.selected = Default::default();
+        self.password = None;
+        self.clear_filter();
+        self.message = match error {
+            ProbeError::PasswordRequired => {
+                self.prompt = Some(Prompt::Unlock);
+                "This archive requires a password.".into()
+            }
+            ProbeError::WrongPassword => {
+                self.prompt = Some(Prompt::Unlock);
+                "Check the password or encrypted data. Try again.".into()
+            }
+            ProbeError::MissingVolume(part) => {
+                self.prompt = Some(Prompt::Volume);
+                format!("Missing part · {}", part.display())
+            }
+            ProbeError::Cancelled => "Cancelled".into(),
+            ProbeError::SourceChanged => {
+                "Archive or search result changed. Reopen from the folder.".into()
+            }
+            ProbeError::Invalid(_) if submitted_password => {
+                self.prompt = Some(Prompt::Unlock);
+                "Could not unlock. Check the password and archive integrity.".into()
+            }
+            ProbeError::Invalid(reason) => format!("Invalid or damaged archive · {reason}"),
+            ProbeError::Truncated => "Archive truncated or a volume is missing.".into(),
+            ProbeError::Unsupported(reason) => format!("Unsupported archive feature · {reason}"),
+            ProbeError::Limit(reason) => format!("Archive exceeds limits · {reason}"),
+            ProbeError::Read(e) | ProbeError::SourceUnavailable(e) => {
+                format!("Cannot read archive · {e}")
+            }
+        };
+        if self.prompt.is_none() && self.active {
+            self.prompt = Some(Prompt::Message(self.message.clone()));
+        }
+    }
+    fn format(&self) -> &'static str {
+        match self.snapshot.as_ref().map(|s| s.format) {
+            Some(Format::Zip) => "ZIP",
+            Some(Format::SevenZip) => "7z",
+            Some(Format::Rar4) => "RAR4",
+            Some(Format::Rar5) => "RAR5",
+            None => "Archive",
+        }
+    }
+    fn clear_filter(&mut self) {
+        self.filter.clear();
+        self.filtered = None;
+        self.project = None;
+    }
+    fn single(&self) -> Option<usize> {
+        let id = self.row(self.cursor)?;
+        (self.selected.len() == 1 && self.selected.contains(&id)).then_some(id)
     }
     pub fn forward(&self) -> bool {
         !self.active && self.snapshot.is_some()
     }
     fn rows(&self) -> &[usize] {
+        if let Some(filtered) = &self.filtered {
+            return filtered;
+        }
         let Some(s) = &self.snapshot else { return &[] };
         let n = &s.nodes[self.history[self.at]];
         if self.size { &n.by_size } else { &n.children }
@@ -56,13 +140,14 @@ impl Browser {
     }
     fn reset(&mut self) {
         self.cursor = 0;
-        self.selected.clear();
+        self.selected = Default::default();
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         if let Some(id) = self.row(0) {
-            self.selected.insert(id);
+            Arc::make_mut(&mut self.selected).insert(id);
         }
     }
     fn visit(&mut self, id: usize) {
+        self.clear_filter();
         self.history.truncate(self.at + 1);
         if self.history.len() == 256 {
             self.history.remove(0);
@@ -73,6 +158,7 @@ impl Browser {
     }
     fn action(&mut self, key: &str) {
         let len = self.rows().len();
+        self.project = None;
         match key {
             "Back" if self.at > 0 => self.at -= 1,
             "Back" => {
@@ -102,7 +188,7 @@ impl Browser {
                 return;
             }
             "All" => {
-                self.selected = self.rows().iter().copied().collect();
+                self.selected = Arc::new(self.rows().iter().copied().collect());
                 return;
             }
             "View" => {
@@ -124,7 +210,7 @@ impl Browser {
                 } else {
                     (self.cursor + step).min(len - 1)
                 };
-                self.selected = self.row(self.cursor).into_iter().collect();
+                self.selected = Arc::new(self.row(self.cursor).into_iter().collect());
                 self.scroll.scroll_to_item(
                     self.cursor / if self.grid { 3 } else { 1 },
                     ScrollStrategy::Center,
@@ -132,6 +218,9 @@ impl Browser {
                 return;
             }
             _ => return,
+        }
+        if matches!(key, "Back" | "Forward") {
+            self.clear_filter();
         }
         self.reset()
     }
@@ -146,8 +235,46 @@ impl Drop for Permit {
     }
 }
 
+impl Permit {
+    fn acquire() -> Option<Self> {
+        BUSY.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < 2).then_some(n + 1)
+        })
+        .ok()
+        .map(|_| Self)
+    }
+}
+
+/// Suffixes only route an Open command. The decoder checks the actual signature.
+pub(crate) fn candidate(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    ["zip", "7z", "rar"]
+        .iter()
+        .any(|x| ext.eq_ignore_ascii_case(x))
+        || (ext == "001"
+            && path
+                .file_stem()
+                .and_then(|s| Path::new(s).extension())
+                .is_some_and(|s| s.eq_ignore_ascii_case("7z")))
+}
 impl Shell {
-    pub fn browse_zip(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn browse_archive(&mut self, entry: Arc<FileEntry>, cx: &mut Context<Self>) {
+        self.open_archive(
+            entry.id.0.clone(),
+            self.results.is_some().then_some(entry),
+            None,
+            cx,
+        )
+    }
+    fn open_archive(
+        &mut self,
+        path: PathBuf,
+        hit: Option<Arc<FileEntry>>,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let generation = Arc::new(());
         let weak = Arc::downgrade(&generation);
         let (progress, rx) = async_channel::bounded(1);
@@ -160,7 +287,7 @@ impl Shell {
                             && s.zip.snapshot.is_none()
                             && s.zip.message.starts_with("Reading")
                         {
-                            s.zip.message = format!("Reading ZIP · indexing {done} of {total}");
+                            s.zip.message = format!("Reading archive · indexing {done} of {total}");
                             cx.notify();
                         }
                     })
@@ -171,52 +298,53 @@ impl Shell {
             }
         })
         .detach();
-        let mut browser = Browser {
+        let browser = Browser {
             active: true,
             path: path.clone(),
+            hit: hit.clone(),
             generation,
-            message: "Reading ZIP directory…".into(),
+            message: "Reading archive directory…".into(),
             history: vec![0],
             grid: self.options.grid,
             ..Default::default()
         };
-        std::mem::swap(&mut self.zip, &mut browser);
-        cx.background_executor()
-            .spawn(async move { drop(browser.snapshot) })
-            .detach();
+        self.zip.retire(cx);
+        self.zip = browser;
         cx.notify();
         cx.spawn(async move |shell, cx| {
+            let mut credentials = Some((hit, password));
             let mut snapshot: Option<Arc<Snapshot>> = None;
             let mut progress = Some(progress);
             loop {
                 if weak.upgrade().is_none() {
                     break;
                 }
-                if BUSY
-                    .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                        (n < 2).then_some(n + 1)
-                    })
-                    .is_err()
-                {
+                let Some(permit) = Permit::acquire() else {
                     cx.background_executor()
                         .timer(Duration::from_millis(50))
                         .await;
                     continue;
-                }
-                let permit = Permit;
+                };
                 let token = weak.clone();
                 let file = path.clone();
                 let old = snapshot.clone();
                 let tx = progress.take();
-                let result = cx
+                let (hit, password) = credentials.take().unwrap_or_default();
+                let (result, password) = cx
                     .background_executor()
                     .spawn(async move {
                         let _permit = permit;
-                        if let Some(s) = old {
+                        let result = if let Some(s) = old {
                             s.validate().map(|_| s)
+                        } else if hit
+                            .as_ref()
+                            .is_some_and(|entry| anova_fs::check_hit(entry).is_err())
+                        {
+                            Err(ProbeError::SourceChanged)
                         } else {
-                            Snapshot::open_reporting(
+                            Snapshot::open_secure(
                                 &file,
+                                password.as_deref(),
                                 || token.upgrade().is_none(),
                                 |done, total| {
                                     if let Some(tx) = &tx {
@@ -225,7 +353,8 @@ impl Shell {
                                 },
                             )
                             .map(Arc::new)
-                        }
+                        };
+                        (result, password)
                     })
                     .await;
                 if weak.upgrade().is_none() {
@@ -247,20 +376,11 @@ impl Shell {
                                 match result {
                                     Ok(data) => {
                                         z.snapshot = Some(data);
+                                        z.password = password;
                                         z.message.clear();
                                         z.reset()
                                     }
-                                    Err(e) => {
-                                        z.snapshot = None;
-                                        z.selected.clear();
-                                        z.message = match e {
-                                            ProbeError::Cancelled => "Cancelled".into(),
-                                            ProbeError::SourceChanged => {
-                                                "ZIP changed. Press F5 to reload.".into()
-                                            }
-                                            _ => format!("ZIP unavailable: {e:?} · F5 to retry"),
-                                        }
-                                    }
+                                    Err(e) => z.failure(e, password.is_some()),
                                 }
                                 cx.notify();
                             }
@@ -277,266 +397,153 @@ impl Shell {
         .detach();
     }
 
-    fn zip_action(&mut self, key: &str, cx: &mut Context<Self>) {
-        if key == "Reload" {
-            self.browse_zip(self.zip.path.clone(), cx);
-            return;
-        }
-        if key == "Escape" {
-            if self.zip.snapshot.is_none() {
-                self.zip = Browser::default()
-            } else {
-                self.zip.selected.clear()
-            }
-        } else {
-            self.zip.action(key);
-            if !self.zip.active && self.zip.snapshot.is_none() {
-                self.zip = Browser::default()
-            }
-        }
-        cx.notify()
-    }
-
-    pub fn zip_view(&self, w: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let t = Tokens::new(self.theme);
+    fn archive_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        use anova_core::preview::Error;
         let z = &self.zip;
-        let cols = if z.grid { 3 } else { 1 };
-        let count = z.rows().len();
-        let mut crumbs = div().id("crumbs").flex().gap_2().overflow_x_scroll();
-        crumbs = crumbs.child(
-            button("disk", "Folder", t).on_click(cx.listener(|s, _, _, cx| {
-                s.zip.at = 0;
-                s.zip.reset();
-                s.zip.active = false;
-                if s.zip.snapshot.is_none() {
-                    s.zip = Browser::default()
+        let Some(data) = z.snapshot.clone() else {
+            return;
+        };
+        let Some(node) = z.single().filter(|&id| !data.nodes[id].directory) else {
+            return;
+        };
+        let Some(ordinal) = data.nodes[node].ordinal else {
+            return;
+        };
+        let password = z.password.clone();
+        let owner = Arc::downgrade(&z.generation);
+        let cancel = self.preview.start_member(owner, node, w, cx);
+        cx.notify();
+        cx.spawn_in(w, async move |shell, cx| {
+            let permit = loop {
+                if cancel.load(Ordering::Acquire) {
+                    return;
                 }
-                cx.notify()
-            })),
-        );
-        if let Some(data) = &z.snapshot {
-            let mut id = z.history[z.at];
-            let mut chain = vec![id];
-            while id != 0 {
-                id = data.nodes[id].parent;
-                chain.push(id)
+                if let Some(p) = Permit::acquire() {
+                    break p;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            };
+            let flag = cancel.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let _permit = permit;
+                    let bytes = data
+                        .preview(ordinal, password.as_deref(), || {
+                            flag.load(Ordering::Acquire)
+                        })
+                        .map_err(|err| match err {
+                            ProbeError::Limit(_) => Error::TooLarge,
+                            ProbeError::Cancelled => Error::Cancelled,
+                            ProbeError::SourceChanged => Error::Changed,
+                            ProbeError::Unsupported(_) => Error::Unsupported,
+                            _ => Error::Corrupt,
+                        })?;
+                    anova_fs::preview::decode_member(&bytes, &flag)
+                })
+                .await;
+            if !cancel.load(Ordering::Acquire) {
+                let _ = cx.update(|w, cx| {
+                    shell.update(cx, |s, cx| s.preview.finish_member(&cancel, result, w, cx))
+                });
             }
-            for id in chain.into_iter().rev() {
-                let label = if id == 0 {
-                    format!("📦 {}", z.path.display())
-                } else {
-                    format!("› {}", data.nodes[id].name)
-                };
-                let generation = Arc::downgrade(&z.generation);
-                crumbs = crumbs.child(
-                    div()
-                        .id(("crumb", id))
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .text_color(t.accent)
-                        .child(label)
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            if generation.ptr_eq(&Arc::downgrade(&s.zip.generation))
-                                && s.zip.snapshot.is_some()
-                            {
-                                s.zip.visit(id);
-                            }
-                            cx.notify()
-                        })),
-                );
-            }
-        }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(t.canvas)
-            .text_color(t.text)
-            .text_size(Tokens::TEXT)
-            .track_focus(&self.files_focus)
-            .key_context("Anova")
-            .on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
-                let k = &e.keystroke;
-                let m = k.modifiers;
-                let key = match (m.control, m.alt, k.key.as_str()) {
-                    (true, _, key @ ("t" | "w" | "tab")) => {
-                        s.tab_action(
-                            match key {
-                                "t" => "AddTab",
-                                "w" => "CloseTab",
-                                _ if m.shift => "PrevTab",
-                                _ => "NextTab",
-                            },
-                            w,
-                            cx,
-                        );
-                        return;
-                    }
-                    (true, _, "a") => "All",
-                    (_, true, "left") => "Back",
-                    (_, true, "right") => "Forward",
-                    (_, true, "up") | (_, _, "backspace") => "Up",
-                    (_, _, "enter") => "Enter",
-                    (_, _, "escape") => "Escape",
-                    (_, _, "f5") => "Reload",
-                    (_, _, "up") => "Previous",
-                    (_, _, "down") => "Next",
-                    (_, _, "left") => "Left",
-                    (_, _, "right") => "Right",
-                    _ => return,
-                };
-                s.zip_action(key, cx)
-            }))
-            .child(self.tab_bar(t, w, cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .p_2()
-                    .bg(t.surface)
-                    .children(
-                        ["Back", "Forward", "Up", "Reload", "Name", "Size", "View"]
-                            .into_iter()
-                            .map(|key| {
-                                button(
-                                    key,
-                                    if key == "View" {
-                                        if z.grid { "Details" } else { "Grid" }
-                                    } else {
-                                        key
-                                    },
-                                    t,
-                                )
-                                .on_click(cx.listener(move |s, _, _, cx| s.zip_action(key, cx)))
-                            }),
-                    )
-                    .child("ZIP · Read only"),
-            )
-            .child(crumbs)
-            .when(count == 0, |d| {
-                d.child(div().p_4().child(if z.message.is_empty() {
-                    "Empty folder".to_string()
-                } else {
-                    z.message.clone()
-                }))
-            })
-            .child(
-                uniform_list(
-                    "zip-list",
-                    count.div_ceil(cols),
-                    cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|r| {
-                                let mut row = div().w_full().flex().h(if cols == 1 {
-                                    Tokens::ROW
-                                } else {
-                                    px(110.)
-                                });
-                                let z = &s.zip;
-                                if let Some(data) = &z.snapshot {
-                                    for i in r * cols..(r + 1) * cols {
-                                        let Some(id) = z.row(i) else { break };
-                                        let node = &data.nodes[id];
-                                        let mut cell = div()
-                                            .id(("zip", id))
-                                            .w(gpui::relative(1. / cols as f32))
-                                            .overflow_hidden()
-                                            .flex()
-                                            .items_center()
-                                            .px_2()
-                                            .gap_2()
-                                            .when(cols > 1, |d| d.flex_col().justify_center())
-                                            .when(z.selected.contains(&id), |d| d.bg(t.selection))
-                                            .hover(|d| d.bg(t.hover))
-                                            .child(if node.directory { "📁" } else { "📄" })
-                                            .child(
-                                                div()
-                                                    .when(cols > 1, |d| {
-                                                        d.whitespace_nowrap().overflow_hidden()
-                                                    })
-                                                    .when(cols == 1, |d| d.flex_1().truncate())
-                                                    .min_w_0()
-                                                    .child(node.name.clone()),
-                                            );
-                                        if !node.directory
-                                            && let Some(k) = node.ordinal
-                                        {
-                                            let m = &data.members[k];
-                                            let ratio = if m.expanded > 0 {
-                                                format!(
-                                                    " · {:.0}% of original",
-                                                    100. * m.compressed as f64 / m.expanded as f64
-                                                )
-                                            } else {
-                                                String::new()
-                                            };
-                                            let dt = m.dos_time;
-                                            let date = chrono::NaiveDate::from_ymd_opt(
-                                                1980 + (dt >> 25) as i32,
-                                                (dt >> 21) & 15,
-                                                (dt >> 16) & 31,
-                                            )
-                                            .and_then(|d| {
-                                                d.and_hms_opt(
-                                                    (dt >> 11) & 31,
-                                                    (dt >> 5) & 63,
-                                                    (dt & 31) * 2,
-                                                )
-                                            })
-                                            .map(|d| d.to_string())
-                                            .unwrap_or_default();
-                                            cell = cell.child(
-                                                div()
-                                                    .text_color(t.muted)
-                                                    .text_size(Tokens::SMALL)
-                                                    .child(format!(
-                                                        "{} B → {} B packed{ratio}   {date}",
-                                                        m.expanded, m.compressed
-                                                    )),
-                                            )
-                                        }
-                                        let token = Arc::downgrade(&z.generation);
-                                        row = row.child(cell.on_click(cx.listener(
-                                            move |s, e: &gpui::ClickEvent, w, cx| {
-                                                if !token.ptr_eq(&Arc::downgrade(&s.zip.generation))
-                                                    || s.zip.row(i) != Some(id)
-                                                {
-                                                    return;
-                                                }
-                                                s.files_focus.focus(w);
-                                                let z = &mut s.zip;
-                                                z.cursor = i;
-                                                if !e.modifiers().control {
-                                                    z.selected.clear()
-                                                }
-                                                if !z.selected.insert(id) {
-                                                    z.selected.remove(&id);
-                                                }
-                                                if e.click_count() == 2 {
-                                                    z.action("Enter")
-                                                }
-                                                cx.notify()
-                                            },
-                                        )))
-                                    }
+        })
+        .detach();
+    }
+    fn filter_archive(&mut self, query: String, cx: &mut Context<Self>) {
+        self.archive_projection(Some(query), cx);
+    }
+    // A filter and a large select-all share the same replaceable pane token.
+    fn archive_projection(&mut self, query: Option<String>, cx: &mut Context<Self>) {
+        let z = &mut self.zip;
+        let Some(data) = z.snapshot.clone() else {
+            return;
+        };
+        let folder = z.history[z.at];
+        let size = z.size;
+        let old = z.filtered.clone();
+        let token = Arc::new(());
+        let worker = Arc::downgrade(&token);
+        z.project = Some(token);
+        cx.notify();
+        cx.spawn(async move |shell, cx| {
+            let permit = loop {
+                if worker.strong_count() == 0 {
+                    return;
+                }
+                if let Some(p) = Permit::acquire() {
+                    break p;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let token = worker.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let _permit = permit;
+                    let node = &data.nodes[folder];
+                    let rows = if size { &node.by_size } else { &node.children };
+                    if let Some(pattern) = query {
+                        let key = pattern.to_lowercase();
+                        let mut ids = vec![];
+                        if !key.is_empty() {
+                            for &id in rows {
+                                if token.strong_count() == 0 {
+                                    return None;
                                 }
-                                row
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(z.scroll.clone())
-                .flex_1(),
-            )
-            .child(div().p_2().bg(t.panel).child(format!(
-                "{count} items · {} selected · Member preview, opening and changes unavailable",
-                z.selected.len()
-            )))
-            .into_any_element()
+                                if data.nodes[id].name.to_lowercase().contains(&key) {
+                                    ids.push(id)
+                                }
+                            }
+                        }
+                        Some(Ok((pattern, Arc::new(ids))))
+                    } else {
+                        let rows = old.as_deref().unwrap_or(rows);
+                        let mut selection = HashSet::with_capacity(rows.len());
+                        for &id in rows {
+                            if token.strong_count() == 0 {
+                                return None;
+                            }
+                            selection.insert(id);
+                        }
+                        Some(Err(Arc::new(selection)))
+                    }
+                })
+                .await;
+            let Some(result) = result else { return };
+            let _ = shell.update(cx, |s, cx| {
+                if let Some(z) = s
+                    .workspace
+                    .tabs
+                    .iter_mut()
+                    .flat_map(|t| &mut t.panes)
+                    .map(|p| &mut p.zip)
+                    .find(|z| {
+                        z.project
+                            .as_ref()
+                            .is_some_and(|v| worker.ptr_eq(&Arc::downgrade(v)))
+                    })
+                {
+                    z.project = None;
+                    match result {
+                        Ok((pattern, ids)) => {
+                            z.filtered = (!pattern.is_empty()).then_some(ids);
+                            z.filter = pattern;
+                            z.reset();
+                        }
+                        Err(selected) => z.selected = selected,
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +577,46 @@ mod tests {
         first.action("Up");
         first.action("Up");
         assert!(first.forward());
+    }
+    #[test]
+    fn route_multipart_and_case_insensitive_extensions() {
+        for name in [
+            "a.zip",
+            "sample.Rar",
+            "sample.part01.rar",
+            "data.7Z.001",
+            "No name.7z",
+        ] {
+            assert!(candidate(Path::new(name)), "{name}");
+        }
+        for name in ["a.zip.exe", "data.001", "data.7z.002", "x.tar.gz", "folder"] {
+            assert!(!candidate(Path::new(name)), "{name}");
+        }
+    }
+    #[test]
+    fn invalidation_clears_members_filter_and_credentials() {
+        let mut view = browser();
+        view.password = Some(String::from("fixture"));
+        view.filter = "text".into();
+        view.filtered = Some(Arc::new(vec![1]));
+        view.action("All");
+        view.failure(ProbeError::SourceChanged, false);
+        assert!(view.snapshot.is_none() && view.password.is_none());
+        assert!(view.selected.is_empty() && view.rows().is_empty());
+        assert!(view.filter.is_empty() && view.filtered.is_none());
+        assert!(!view.forward());
+    }
+    #[test]
+    fn wrong_password_clears_old_view_and_requests_a_retry() {
+        let mut view = browser();
+        view.password = Some(String::from("fixture"));
+        view.action("All");
+        view.failure(ProbeError::WrongPassword, true);
+        assert!(view.password.is_none());
+        assert!(view.selected.is_empty());
+        assert!(view.snapshot.is_none());
+        assert!(matches!(view.prompt, Some(Prompt::Unlock)));
+        assert!(!view.message.contains("fixture"));
     }
     #[test]
     fn replacement_and_close_retire_generation() {

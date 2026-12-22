@@ -205,6 +205,12 @@ impl Shell {
             return false;
         }
         #[cfg(windows)]
+        if self.cancel_index_on_close() {
+            self.writes.notice = "Cancelling index. Close again after completion.".into();
+            cx.notify();
+            return false;
+        }
+        #[cfg(windows)]
         if self.tools.stop_for_close() {
             self.writes.notice = "Cancelling tools. Close again after completion.".into();
             cx.notify();
@@ -228,10 +234,13 @@ impl Shell {
         self.writes.conflict.is_some()
     }
     pub fn modal(&self) -> bool {
-        self.batch.active() || self.writes.prompt.is_some() || self.writes.conflict.is_some()
+        self.archive.active()
+            || self.batch.active()
+            || self.writes.prompt.is_some()
+            || self.writes.conflict.is_some()
     }
     pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
-        if self.zip.active {
+        if self.zip.active && !matches!(op, FileOperation::Archive(_)) {
             return;
         }
 
@@ -275,6 +284,9 @@ impl Shell {
             }
             Message::Conflict(c) => {
                 self.batch.close(cx);
+                if self.archive.active() {
+                    self.archive.close(window, cx);
+                }
                 self.writes.prompt = None;
                 self.writes.notice = "Waiting for a conflict decision".into();
                 self.writes.conflict_id = Some(id);
@@ -327,6 +339,34 @@ impl Shell {
                         ))
                         .unwrap_or_else(|| progress(&r.progress, false))
                 );
+                if label == "Test archive" {
+                    let p = &r.progress;
+                    let unsupported = r
+                        .errors
+                        .iter()
+                        .filter(|e| e.source.kind() == std::io::ErrorKind::Unsupported)
+                        .count();
+                    let status = if r.state == TaskState::Completed {
+                        "Complete"
+                    } else {
+                        "Incomplete"
+                    };
+                    self.writes.details.push_front(format!(
+                        "#{} {status} · {} verified · {} failed · {} unsupported · {} skipped · {} unchecked",
+                        id.0, p.succeeded(), p.failed.saturating_sub(unsupported), unsupported,
+                        p.skipped, p.total.saturating_sub(p.items)
+                    ));
+                    self.writes.details.truncate(32);
+                }
+                if matches!(
+                    label,
+                    "Create 7z" | "Create RAR" | "Extract archive" | "Test archive"
+                ) && self.id == origin
+                    && !self.modal()
+                    && let Some(error) = r.errors.first()
+                {
+                    self.archive.operation_error(error, window, cx);
+                }
                 if let Some(b) = r.clipboard.take() {
                     self.writes.clipboard_version = r.clipboard_version;
                     let previous = self.writes.clipboard.take();
@@ -511,12 +551,6 @@ impl Shell {
         cx.notify()
     }
     pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(label) =
-            crate::batch::local_command(label, self.zip.active, self.selection.count())
-        else {
-            return;
-        };
-
         if let Some(c) = self.writes.conflict.as_ref() {
             use ConflictResolution::*;
             let resolution = match label {
@@ -540,6 +574,26 @@ impl Shell {
             cx.notify();
             return;
         }
+        let task_control = matches!(
+            label,
+            "Tasks"
+                | "Next"
+                | "Previous"
+                | "Pause"
+                | "Resume"
+                | "Stop"
+                | "Remove"
+                | "Clear history"
+                | "Cancel task"
+                | "Cancel scan"
+        );
+        let Some(label) = crate::batch::local_command(
+            label,
+            self.zip.active && !task_control,
+            self.selection.count(),
+        ) else {
+            return;
+        };
         if matches!(label, "Create file" | "Create folder" | "Save") {
             let name = self.writes.input.read(cx).value().to_string();
             self.accept_name(name, label == "Create folder", window, cx);
@@ -607,6 +661,7 @@ impl Shell {
                     self.submit(label, FileOperation::Delete(snapshot, mode), cx)
                 }
             }
+            "Archives" => self.create_archive(window, cx),
             "Create ZIP" | "Extract ZIP" => {
                 if self
                     .selection
@@ -688,6 +743,7 @@ impl Shell {
             "Copy across" | "Move across" => {
                 let tab = self.workspace.current();
                 if let Some(other) = tab.panes.get(1 - tab.side)
+                    && !other.zip.active
                     && other.pending.is_none()
                     && !matches!(other.load, LoadState::Failed(_))
                     && let Some(dest) = other.history.current()
@@ -829,6 +885,10 @@ impl Shell {
             .h(px(144.))
             .px(Tokens::GUTTER);
         #[cfg(windows)]
+        if let Some(row) = self.index_task(t, cx) {
+            list = list.child(row);
+        }
+        #[cfg(windows)]
         if !self.tools.status.is_empty() {
             list = list.child(
                 div()
@@ -865,10 +925,12 @@ impl Shell {
             ));
         } else {
             head = head.child(command_button("Clear history", t, cx));
-            if self.batch.undo.is_some() {
+            if self.batch.undo.is_some() && !self.zip.active {
                 head = head.child(command_button("Undo batch", t, cx));
             }
-            if let Some(spec) = w.retries.front() {
+            if let Some(spec) = w.retries.front()
+                && !self.zip.active
+            {
                 head = head.child(command_button("Retry", t, cx)).child(
                     div().flex_1().truncate().child(format!(
                         "Copy {} -> {}",

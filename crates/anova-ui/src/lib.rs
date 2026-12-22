@@ -52,6 +52,7 @@ actions!(
         NextBatchRule,
         PackZip,
         UnpackZip,
+        ArchiveOptions,
         CopyAcross,
         MoveAcross,
         SplitPane,
@@ -127,6 +128,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
         KeyBinding::new("escape", DismissPrompt, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-alt-z", PackZip, Some("FileList")),
+        KeyBinding::new("ctrl-alt-a", ArchiveOptions, Some("FileList")),
+        KeyBinding::new("escape", DismissPrompt, Some("ArchiveDialog")),
         KeyBinding::new("ctrl-alt-e", UnpackZip, Some("FileList")),
         KeyBinding::new("ctrl-shift-c", CopyAcross, Some("FileList")),
         KeyBinding::new("ctrl-shift-m", MoveAcross, Some("FileList")),
@@ -198,6 +201,7 @@ struct Shell {
     dragging: bool,
     tab_menu: Option<anova_core::TabId>,
     writes: commands::Writes,
+    archive: zip::Dialog,
     theme: ThemeMode,
     workspace: anova_core::Workspace<Pane>,
     bookmarks: Vec<Bookmark>,
@@ -265,6 +269,10 @@ impl Render for Shell {
         }
         if self.batch.active() {
             return self.batch_view(cx);
+        }
+        self.sync_archive(window, cx);
+        if self.archive.active() {
+            return self.archive_dialog(Tokens::new(self.theme), cx);
         }
         if self.zip.active {
             return self.zip_view(window, cx);
@@ -339,6 +347,7 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &OpenBatch, w, cx| s.command("Batch Rename", w, cx)))
             .on_action(cx.listener(|s, _: &UndoBatch, w, cx| s.command("Undo batch", w, cx)))
             .on_action(cx.listener(|s, _: &PackZip, w, cx| s.command("Create ZIP", w, cx)))
+            .on_action(cx.listener(|s, _: &ArchiveOptions, w, cx| s.command("Archives", w, cx)))
             .on_action(cx.listener(|s, _: &UnpackZip, w, cx| s.command("Extract ZIP", w, cx)))
             .on_action(cx.listener(|s, _: &CopyAcross, w, cx| s.command("Copy across", w, cx)))
             .on_action(cx.listener(|s, _: &MoveAcross, w, cx| s.command("Move across", w, cx)))
