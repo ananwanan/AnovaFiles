@@ -1,0 +1,79 @@
+dispatch [(279, Some(LRESULT(1))), (44, Some(LRESULT(1))), (43, Some(LRESULT(1))), (293, Some(LRESULT(1)))]
+test windows::interaction::popup::fixture::native_owner_draw ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 0.78s
+
+CYCLE 8 fresh=true gdi=233 user=67 handles=931
+CYCLE 16 fresh=true gdi=353 user=68 handles=943
+CYCLE 24 fresh=true gdi=473 user=67 handles=948
+CYCLE 32 fresh=true gdi=593 user=67 handles=957
+CYCLE 40 fresh=true gdi=713 user=67 handles=965
+CYCLE 48 fresh=true gdi=833 user=67 handles=973
+CYCLE 56 fresh=true gdi=953 user=67 handles=981
+CYCLE 64 fresh=true gdi=1073 user=68 handles=992
+assertion failed: samples[7].0 <= samples[1].0 + 8
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 62 filtered out; finished in 30.67s
+
+CYCLE 8 fresh=false gdi=81 user=26 handles=720
+CYCLE 16 fresh=false gdi=81 user=26 handles=730
+CYCLE 24 fresh=false gdi=81 user=26 handles=738
+CYCLE 32 fresh=false gdi=81 user=26 handles=746
+CYCLE 40 fresh=false gdi=81 user=26 handles=754
+CYCLE 48 fresh=false gdi=81 user=26 handles=762
+CYCLE 56 fresh=false gdi=81 user=26 handles=769
+CYCLE 64 fresh=false gdi=81 user=26 handles=777
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 26.00s
+
+BIND 16 provider=None query=false gdi=0 user=5 handles=357
+BIND 32 provider=None query=false gdi=0 user=5 handles=359
+BIND 48 provider=None query=false gdi=0 user=5 handles=359
+BIND 64 provider=None query=false gdi=0 user=5 handles=359
+BIND 16 provider=None query=true gdi=78 user=21 handles=664
+BIND 32 provider=None query=true gdi=78 user=21 handles=682
+BIND 48 provider=None query=true gdi=78 user=21 handles=698
+BIND 64 provider=None query=true gdi=78 user=21 handles=714
+IDLE provider=None gdi=78 user=21 handles=714
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 20.00s
+
+BIND 16 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=false gdi=4 user=4 handles=320
+BIND 32 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=false gdi=4 user=4 handles=322
+BIND 48 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=false gdi=4 user=4 handles=322
+BIND 64 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=false gdi=4 user=4 handles=322
+BIND 16 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=true gdi=6 user=4 handles=322
+BIND 32 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=true gdi=6 user=4 handles=322
+BIND 48 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=true gdi=6 user=4 handles=322
+BIND 64 provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) query=true gdi=6 user=4 handles=322
+IDLE provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) gdi=6 user=4 handles=322
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 5.96s
+
+BIND 16 provider=Some(23170F69-40C1-278A-1000-000100020000) query=false gdi=0 user=4 handles=320
+BIND 32 provider=Some(23170F69-40C1-278A-1000-000100020000) query=false gdi=0 user=4 handles=322
+BIND 48 provider=Some(23170F69-40C1-278A-1000-000100020000) query=false gdi=0 user=4 handles=322
+BIND 64 provider=Some(23170F69-40C1-278A-1000-000100020000) query=false gdi=0 user=4 handles=322
+BIND 16 provider=Some(23170F69-40C1-278A-1000-000100020000) query=true gdi=0 user=4 handles=322
+BIND 32 provider=Some(23170F69-40C1-278A-1000-000100020000) query=true gdi=0 user=4 handles=322
+BIND 48 provider=Some(23170F69-40C1-278A-1000-000100020000) query=true gdi=0 user=4 handles=322
+BIND 64 provider=Some(23170F69-40C1-278A-1000-000100020000) query=true gdi=0 user=4 handles=322
+IDLE provider=Some(23170F69-40C1-278A-1000-000100020000) gdi=0 user=4 handles=322
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 6.00s
+
+BIND 16 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=false gdi=0 user=4 handles=320
+BIND 32 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=false gdi=0 user=4 handles=322
+BIND 48 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=false gdi=0 user=4 handles=322
+BIND 64 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=false gdi=0 user=4 handles=322
+BIND 16 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=true gdi=8 user=4 handles=322
+BIND 32 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=true gdi=8 user=4 handles=322
+BIND 48 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=true gdi=8 user=4 handles=322
+BIND 64 provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) query=true gdi=8 user=4 handles=322
+IDLE provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) gdi=8 user=4 handles=322
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 6.09s
+
+BIND 16 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=false gdi=4 user=5 handles=363
+BIND 32 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=false gdi=4 user=5 handles=365
+BIND 48 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=false gdi=4 user=5 handles=365
+BIND 64 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=false gdi=4 user=5 handles=365
+BIND 16 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=true gdi=4 user=7 handles=382
+BIND 32 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=true gdi=4 user=7 handles=382
+BIND 48 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=true gdi=4 user=7 handles=382
+BIND 64 provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) query=true gdi=4 user=7 handles=382
+IDLE provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) gdi=4 user=7 handles=382
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 6.44s

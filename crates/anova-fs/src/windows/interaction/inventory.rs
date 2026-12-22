@@ -264,3 +264,45 @@ fn shell_menu_cycles() -> io::Result<()> {
 fn shell_menu_fresh_sta() -> io::Result<()> {
     cycles(true)
 }
+
+/// Separate selection binding and provider enumeration from HWND creation,
+/// subclass installation and modal tracking. Never invoke a command.
+#[test]
+#[ignore = "Queries installed Shell handlers. Run alone in a Windows test profile"]
+fn shell_provider_resources() -> io::Result<()> {
+    let clsid = std::env::var("ANOVA_SHELL_PROBE_CLSID").ok();
+    let id = clsid.as_deref().map(GUID::try_from).transpose()?;
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("item.txt"), b"sentinel")?;
+    let target = std::sync::Arc::new(sample(dir.path(), &["item.txt"])?);
+    let mut lane = MenuLane::default();
+    for query in [false, true] {
+        for n in 1..=64 {
+            let target = target.clone();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            lane.dispatch(Box::new(move || {
+                let probe = || -> Result<()> {
+                    let menu = bind(&target, id.as_ref())?;
+                    if query {
+                        drop(Popup::query(&menu)?);
+                    }
+                    Ok(())
+                };
+                let _ = tx.send(probe().map_err(io::Error::from));
+            }))?;
+            rx.recv_timeout(std::time::Duration::from_secs(12))
+                .map_err(io::Error::other)??;
+            if n % 16 == 0 {
+                let (gdi, user, handles) = resources()?;
+                println!(
+                    "BIND {n} provider={id:?} query={query} gdi={gdi} user={user} handles={handles}"
+                );
+            }
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let (gdi, user, handles) = resources()?;
+    println!("IDLE provider={id:?} gdi={gdi} user={user} handles={handles}");
+    assert_eq!(std::fs::read(dir.path().join("item.txt"))?, b"sentinel");
+    Ok(())
+}
