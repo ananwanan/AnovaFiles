@@ -300,9 +300,19 @@ fn shell_provider_resources() -> io::Result<()> {
             }
         }
     }
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    let (gdi, user, handles) = resources()?;
-    println!("IDLE provider={id:?} gdi={gdi} user={user} handles={handles}");
+    let intervals = if std::env::var_os("ANOVA_SHELL_LONG_IDLE").is_some() {
+        36
+    } else {
+        1
+    };
+    for i in 1..=intervals {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let (gdi, user, handles) = resources()?;
+        println!(
+            "IDLE provider={id:?} seconds={} gdi={gdi} user={user} handles={handles}",
+            i * 5
+        );
+    }
     assert_eq!(std::fs::read(dir.path().join("item.txt"))?, b"sentinel");
     Ok(())
 }
