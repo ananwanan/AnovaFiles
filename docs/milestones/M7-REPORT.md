@@ -151,3 +151,7 @@ presentation. File creation and other host activity can affect timings.
   Use the existing scale and timing procedures and submit each field
   individually. Run the Windows workflow on the delivery branch.
 * DEFERRED by the maintainer. M7.4 is unverified and does not block [M8](M8.md).
+
+## Follow-up, 2026-12-22
+
+The opt-in SQLite provider now covers explicit roots, recursive watcher reconciliation and shared filename matching. The original M7.4 deferral describes the earlier release only. See [M9.6 evidence](M9.6-REPORT.md).
