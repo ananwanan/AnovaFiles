@@ -1,0 +1,25 @@
+DPI 120 dark
+initial handles 734 ALPC 17 GDI 47 USER 22 threads 52 private 154566656
+cycle 8 handles 979 ALPC 35 GDI 85 USER 42 threads 67 private 158826496
+cycle 16 handles 989 ALPC 43 GDI 85 USER 43 threads 75 private 159227904
+cycle 24 handles 999 ALPC 51 GDI 85 USER 43 threads 84 private 159662080
+cycle 32 handles 1007 ALPC 59 GDI 85 USER 43 threads 92 private 160096256
+cycle 40 handles 993 ALPC 66 GDI 85 USER 41 threads 97 private 160362496
+cycle 48 handles 1001 ALPC 74 GDI 85 USER 41 threads 105 private 160624640
+cycle 56 handles 1009 ALPC 82 GDI 85 USER 41 threads 113 private 160886784
+cycle 64 handles 1017 ALPC 90 GDI 85 USER 41 threads 121 private 161288192
+idle 15s handles 1011 ALPC 88 GDI 85 USER 41 threads 119 private 161222656
+idle 30s handles 1003 ALPC 88 GDI 85 USER 40 threads 118 private 161189888
+idle 45s handles 999 ALPC 86 GDI 85 USER 40 threads 115 private 161095680
+idle 60s handles 999 ALPC 86 GDI 85 USER 40 threads 115 private 161095680
+idle 75s handles 999 ALPC 86 GDI 85 USER 42 threads 115 private 161685504
+idle 90s handles 974 ALPC 86 GDI 85 USER 37 threads 109 private 161435648
+idle 105s handles 972 ALPC 82 GDI 85 USER 37 threads 110 private 161468416
+idle 120s handles 972 ALPC 82 GDI 85 USER 37 threads 110 private 161443840
+idle 135s handles 972 ALPC 82 GDI 85 USER 37 threads 110 private 161443840
+idle 150s handles 909 ALPC 19 GDI 85 USER 37 threads 110 private 161443840
+idle 165s handles 909 ALPC 19 GDI 85 USER 37 threads 110 private 161443840
+idle 180s handles 907 ALPC 15 GDI 85 USER 37 threads 110 private 161443840
+idle 195s handles 907 ALPC 15 GDI 85 USER 37 threads 110 private 161443840
+idle 210s handles 907 ALPC 15 GDI 85 USER 37 threads 110 private 161443840
+PASS Escape, focus, original file contents and clean exit

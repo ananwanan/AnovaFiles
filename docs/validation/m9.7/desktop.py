@@ -115,6 +115,33 @@ def check(light):
             time.sleep(2)
             keys(117)  # F6
             keys(40)
+            if os.getenv("ANOVA_MENU_CYCLES") == "1":
+                import psutil
+                from handles import snapshot
+
+                proc = psutil.Process(app.pid)
+                process = w.HANDLE(int(app._handle))
+
+                def resources(label):
+                    counts = snapshot(app)
+                    print(label, "handles", proc.num_handles(), "ALPC", counts["ALPC Port"],
+                          "GDI", u.GetGuiResources(process, 0), "USER", u.GetGuiResources(process, 1),
+                          "threads", proc.num_threads(), "private", proc.memory_info().private, flush=True)
+
+                resources("initial")
+                for n in range(1, 65):
+                    keys(16, 121)
+                    wait(lambda: windows(True), 'native menu')
+                    dismiss()
+                    if n % 8 == 0:
+                        resources(f"cycle {n}")
+                for elapsed in range(15, 211, 15):
+                    time.sleep(15)
+                    resources(f"idle {elapsed}s")
+                assert (left / "item.txt").read_bytes() == b"fixture"
+                u.PostMessageW(hwnd, 16, 0, 0)
+                assert app.wait(timeout=10) == 0
+                return
             keys(16, 121)  # Shift+F10
             menu, count = popup('left Shift+F10')
             seven = None
@@ -172,6 +199,6 @@ def check(light):
             u.SetCursorPos(original.x, original.y)
 
 
-for theme in (False, True):
+for theme in ((False,) if os.getenv("ANOVA_MENU_CYCLES") == "1" else (False, True)):
     check(theme)
 print('PASS Escape, focus, original file contents and clean exit')

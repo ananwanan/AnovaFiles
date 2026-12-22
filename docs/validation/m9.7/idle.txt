@@ -1,0 +1,40 @@
+BIND 16 provider=None query=true gdi=78 user=22 handles=651 ALPC 34 unclassified 255
+BIND 32 provider=None query=true gdi=78 user=22 handles=667 ALPC 50 unclassified 255
+BIND 48 provider=None query=true gdi=78 user=22 handles=683 ALPC 66 unclassified 255
+BIND 64 provider=None query=true gdi=78 user=22 handles=699 ALPC 82 unclassified 255
+IDLE provider=None seconds=5 gdi=78 user=20 handles=684 ALPC 82 unclassified 255
+IDLE provider=None seconds=10 gdi=78 user=20 handles=683 ALPC 81 unclassified 255
+IDLE provider=None seconds=15 gdi=78 user=20 handles=683 ALPC 81 unclassified 255
+IDLE provider=None seconds=20 gdi=78 user=20 handles=683 ALPC 81 unclassified 255
+IDLE provider=None seconds=25 gdi=78 user=20 handles=683 ALPC 81 unclassified 255
+IDLE provider=None seconds=30 gdi=78 user=19 handles=677 ALPC 81 unclassified 255
+IDLE provider=None seconds=35 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=40 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=45 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=50 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=55 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=60 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=65 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=70 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=75 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=80 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=85 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=90 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=95 gdi=78 user=19 handles=671 ALPC 77 unclassified 255
+IDLE provider=None seconds=100 gdi=78 user=19 handles=663 ALPC 69 unclassified 255
+IDLE provider=None seconds=105 gdi=78 user=15 handles=641 ALPC 69 unclassified 255
+IDLE provider=None seconds=110 gdi=78 user=15 handles=641 ALPC 69 unclassified 255
+IDLE provider=None seconds=115 gdi=78 user=15 handles=641 ALPC 69 unclassified 255
+IDLE provider=None seconds=120 gdi=78 user=15 handles=641 ALPC 69 unclassified 255
+IDLE provider=None seconds=125 gdi=78 user=15 handles=641 ALPC 69 unclassified 255
+IDLE provider=None seconds=130 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=135 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=140 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=145 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=150 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=155 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=160 gdi=78 user=15 handles=639 ALPC 65 unclassified 255
+IDLE provider=None seconds=165 gdi=78 user=15 handles=585 ALPC 11 unclassified 255
+IDLE provider=None seconds=170 gdi=78 user=15 handles=585 ALPC 11 unclassified 255
+IDLE provider=None seconds=175 gdi=78 user=15 handles=585 ALPC 11 unclassified 255
+IDLE provider=None seconds=180 gdi=78 user=15 handles=585

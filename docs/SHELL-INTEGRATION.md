@@ -20,8 +20,9 @@ background has no unambiguous Shell folder. Archives use their own commands.
 A lazily started STA per window initializes OLE and resolves native paths
 to owned PIDLs. Its queue accepts one waiting job. While idle, it dispatches
 up to 64 pending Windows messages before a wait of up to 50 ms. Reuse fixed
-GDI growth seen with a fresh apartment for each menu. A separate increase in
-process handles during aggregate menu queries remains under investigation.
+GDI growth seen with a fresh apartment for each menu. An initial increase in
+ALPC handles during aggregate queries receded after an extended idle
+interval. See the report for measured counts and remaining limits.
 The copied Shell item array supplies the selection handler. Folder backgrounds
 use the folder's view object instead of the parent's item menu. The worker
 retains no PIDLs after array construction. Each allocation has one task

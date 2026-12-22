@@ -283,3 +283,7 @@ IContextMenu with CMF_NORMAL. Text, RAR, ZIP, directory and paired archive
 selections produced 4, 5, 5, 4 and 9 submenu entries including separators.
 Commands used bitmaps, separators reported 0x800 and no item had the
 MFT_OWNERDRAW bit (0x100). No archive command was invoked.
+
+## Follow-up, 2026-12-22
+
+The new adapter passed deterministic native drawing and real classic menu interaction. An independent MFT_OWNERDRAW provider remains BLOCKED. Aggregate ALPC port counts fell during the longer idle trial. See [M9.7 evidence](M9.7-REPORT.md).
