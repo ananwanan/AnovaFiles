@@ -23,7 +23,7 @@ impl Fixture {
         Ok(roots(&self.store.db)?.remove(0))
     }
     fn scan(&mut self) -> Result<()> {
-        self.store.scan(&self.current()?, |_, _| true)
+        self.store.scan(&self.current()?, false, |_, _| true)
     }
     fn provider(&self) -> Provider {
         Provider {
@@ -180,7 +180,7 @@ fn cancellation_preserves_generation_and_falls_back() -> Result<()> {
     for n in 0..520 {
         File::create(f.root.join(n.to_string()))?;
     }
-    assert!(f.store.scan(&old, |n, _| n < 512).is_err());
+    assert!(f.store.scan(&old, false, |n, _| n < 512).is_err());
     assert_eq!(f.current()?.generation, old.generation);
     assert_eq!(f.current()?.state, "cancelled");
     let mut q = f.query("");

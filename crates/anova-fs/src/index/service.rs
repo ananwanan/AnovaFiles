@@ -13,7 +13,7 @@ use std::{
 #[derive(Debug, Clone)]
 pub enum Action {
     Add(PathBuf),
-    Refresh(i64),
+    Refresh(i64, Arc<Scan>),
     Enable(i64, bool),
     Remove(i64),
     Clear,
@@ -27,7 +27,7 @@ pub struct Snapshot {
 }
 pub enum Event {
     State(Snapshot),
-    Started(PathBuf),
+    Started(PathBuf, Arc<Scan>),
     Progress(u64, u64),
     Finished {
         files: u64,
@@ -41,6 +41,10 @@ pub enum Event {
 struct Control {
     live: Arc<AtomicBool>,
     stop: AtomicBool,
+}
+/// A fresh token per job prevents a delayed click from cancelling the next root.
+#[derive(Debug, Default)]
+pub struct Scan {
     cancelled: AtomicBool,
     paused: AtomicBool,
 }
@@ -85,11 +89,13 @@ impl Service {
             .try_send(action)
             .map_err(|_| io::Error::other("Index queue full or unavailable"))
     }
+}
+impl Scan {
     pub fn cancel(&self) {
-        self.control.cancelled.store(true, Ordering::Release)
+        self.cancelled.store(true, Ordering::Release)
     }
     pub fn pause(&self, value: bool) {
-        self.control.paused.store(value, Ordering::Release)
+        self.paused.store(value, Ordering::Release)
     }
 }
 impl Drop for Service {
@@ -196,11 +202,16 @@ impl Worker {
                 store.db.execute("UPDATE roots SET enabled=?,state=CASE WHEN ? THEN 'pending' ELSE 'disabled' END WHERE id=?",params![enabled,enabled,id])?;
                 self.watches.remove(&id);
             }
-            Action::Refresh(id) => {
+            Action::Refresh(id, scan) => {
                 store.db.execute(
                     "UPDATE roots SET state='pending' WHERE id=? AND enabled",
                     [id],
                 )?;
+                let target = roots(&store.db)?
+                    .into_iter()
+                    .find(|r| r.id == id && r.enabled)
+                    .ok_or("Folder is disabled or no longer indexed")?;
+                self.scan(&target, scan)?;
             }
         }
         Ok(())
@@ -264,13 +275,11 @@ impl Worker {
             self.publish(String::new())
         }
         if let Some(root) = pending {
-            self.scan(&root)?
+            self.scan(&root, Arc::default())?
         }
         Ok(())
     }
-    fn scan(&mut self, root: &Root) -> Result<()> {
-        self.control.cancelled.store(false, Ordering::Release);
-        self.control.paused.store(false, Ordering::Release);
+    fn scan(&mut self, root: &Root, scan: Arc<Scan>) -> Result<()> {
         self.watches.remove(&root.id);
         if directory(&root.path).ok() != Some(root.object) {
             if let Some(store) = &self.store {
@@ -289,7 +298,7 @@ impl Worker {
                 return Ok(());
             }
         };
-        self.emit(Event::Started(root.path.clone()));
+        self.emit(Event::Started(root.path.clone(), scan.clone()));
         let Some(store) = &mut self.store else {
             return Ok(());
         };
@@ -299,16 +308,16 @@ impl Worker {
         let control = &self.control;
         let stop = || {
             control.stop.load(Ordering::Acquire)
-                || control.cancelled.load(Ordering::Acquire)
+                || scan.cancelled.load(Ordering::Acquire)
                 || self.out.is_closed()
         };
-        let result = store.scan(root, |files, dirs| {
+        let result = store.scan(root, true, |files, dirs| {
             counts = (files, dirs);
             if last.elapsed() >= Duration::from_millis(100) {
                 let _ = self.out.try_send(Event::Progress(files, dirs));
                 last = Instant::now();
             }
-            while control.paused.load(Ordering::Acquire) && !stop() {
+            while scan.paused.load(Ordering::Acquire) && !stop() {
                 thread::sleep(Duration::from_millis(25))
             }
             !stop()
@@ -332,6 +341,7 @@ impl Worker {
                 _ => false,
             };
             if clean {
+                store.set_state(root.id, "ready", "")?;
                 self.watches.insert(root.id, watch);
             } else {
                 store.set_state(root.id, "pending", "Changed during scan")?

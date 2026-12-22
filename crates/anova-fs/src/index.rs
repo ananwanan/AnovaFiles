@@ -4,7 +4,7 @@ mod query;
 mod service;
 mod sync;
 pub use query::Provider;
-pub use service::{Action, Event, Service, Snapshot};
+pub use service::{Action, Event, Scan, Service, Snapshot};
 
 use crate::windows::identity;
 use anova_core::EntryKind;
@@ -181,7 +181,7 @@ impl Store {
                 PRAGMA user_version=3;",
             )?;
         }
-        tx.execute_batch("UPDATE roots SET interrupted=(state='scanning' OR interrupted),
+        tx.execute_batch("UPDATE roots SET interrupted=(state IN ('scanning','checking') OR interrupted),
             diagnostic=CASE WHEN state='scanning' THEN 'Interrupted scan. Reconciling' ELSE diagnostic END,
             state='pending' WHERE enabled")?;
         tx.commit()?;
@@ -244,8 +244,13 @@ impl Store {
             .execute_batch("PRAGMA incremental_vacuum(2048); PRAGMA wal_checkpoint(PASSIVE);")?;
         Ok(())
     }
-    fn scan(&mut self, root: &Root, mut progress: impl FnMut(u64, u64) -> bool) -> Result<()> {
-        let result = self.build(root, &mut progress);
+    fn scan(
+        &mut self,
+        root: &Root,
+        verify_watch: bool,
+        mut progress: impl FnMut(u64, u64) -> bool,
+    ) -> Result<()> {
+        let result = self.build(root, verify_watch, &mut progress);
         if let Err(e) = &result {
             let state = if cancelled(e.as_ref()) {
                 "cancelled"
@@ -258,7 +263,12 @@ impl Store {
         }
         result
     }
-    fn build(&mut self, root: &Root, progress: &mut impl FnMut(u64, u64) -> bool) -> Result<()> {
+    fn build(
+        &mut self,
+        root: &Root,
+        verify_watch: bool,
+        progress: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<()> {
         if directory(&root.path)? != root.object {
             return Err("Indexed volume or folder has changed".into());
         }
@@ -312,7 +322,7 @@ impl Store {
         if directory(&root.path)? != root.object {
             return Err("Root replaced during scan".into());
         }
-        self.db.execute("UPDATE roots SET generation=?,files=?,dirs=?,state='ready',synced=unixepoch(),diagnostic='',interrupted=0 WHERE id=?",params![scan_id,i64::try_from(files)?,i64::try_from(dirs)?,root.id])?;
+        self.db.execute("UPDATE roots SET generation=?,files=?,dirs=?,state=?,synced=unixepoch(),diagnostic='',interrupted=0 WHERE id=?",params![scan_id,i64::try_from(files)?,i64::try_from(dirs)?,if verify_watch{"checking"}else{"ready"},root.id])?;
         Ok(())
     }
 }

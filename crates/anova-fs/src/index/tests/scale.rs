@@ -92,7 +92,7 @@ fn real_scale() -> Result<()> {
     f.scan()?;
     println!("rebuild_ms {:.3}", ms(start.elapsed()));
     let mut cancelled_at = None;
-    let result = f.store.scan(&f.current()?, |n, _| {
+    let result = f.store.scan(&f.current()?, false, |n, _| {
         if n > 1024 {
             cancelled_at = Some(Instant::now());
             false

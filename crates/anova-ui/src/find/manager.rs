@@ -12,6 +12,7 @@ pub(super) struct Manager {
     snapshot: Snapshot,
     task: Option<TaskId>,
     active: Option<PathBuf>,
+    scan: Option<std::sync::Arc<index::Scan>>,
     files: u64,
     dirs: u64,
     paused: bool,
@@ -70,7 +71,8 @@ impl Shell {
                     }
                 }
             }
-            Event::Started(path) => {
+            Event::Started(path, scan) => {
+                m.scan = Some(scan);
                 m.active = Some(path);
                 m.paused = false;
                 m.files = 0;
@@ -113,6 +115,7 @@ impl Shell {
                     )
                 }
                 m.active = None;
+                m.scan = None;
                 m.paused = false;
             }
         }
@@ -120,10 +123,8 @@ impl Shell {
     }
     pub(crate) fn cancel_index_on_close(&self) -> bool {
         let m = &self.find.index;
-        if let Some(service) = &m.service
-            && m.active.is_some()
-        {
-            service.cancel();
+        if let Some(scan) = &m.scan {
+            scan.cancel();
             return true;
         }
         false
@@ -166,15 +167,19 @@ impl Shell {
             },
             "Enable" | "Disable" => Action::Enable(id, command == "Enable"),
             "Remove" => Action::Remove(id),
-            "Rebuild" | "Refresh index" => Action::Refresh(id),
+            "Rebuild" | "Refresh index" => Action::Refresh(id, Default::default()),
             "Clear index" => Action::Clear,
             "Pause index" | "Resume index" => {
                 m.paused = !m.paused;
-                service.pause(m.paused);
+                if let Some(scan) = &m.scan {
+                    scan.pause(m.paused);
+                }
                 return;
             }
             "Cancel index" => {
-                service.cancel();
+                if let Some(scan) = &m.scan {
+                    scan.cancel();
+                }
                 return;
             }
             _ => return,
@@ -244,13 +249,13 @@ impl Shell {
             .child(
                 row()
                     .child(div().flex_1().truncate().child(
-                        "Stores local paths and names only. Add the Root field or current folder.",
+                        "Saves paths, names and metadata locally. Add the Root field or current folder.",
                     ))
                     .child(self.index_control("Add folder", 0, t, cx))
                     .child(self.index_control("Clear index", 0, t, cx)),
             )
             .child(div().truncate().text_color(t.muted).child(format!(
-                "{} folders · {:.2} MiB · {}",
+                "Indexed roots · {}   |   {:.2} MiB   |   {}",
                 snap.roots.len(),
                 snap.bytes as f64 / 1048576.,
                 snap.path.display()

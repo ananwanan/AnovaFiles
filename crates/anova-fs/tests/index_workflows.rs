@@ -265,15 +265,16 @@ fn indexed_seven_zip_create_open_extract_move_and_independent_cancellation() -> 
     for n in 0..512 {
         fs::File::create_new(root.join(format!("burst-{n:03}")))?;
     }
-    index.service.submit(Action::Refresh(1))?;
-    index.wait(|e| matches!(e, Event::Started(_)));
-    index.service.pause(true);
+    let scan = Arc::new(anova_fs::index::Scan::default());
+    scan.pause(true);
+    index.service.submit(Action::Refresh(1, scan.clone()))?;
+    index.wait(|e| matches!(e, Event::Started(_,token) if Arc::ptr_eq(&token,&scan)));
     let dest = root.join("target");
     let result = archive(extract(&catalog, &out, dest.clone()), false);
     assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
     let unpacked = dest.join("payload.bin");
     assert_eq!(fs::read(&unpacked)?, bytes);
-    index.service.cancel();
+    scan.cancel();
     index.wait(|e| {
         matches!(
             e,
@@ -283,7 +284,7 @@ fn indexed_seven_zip_create_open_extract_move_and_independent_cancellation() -> 
             }
         )
     });
-    index.service.submit(Action::Refresh(1))?;
+    index.service.submit(Action::Refresh(1, Arc::default()))?;
     index.ready(1);
     index.expect(&root, "payload", &[&path, &unpacked]);
     let renamed = folder.join("moved.7z");
