@@ -264,6 +264,14 @@ impl Stage {
                     if native::stamp(&existing)? != old {
                         return Err(invalid("Destination changed"));
                     }
+                    // Windows can rename a read-only file but then refuse
+                    // to discard its backup. Refuse before either rename.
+                    if existing.metadata()?.permissions().readonly() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "Cannot replace a read-only destination",
+                        ));
+                    }
                     replace = Some(existing);
                 }
                 ConflictResolution::Cancel => return Err(io::ErrorKind::Interrupted.into()),

@@ -608,3 +608,95 @@ fn empty_archive_and_invalid_external_encoder() {
     assert!(!out.exists());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn read_only_conflict_preserves_existing_payload() {
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("keep.txt");
+    let path = temp.path().join("data.7z");
+    fs::write(&input, b"candidate").unwrap();
+    ok(pack(&input, &path, 0, false, None, None, false));
+    let source = Arc::new(Snapshot::open(&path, || false).unwrap());
+    fs::write(&input, b"original").unwrap();
+    let original = fs::metadata(&input).unwrap().permissions();
+    let mut protected = original.clone();
+    protected.set_readonly(true);
+    fs::set_permissions(&input, protected).unwrap();
+    let r = run(
+        extract(&source, &path, temp.path(), None, None),
+        ConflictResolution::Replace,
+    );
+    fs::set_permissions(&input, original).unwrap();
+    assert_eq!(r.state, TaskState::Failed, "{:?}", r.errors);
+    assert_eq!(
+        r.errors[0].source.kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert!(r.effects.is_empty());
+    assert_eq!(fs::read(&input).unwrap(), b"original");
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
+}
+
+#[test]
+#[ignore = "Set ANOVA_DISPOSABLE_VOLUME to an isolated NTFS test volume with 20-90 MiB free"]
+fn seven_disk_full_preserves_source_and_sentinel() -> std::io::Result<()> {
+    use std::io::Write;
+    let volume = PathBuf::from(std::env::var_os("ANOVA_DISPOSABLE_VOLUME").unwrap());
+    assert!(volume.is_absolute());
+    let external = tempdir()?;
+    assert_ne!(
+        volume.components().next(),
+        external.path().components().next()
+    );
+    let sentinel = external.path().join("sentinel.txt");
+    fs::write(&sentinel, b"unchanged")?;
+    let source = external.path().join("large.bin");
+    let mut f = fs::File::create_new(&source)?;
+    let data = vec![0x58; 1 << 20];
+    for _ in 0..96 {
+        f.write_all(&data)?;
+    }
+    drop(f);
+    let path = external.path().join("test.7z");
+    ok(pack(&source, &path, 0, false, None, None, false));
+    let catalog = Arc::new(Snapshot::open(&path, || false).unwrap());
+    for unpack in [false, true] {
+        let work = tempfile::tempdir_in(&volume)?;
+        let job = if unpack {
+            extract(&catalog, &path, &work.path().join("output"), None, None)
+        } else {
+            pack(
+                &source,
+                &work.path().join("data.7z"),
+                0,
+                false,
+                None,
+                None,
+                false,
+            )
+        };
+        let r = run(job, ConflictResolution::Cancel);
+        assert_eq!(r.state, TaskState::Failed, "{:?}", r.errors);
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert_eq!(
+            r.errors[0].source.raw_os_error(),
+            Some(112),
+            "{:?}",
+            r.errors
+        );
+        assert!(r.effects.is_empty());
+        assert_eq!(fs::read_dir(work.path())?.count(), 0);
+        assert_eq!(fs::read(&sentinel)?, b"unchanged");
+        catalog.validate().unwrap();
+        check(&catalog, &path, None);
+        let mut input = fs::File::open(&source)?;
+        let mut block = vec![0; data.len()];
+        for _ in 0..96 {
+            std::io::Read::read_exact(&mut input, &mut block)?;
+            assert_eq!(block, data);
+        }
+        work.close()?;
+        println!("extract={unpack} ERROR_DISK_FULL, source, sentinel and cleanup PASS");
+    }
+    Ok(())
+}
