@@ -344,3 +344,7 @@ Performance Log Users account and capture anova-app.exe. NOT RUN exhaustive
 hostile filesystem races. Stress junction replacement during publication on
 a disposable volume. The pinned-directory test covers a rename attempt.
 These limits apply to Windows x64 only.
+
+## Follow-up, 2026-12-22
+
+The archive browser now includes 7z and RAR4/5. The original ZIP controls remain. See the later matrix for encryption, multipart, creation, preview, validation and distribution limits. See [M9.8 evidence](M9.8-REPORT.md).

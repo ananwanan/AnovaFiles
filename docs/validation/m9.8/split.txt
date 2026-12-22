@@ -1,0 +1,4 @@
+side 0 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit
+side 1 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit
