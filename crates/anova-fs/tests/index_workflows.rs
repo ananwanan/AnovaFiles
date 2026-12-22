@@ -193,8 +193,11 @@ fn watch_case_rename_attributes_offline_changes_and_multiple_roots() -> TestResu
     Ok(())
 }
 fn archive(job: ArchiveJob, cancel: bool) -> TaskResult {
+    operate(FileOperation::Archive(Box::new(job)), cancel)
+}
+fn operate(job: FileOperation, cancel: bool) -> TaskResult {
     let (mut jobs, events) = Operations::spawn().unwrap();
-    let (id, token) = jobs.submit(FileOperation::Archive(Box::new(job))).unwrap();
+    let (id, token) = jobs.submit(job).unwrap();
     if cancel {
         token.request()
     }
@@ -203,7 +206,7 @@ fn archive(job: ArchiveJob, cancel: bool) -> TaskResult {
         assert_eq!(n, id);
         match msg {
             Message::Finished(r) => return r,
-            Message::Conflict(_) => panic!("Unexpected archive conflict"),
+            Message::Conflict(_) => panic!("Unexpected fixture conflict"),
             Message::Progress(_) => {}
         }
     }
@@ -261,6 +264,15 @@ fn indexed_seven_zip_create_open_extract_move_and_independent_cancellation() -> 
     assert_eq!(result.state, TaskState::Cancelled);
     assert!(!cancelled.exists());
     index.expect(&root, ".7z", &[&out]);
+    // No manual refresh. A new directory can require watcher reconciliation.
+    let live = root.join("active");
+    let result = archive(extract(&catalog, &out, live.clone()), false);
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    let published = live.join("payload.bin");
+    index.expect(&root, "payload", &[&published, &path]);
+    assert_eq!(fs::read(&published)?, bytes);
+    fs::remove_file(published)?;
+    index.expect(&root, "payload", &[&path]);
     // Pause a real rebuild while the independent operation queue extracts.
     for n in 0..512 {
         fs::File::create_new(root.join(format!("burst-{n:03}")))?;
@@ -299,6 +311,91 @@ fn indexed_seven_zip_create_open_extract_move_and_independent_cancellation() -> 
     fs::remove_file(&new)?;
     index.expect(&root, ".7z", &[]);
     assert_eq!(fs::read(unpacked)?, bytes);
+    index.close();
+    Ok(())
+}
+
+#[test]
+fn indexed_zip_extraction_converges_without_manual_refresh() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("workspace");
+    fs::create_dir(&root)?;
+    let path = root.join("tree.zip");
+    fs::write(
+        &path,
+        include_bytes!("../../../docs/validation/m8/tree.zip"),
+    )?;
+    let index = Index::new(&fixture.path().join("settings/Index/files.db"));
+    index.service.submit(Action::Add(root.clone()))?;
+    index.ready(1);
+    let hit = index.expect(&root, "tree.zip", &[&path]).remove(0);
+    anova_fs::check_hit(&hit)?;
+    let catalog = Arc::new(Snapshot::open(&hit.id.0, || false).unwrap());
+    assert_eq!(catalog.format, Format::Zip);
+    let dest = root.join("unpacked");
+    let result = archive(extract(&catalog, &path, dest.clone()), false);
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    let hello = dest.join("dir/sub/hello.txt");
+    let other = dest.join("dir/other.txt");
+    index.expect(&root, ".txt", &[&other, &hello]);
+    assert_eq!(fs::read(&hello)?, b"hello");
+    assert_eq!(fs::read(&other)?, b"hello");
+    fs::rename(dest.join("dir"), dest.join("new"))?;
+    let renamed = dest.join("new/sub/hello.txt");
+    index.expect(&root, "hello", &[&renamed]);
+    assert!(!hello.exists());
+    index.close();
+    Ok(())
+}
+
+#[test]
+#[ignore = "Two local volumes and the Shell Recycle Bin. Set ANOVA_SECOND_VOLUME to a disposable test parent"]
+fn cross_volume_and_shell_recycle_converge() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("workspace");
+    let other = tempfile::tempdir_in(std::env::var_os("ANOVA_SECOND_VOLUME").unwrap())?;
+    let dest = other.path();
+    assert_ne!(root.components().next(), dest.components().next());
+    fs::create_dir(&root)?;
+    let name = "anova-disposable-archive.zip";
+    let path = root.join(name);
+    let bytes = include_bytes!("../../../docs/validation/m8/tree.zip");
+    fs::write(&path, bytes)?;
+    let index = Index::new(&fixture.path().join("settings/Index/files.db"));
+    index.service.submit(Action::Add(root.clone()))?;
+    index.ready(1);
+    index.service.submit(Action::Add(dest.into()))?;
+    index.ready(2);
+    let first = index.expect(&root, name, &[&path]).remove(0);
+    anova_fs::check_hit(&first)?;
+    let mut selected = SelectionState::default();
+    selected.select(Arc::new(first), true);
+    let result = operate(
+        FileOperation::Paste(
+            ClipboardState {
+                paths: Arc::new(selected.snapshot().paths()),
+                mode: ClipboardMode::Cut,
+            },
+            dest.into(),
+        ),
+        false,
+    );
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    let moved = dest.join(name);
+    assert_eq!(fs::read(&moved)?, bytes);
+    assert!(!path.exists());
+    index.expect(&root, name, &[]);
+    let hit = index.expect(dest, name, &[&moved]).remove(0);
+    anova_fs::check_hit(&hit)?;
+    let mut target = SelectionState::default();
+    target.select(Arc::new(hit), true);
+    let result = operate(
+        FileOperation::Delete(target.snapshot().checked(true), DeleteMode::Recycle),
+        false,
+    );
+    assert_eq!(result.state, TaskState::Completed, "{:?}", result.errors);
+    index.expect(dest, name, &[]);
+    assert!(!moved.exists());
     index.close();
     Ok(())
 }

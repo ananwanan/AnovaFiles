@@ -122,6 +122,18 @@ with tempfile.TemporaryDirectory(prefix="anova-m96-") as temp:
         snap("stale")
         click(width-145,64)
         snap("refreshed")
+        click(120,64)
+        keys(17,65)
+        time.sleep(.15)
+        for char in "reference.zip":
+            u.SendMessageW(hwnd,0x102,ord(char),1)
+        keys(13)
+        snap("archive-hit")
+        keys(117)
+        time.sleep(.2)
+        keys(40)
+        keys(13)
+        snap("archive-open")
         print("Peak private, threads, handles",list(map(max,zip(*samples))))
     finally:
         for h in handles:
