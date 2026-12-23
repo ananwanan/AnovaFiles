@@ -24,7 +24,7 @@ pub(super) fn sample(dir: &Path, names: &[&str]) -> io::Result<Target> {
     Ok(Target::Selection(selection.snapshot()))
 }
 
-fn bind(target: &Target, clsid: Option<&GUID>) -> Result<IContextMenu> {
+pub(super) fn bind(target: &Target, clsid: Option<&GUID>) -> Result<IContextMenu> {
     let Some(id) = clsid else {
         return target.bind(HWND::default());
     };
@@ -61,7 +61,7 @@ fn inspect(host: &Host, menu: HMENU, path: &str, depth: u32, output: &mut Invent
         for index in 0..count {
             let mut info = MENUITEMINFOW {
                 cbSize: size_of::<MENUITEMINFOW>() as u32,
-                fMask: MIIM_FTYPE | MIIM_BITMAP | MIIM_SUBMENU | MIIM_ID,
+                fMask: MIIM_FTYPE | MIIM_BITMAP | MIIM_SUBMENU | MIIM_ID | MIIM_DATA,
                 ..Default::default()
             };
             GetMenuItemInfoW(menu, index as u32, true, &mut info)?;
@@ -69,8 +69,10 @@ fn inspect(host: &Host, menu: HMENU, path: &str, depth: u32, output: &mut Invent
             if info.fType.contains(MFT_OWNERDRAW) {
                 output.owner_draw += 1;
                 println!(
-                    "OWNERDRAW {child} id={} fType={:#x}",
-                    info.wID, info.fType.0
+                    "OWNERDRAW {child} id={} fType={:#x} data_present={}",
+                    info.wID,
+                    info.fType.0,
+                    info.dwItemData != 0
                 );
             }
             if !info.hbmpItem.is_invalid() || info.hbmpItem == HBMMENU_CALLBACK {
@@ -165,7 +167,7 @@ fn installed_shell_inventory() -> io::Result<()> {
     Ok(())
 }
 
-fn resources() -> Result<(u32, u32, u32)> {
+pub(super) fn resources() -> Result<(u32, u32, u32)> {
     // SAFETY: process pseudo-handle is borrowed. Only this test runs.
     unsafe {
         let p = GetCurrentProcess();
@@ -276,8 +278,19 @@ fn shell_provider_resources() -> io::Result<()> {
     std::fs::write(dir.path().join("item.txt"), b"sentinel")?;
     let target = std::sync::Arc::new(sample(dir.path(), &["item.txt"])?);
     let mut lane = MenuLane::default();
-    for query in [false, true] {
-        for n in 1..=64 {
+    let extended = std::env::var_os("ANOVA_SHELL_BURSTS").is_some();
+    let series = if extended {
+        &[(false, 16, 0), (true, 64, 240), (true, 32, 720)][..]
+    } else {
+        let idle = if std::env::var_os("ANOVA_SHELL_LONG_IDLE").is_some() {
+            180
+        } else {
+            5
+        };
+        &[(false, 64, 0), (true, 64, idle)][..]
+    };
+    for &(query, repeat, idle) in series {
+        for n in 1..=repeat {
             let target = target.clone();
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             lane.dispatch(Box::new(move || {
@@ -299,19 +312,13 @@ fn shell_provider_resources() -> io::Result<()> {
                 );
             }
         }
-    }
-    let intervals = if std::env::var_os("ANOVA_SHELL_LONG_IDLE").is_some() {
-        36
-    } else {
-        1
-    };
-    for i in 1..=intervals {
-        std::thread::sleep(std::time::Duration::from_secs(5));
-        let (gdi, user, handles) = resources()?;
-        println!(
-            "IDLE provider={id:?} seconds={} gdi={gdi} user={user} handles={handles}",
-            i * 5
-        );
+        for seconds in (5..=idle).step_by(5) {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let (gdi, user, handles) = resources()?;
+            println!(
+                "IDLE provider={id:?} seconds={seconds} gdi={gdi} user={user} handles={handles}"
+            );
+        }
     }
     assert_eq!(std::fs::read(dir.path().join("item.txt"))?, b"sentinel");
     Ok(())

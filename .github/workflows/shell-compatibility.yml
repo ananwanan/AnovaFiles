@@ -28,7 +28,7 @@ jobs:
           rustc -Vv
           cargo test -p anova-fs --locked --release --lib --no-run
           if ($LASTEXITCODE) { throw 'Shell tests failed to build' }
-          cargo test -p anova-fs --locked --release --lib native_owner_draw -- --ignored --nocapture
+          cargo test -p anova-fs --locked --release --lib native_owner_draw -- --ignored --nocapture --test-threads=1
       - name: Check the pinned vendor package on a disposable hosted VM
         if: runner.environment == 'github-hosted'
         run: |
@@ -56,3 +56,5 @@ jobs:
           }
           if (!$ids) { throw 'No x64 classic Bandizip handler registered' }
           & docs/validation/m9.7/inventory.ps1 -Handler $ids
+      - name: Require measurement, rendered pixels, keyboard dismissal and teardown
+        run: ./docs/validation/m9.7/provider.ps1

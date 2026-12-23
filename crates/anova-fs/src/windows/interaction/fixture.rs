@@ -38,7 +38,9 @@ impl IContextMenu2_Impl for Probe_Impl {
 }
 impl IContextMenu3_Impl for Probe_Impl {
     fn HandleMenuMsg2(&self, msg: u32, w: WPARAM, l: LPARAM, result: *mut LRESULT) -> Result<()> {
-        use windows::Win32::Graphics::Gdi::{COLOR_MENU, FillRect, GetSysColorBrush};
+        use windows::Win32::Graphics::Gdi::{
+            COLOR_MENU, COLOR_MENUTEXT, FillRect, GetSysColorBrush,
+        };
         use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
         // SAFETY: the test host forwards synchronous Windows menu callbacks.
         // System-owned item structures and DC remain valid during dispatch.
@@ -68,7 +70,11 @@ impl IContextMenu3_Impl for Probe_Impl {
                 }
                 WM_DRAWITEM => {
                     let item = &*(l.0 as *const DRAWITEMSTRUCT);
-                    if FillRect(item.hDC, &item.rcItem, GetSysColorBrush(COLOR_MENU)) != 0 {
+                    let mut accent = item.rcItem;
+                    accent.right = accent.left + 16;
+                    if FillRect(item.hDC, &item.rcItem, GetSysColorBrush(COLOR_MENU)) != 0
+                        && FillRect(item.hDC, &accent, GetSysColorBrush(COLOR_MENUTEXT)) != 0
+                    {
                         self.0.set(self.0.get() | 4);
                     }
                 }
@@ -118,6 +124,28 @@ fn native_owner_draw() -> Result<()> {
 }
 
 #[test]
+#[ignore = "Opens a native nested fixture and navigates it on an interactive desktop"]
+fn native_owner_draw_submenu() -> Result<()> {
+    // SAFETY: the root takes ownership of the child on a successful append.
+    unsafe {
+        OleInitialize(None)?;
+        let _ole = Ole;
+        let main = Popup(CreatePopupMenu()?);
+        let child = Popup(CreatePopupMenu()?);
+        AppendMenuW(main.0, MF_STRING, 1, w!("Ordinary"))?;
+        AppendMenuW(main.0, MF_POPUP, child.0.0 as usize, w!("Dynamic"))?;
+        let child = std::mem::ManuallyDrop::new(child);
+        let calls = Rc::new(Cell::new(0));
+        let provider: IContextMenu3 = Probe(calls.clone(), Some(child.0)).into();
+        let menu = provider.cast()?;
+        let trial = super::provider::exercise(&menu, &main, Some(1), true)?;
+        assert!(trial.painted);
+        assert_eq!(calls.get(), 1 | 2 | 4 | 8);
+    }
+    Ok(())
+}
+
+#[test]
 fn nested_messages_ignore_foreign_menus_and_route_each_event_once() -> Result<()> {
     // SAFETY: test-owned HWND and menus are synchronous on this STA.
     unsafe {
@@ -142,9 +170,22 @@ fn nested_messages_ignore_foreign_menus_and_route_each_event_once() -> Result<()
             ..Default::default()
         };
         SendMessageW(h, WM_MEASUREITEM, None, Some(LPARAM((&raw mut item) as _)));
+        let mut draw = DRAWITEMSTRUCT {
+            CtlType: ODT_MENU,
+            hwndItem: HWND(child.0.0),
+            itemID: 3,
+            ..Default::default()
+        };
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
         assert!(host.route.events.borrow().is_empty());
         SendMessageW(h, WM_INITMENUPOPUP, Some(WPARAM(child.0.0 as _)), None);
         assert_eq!(GetMenuItemCount(Some(child.0)), 1);
+        draw.itemData = 77;
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
+        draw.itemData = 0;
+        draw.hwndItem = HWND(main.0.0);
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
+        assert_eq!(host.route.events.borrow().len(), 1);
         let l = Some(LPARAM((&raw mut item) as _));
         assert_eq!(SendMessageW(h, WM_MEASUREITEM, None, l), LRESULT(1));
         assert_eq!((item.itemWidth, item.itemHeight), (100, 30));

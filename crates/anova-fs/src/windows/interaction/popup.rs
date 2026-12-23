@@ -108,6 +108,30 @@ impl Handler {
     }
 }
 
+// WM_MEASUREITEM omits the HMENU. Match the full item key even for a
+// WM_DRAWITEM that names an owned menu. A handler can replace an entry
+// while the popup is live or reuse the same command ID in another submenu.
+fn drawable(menu: HMENU, id: u32, data: usize) -> Option<(u32, bool)> {
+    let mut info = MENUITEMINFOW {
+        cbSize: size_of::<MENUITEMINFOW>() as u32,
+        fMask: MIIM_ID | MIIM_DATA | MIIM_FTYPE | MIIM_BITMAP,
+        ..Default::default()
+    };
+    // SAFETY: query the borrowed menu by position on its owner STA. Item
+    // data is an opaque value. Do not dereference it or own the bitmap.
+    unsafe {
+        (0..GetMenuItemCount(Some(menu))).find_map(|i| {
+            let pos = i as u32;
+            GetMenuItemInfoW(menu, pos, true, &mut info).ok()?;
+            let owner_draw = info.fType.contains(MFT_OWNERDRAW);
+            (info.wID == id
+                && info.dwItemData == data
+                && (owner_draw || info.hbmpItem == HBMMENU_CALLBACK))
+                .then_some((pos, owner_draw))
+        })
+    }
+}
+
 struct Route {
     hwnd: HWND,
     root: HMENU,
@@ -126,7 +150,10 @@ impl Route {
             WM_DRAWITEM if w.0 == 0 && l.0 != 0 => {
                 // SAFETY: synchronous menu notification, valid until we return.
                 let draw = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
-                draw.CtlType == ODT_MENU && is_ours(HMENU(draw.hwndItem.0))
+                let menu = HMENU(draw.hwndItem.0);
+                draw.CtlType == ODT_MENU
+                    && is_ours(menu)
+                    && drawable(menu, draw.itemID, draw.itemData).is_some()
             }
             WM_MEASUREITEM if w.0 == 0 && l.0 != 0 => {
                 // SAFETY: same lifetime. MEASUREITEMSTRUCT has no HMENU, so
@@ -134,22 +161,7 @@ impl Route {
                 let item = unsafe { &*(l.0 as *const MEASUREITEMSTRUCT) };
                 item.CtlType == ODT_MENU
                     && contains(self.root, |menu| {
-                        let mut info = MENUITEMINFOW {
-                            cbSize: size_of::<MENUITEMINFOW>() as u32,
-                            fMask: MIIM_ID | MIIM_DATA | MIIM_FTYPE | MIIM_BITMAP,
-                            ..Default::default()
-                        };
-                        // SAFETY: query by position to include submenu headers
-                        // and providers reusing an ID for several menu items.
-                        unsafe {
-                            (0..GetMenuItemCount(Some(menu))).any(|i| {
-                                GetMenuItemInfoW(menu, i as u32, true, &mut info).is_ok()
-                                    && info.wID == item.itemID
-                                    && info.dwItemData == item.itemData
-                                    && (info.fType.contains(MFT_OWNERDRAW)
-                                        || info.hbmpItem == HBMMENU_CALLBACK)
-                            })
-                        }
+                        drawable(menu, item.itemID, item.itemData).is_some()
                     })
             }
             _ => false,
@@ -184,7 +196,10 @@ unsafe extern "system" fn messages(
             } else if route.owns(msg, w, l) {
                 let handled = route.handler.dispatch(msg, w, l);
                 #[cfg(test)]
-                route.events.borrow_mut().push((msg, handled));
+                {
+                    route.events.borrow_mut().push((msg, handled));
+                    provider::observe(&route, msg, w, l, handled);
+                }
                 if let Some(result) = handled {
                     return result;
                 }
@@ -413,3 +428,7 @@ mod fixture;
 #[cfg(test)]
 #[path = "inventory.rs"]
 mod inventory;
+
+#[cfg(test)]
+#[path = "provider.rs"]
+mod provider;
