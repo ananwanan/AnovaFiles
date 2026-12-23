@@ -1,0 +1,58 @@
+name: Shell compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/m9.7-validation]
+    paths:
+      - .github/workflows/shell-compatibility.yml
+      - crates/anova-fs/src/windows/interaction/**
+      - docs/validation/m9.7/provider.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  owner-draw:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Build the Release probe without third-party handlers
+        run: |
+          rustc -Vv
+          cargo test -p anova-fs --locked --release --lib --no-run
+          if ($LASTEXITCODE) { throw 'Shell tests failed to build' }
+          cargo test -p anova-fs --locked --release --lib native_owner_draw -- --ignored --nocapture
+      - name: Check the pinned vendor package on a disposable hosted VM
+        if: runner.environment == 'github-hosted'
+        run: |
+          # microsoft/winget-pkgs manifests/b/Bandisoft/Bandizip/8.03/Bandisoft.Bandizip.installer.yaml
+          $file = Join-Path $env:RUNNER_TEMP 'bandizip-8.03-x64.exe'
+          Invoke-WebRequest 'https://bandisoft.app/bandizip/BANDIZIP-SETUP-STD-X64.EXE' -OutFile $file
+          $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+          if ($hash -ne '2680C492E62FF3E09D886D5F66F87E0ECA96DF157BFB074E30B563DA11D898A2') {
+            throw "Unexpected installer digest $hash. Review the vendor release and WinGet manifest."
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $file
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Bandisoft') {
+            throw 'Unverified Bandisoft signature'
+          }
+          $setup = Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          if ($setup.ExitCode) { throw "Setup failed ($($setup.ExitCode))" }
+      - name: Identify classic owner-drawn items
+        run: |
+          $handlers = Get-ChildItem -LiteralPath 'Registry::HKEY_CLASSES_ROOT\*\shellex\ContextMenuHandlers'
+          $ids = foreach ($key in $handlers) {
+            $id = if ($key.PSChildName.StartsWith('{')) { $key.PSChildName } else { $key.GetValue('') }
+            if ($id -notmatch '^\{[0-9a-f-]{36}\}$') { continue }
+            $server = Get-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\CLSID\$id\InprocServer32" -ErrorAction SilentlyContinue
+            if ($server -and $server.GetValue('') -match '\\Bandizip\\') { [guid]$id }
+          }
+          if (!$ids) { throw 'No x64 classic Bandizip handler registered' }
+          & docs/validation/m9.7/inventory.ps1 -Handler $ids
