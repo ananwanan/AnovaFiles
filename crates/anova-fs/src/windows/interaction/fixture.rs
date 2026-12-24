@@ -64,14 +64,15 @@ impl IContextMenu3_Impl for Probe_Impl {
                 }
                 WM_MEASUREITEM => {
                     let item = &mut *(l.0 as *mut MEASUREITEMSTRUCT);
-                    item.itemWidth = 100;
+                    // Exercise a provider relying on the popup's computed width.
+                    item.itemWidth = if self.1.is_some() { 0 } else { 100 };
                     item.itemHeight = 30;
                     self.0.set(self.0.get() | 2);
                 }
                 WM_DRAWITEM => {
                     let item = &*(l.0 as *const DRAWITEMSTRUCT);
                     let mut accent = item.rcItem;
-                    accent.right = accent.left + 16;
+                    accent.right = accent.left + (accent.right - accent.left) / 2;
                     if FillRect(item.hDC, &item.rcItem, GetSysColorBrush(COLOR_MENU)) != 0
                         && FillRect(item.hDC, &accent, GetSysColorBrush(COLOR_MENUTEXT)) != 0
                     {
@@ -188,7 +189,7 @@ fn nested_messages_ignore_foreign_menus_and_route_each_event_once() -> Result<()
         assert_eq!(host.route.events.borrow().len(), 1);
         let l = Some(LPARAM((&raw mut item) as _));
         assert_eq!(SendMessageW(h, WM_MEASUREITEM, None, l), LRESULT(1));
-        assert_eq!((item.itemWidth, item.itemHeight), (100, 30));
+        assert_eq!((item.itemWidth, item.itemHeight), (0, 30));
         assert_eq!(
             SendMessageW(
                 h,

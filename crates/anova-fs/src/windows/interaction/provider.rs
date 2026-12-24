@@ -8,7 +8,7 @@ use windows::core::GUID;
 
 #[derive(Default)]
 pub(super) struct Trial {
-    measurements: Vec<(u32, usize)>,
+    measurements: Vec<(u32, usize, u32)>,
     pub(super) painted: bool,
     entered: bool,
     left: bool,
@@ -54,8 +54,11 @@ pub(super) unsafe fn observe(
                         println!("MEASURE id={} owner={genuine} {}x{} result={result:?}",
                             m.itemID, m.itemWidth, m.itemHeight);
                     }
-                    if genuine && result.is_some() && m.itemWidth > 0 && m.itemHeight > 0 {
-                        t.measurements.push((m.itemID, m.itemData));
+                    // Bandizip requests a 140-pixel row with width zero.
+                    // USER sizes that row to the rest of the popup. Require
+                    // the reported height and a real, nonempty painted area.
+                    if genuine && result.is_some() && m.itemHeight > 0 {
+                        t.measurements.push((m.itemID, m.itemData, m.itemHeight));
                     }
                 }
                 WM_DRAWITEM => {
@@ -83,7 +86,9 @@ pub(super) unsafe fn observe(
                         println!("DRAW id={} position={position} root={} {width}x{height} varied={varied} result={result:?}",
                             d.itemID, menu == route.root);
                     }
-                    t.painted |= result.is_some() && varied && t.measurements.contains(&(d.itemID, d.itemData));
+                    t.painted |= result.is_some()
+                        && varied
+                        && t.measurements.contains(&(d.itemID, d.itemData, height as u32));
                 }
                 _ => {}
             }
@@ -231,6 +236,9 @@ fn installed_archive_owner_draw() -> io::Result<()> {
         } else {
             None
         };
+        if n == 1 {
+            println!("Tracking provider={clsid} submenu={submenu:?}");
+        }
         let trial = exercise(&menu, &popup, submenu, n == 1)?;
         assert!(
             trial.painted,
