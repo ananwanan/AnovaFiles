@@ -1,5 +1,6 @@
 //! Private filename catalog. Only the index worker opens a writer.
 //! Each search pins one WAL snapshot on the existing search lane.
+mod listing;
 mod query;
 mod service;
 mod sync;
@@ -24,6 +25,9 @@ use std::{
 const VERSION: i64 = 3;
 const MAX_ROOTS: usize = 32;
 const BATCH: usize = 512;
+// Publish an early recovery checkpoint, then amortize FULL synchronization
+// over larger bounded transactions. Watch reconciliation retains its own cap.
+const SCAN_BATCH: usize = 4096;
 const MIGRATION: &str = "ALTER TABLE roots ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX by_object ON entries(root,scan_id,volume,object);
     PRAGMA user_version=2;";
@@ -273,49 +277,59 @@ impl Store {
             return Err("Indexed volume or folder has changed".into());
         }
         let scan_id:i64=self.db.query_row("UPDATE roots SET state='scanning', next_generation=next_generation+1 WHERE id=? AND enabled RETURNING next_generation-1",[root.id],|r|r.get(0))?;
-        let mut stack = vec![(0, fs::read_dir(&root.path)?)];
+        let mut stack = vec![(0, listing::Directory::open(&root.path, root.object)?)];
         let (mut files, mut dirs) = (0, 0);
-        let mut batch = Vec::with_capacity(BATCH);
+        let mut batch = Vec::with_capacity(SCAN_BATCH);
         let mut next: i64 =
             self.db
                 .query_row("SELECT coalesce(max(id),0) FROM entries", [], |r| r.get(0))?;
         while let Some((parent, dir)) = stack.last_mut() {
-            let Some(entry) = dir.next() else {
+            let Some(mut rec) = dir.next_record()? else {
                 stack.pop();
                 continue;
             };
-            let item = entry?;
-            let p = item.path();
-            if Some(p.as_path()) == self.path.parent() {
-                continue;
-            }
-            let rec = Record::read(&p, item.metadata()?)
-                .map_err(|e| io::Error::other(format!("{} · {e}", p.display())))?;
+            let parent = *parent;
+            // The common file case needs neither a full path nor a second open.
+            let child = if rec.kind == EntryKind::Directory {
+                let p = dir.path.join(&rec.name);
+                if Some(p.as_path()) == self.path.parent() {
+                    continue;
+                }
+                if stack.len() >= 128 {
+                    return Err("Depth exceeds search limit".into());
+                }
+                let child = listing::Directory::open(&p, rec.object)?;
+                // NTFS directory enumeration can lag child creation. Use the
+                // same live handle for the timestamp, attributes and traversal.
+                rec.modified = child.metadata.last_write_time();
+                rec.created = child.metadata.creation_time();
+                rec.attributes = child.metadata.file_attributes();
+                Some(child)
+            } else {
+                None
+            };
             next = next.checked_add(1).ok_or("Index capacity exceeded")?;
-            let descend = rec.kind == EntryKind::Directory;
             if rec.kind.is_directory() {
                 dirs += 1
             } else {
                 files += 1
             }
-            batch.push((next, *parent, rec));
-            if descend {
-                if stack.len() >= 128 {
-                    return Err("Depth exceeds search limit".into());
-                }
-                if crate::classify(&p, &fs::symlink_metadata(&p)?).0 != EntryKind::Directory {
-                    return Err("Directory changed during scan".into());
-                }
-                stack.push((next, fs::read_dir(p)?));
+            batch.push((next, parent, rec));
+            if let Some(child) = child {
+                stack.push((next, child));
             }
-            if batch.len() == BATCH {
-                save_batch(&mut self.db, root.id, scan_id, &mut batch)?;
+            if files + dirs == BATCH as u64 || batch.len() == SCAN_BATCH {
+                save_batch(&mut self.db, root.id, scan_id, &mut batch, || {
+                    progress(files, dirs)
+                })?;
             }
             if (files + dirs) % 32 == 0 && !progress(files, dirs) {
                 return Err(interrupted());
             }
         }
-        save_batch(&mut self.db, root.id, scan_id, &mut batch)?;
+        save_batch(&mut self.db, root.id, scan_id, &mut batch, || {
+            progress(files, dirs)
+        })?;
         if !progress(files, dirs) {
             return Err(interrupted());
         }
@@ -336,14 +350,17 @@ fn cancelled(e: &(dyn std::error::Error + 'static)) -> bool {
 struct Record {
     name: OsString,
     kind: EntryKind,
-    meta: fs::Metadata,
+    attributes: u32,
+    bytes: u64,
+    modified: u64,
+    created: u64,
     object: (u32, u64),
 }
 impl Record {
     fn read(path: &Path, meta: fs::Metadata) -> Result<Self> {
         let name = path.file_name().ok_or("Missing filename")?.to_owned();
         let object = identity(path)?;
-        if object.1 == 0 {
+        if matches!(object.1, 0 | u64::MAX) {
             return Err("Unreliable file identity".into());
         }
         // NTFS directory enumeration can lag child creation until a handle
@@ -356,7 +373,10 @@ impl Record {
         Ok(Self {
             name,
             kind: crate::classify(path, &meta).0,
-            meta,
+            attributes: meta.file_attributes(),
+            bytes: meta.len(),
+            modified: meta.last_write_time(),
+            created: meta.creation_time(),
             object,
         })
     }
@@ -368,7 +388,6 @@ impl Record {
         scan_id: i64,
         parent: i64,
     ) -> Result<()> {
-        let m = &self.meta;
         let ext = Path::new(&self.name)
             .extension()
             .map(|s| s.to_string_lossy().to_lowercase());
@@ -382,10 +401,10 @@ impl Record {
             ext,
             self.object.0,
             self.object.1 as i64,
-            m.file_attributes(),
-            (self.kind == EntryKind::File).then_some(i64::try_from(m.len())?),
-            i64::try_from(m.last_write_time())?,
-            i64::try_from(m.creation_time())?
+            self.attributes,
+            (self.kind == EntryKind::File).then_some(i64::try_from(self.bytes)?),
+            i64::try_from(self.modified)?,
+            i64::try_from(self.created)?
         ])?;
         Ok(())
     }
@@ -396,6 +415,7 @@ fn save_batch(
     root: i64,
     scan_id: i64,
     batch: &mut Vec<(i64, i64, Record)>,
+    mut keep_running: impl FnMut() -> bool,
 ) -> Result<()> {
     if batch.is_empty() {
         return Ok(());
@@ -403,7 +423,12 @@ fn save_batch(
     let tx = db.transaction()?;
     {
         let mut stmt = tx.prepare_cached(INSERT)?;
-        for (id, parent, rec) in batch.drain(..) {
+        for (i, (id, parent, rec)) in batch.drain(..).enumerate() {
+            // Keep the old cancellation granularity during larger writes.
+            // Dropping the transaction rolls back this entire batch.
+            if i != 0 && i.is_multiple_of(BATCH) && !keep_running() {
+                return Err(interrupted());
+            }
             rec.insert(&mut stmt, Some(id), root, scan_id, parent)?
         }
     }

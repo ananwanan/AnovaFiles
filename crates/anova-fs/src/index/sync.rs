@@ -44,11 +44,7 @@ impl Store {
                         }
                         tx.execute(
                             "UPDATE entries SET attributes=?,modified=? WHERE id=?",
-                            params![
-                                new.meta.file_attributes(),
-                                i64::try_from(new.meta.last_write_time())?,
-                                id
-                            ],
+                            params![new.attributes, i64::try_from(new.modified)?, id],
                         )?;
                         parent = id;
                         continue;

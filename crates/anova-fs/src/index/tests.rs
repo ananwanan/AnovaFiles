@@ -204,6 +204,80 @@ fn cancellation_preserves_generation_and_falls_back() -> Result<()> {
     Ok(())
 }
 #[test]
+fn large_batches_roll_back_and_keep_native_ids_across_buffer_refills() -> Result<()> {
+    let mut f = Fixture::new()?;
+    fs::write(f.root.join("original"), b"before")?;
+    f.scan()?;
+    let old = f.current()?;
+    let checkpoint = (BATCH + SCAN_BATCH) as u64;
+    for i in 0..checkpoint + 32 {
+        fs::write(f.root.join(format!("雪-{i:05}.txt")), i.to_le_bytes())?;
+    }
+    // Cancel during the larger transaction. Only the first checkpoint
+    // should survive. Then cancel after that larger transaction commits.
+    for (stop_at, expected) in [(checkpoint, BATCH as u64), (checkpoint + 32, checkpoint)] {
+        let err = f
+            .store
+            .scan(&old, false, |files, _| files < stop_at)
+            .unwrap_err();
+        assert!(cancelled(err.as_ref()));
+        let current = f.current()?;
+        assert_eq!(current.state, "cancelled");
+        assert_eq!((current.generation, current.files), (old.generation, 1));
+        let pending: i64 = f.store.db.query_row(
+            "SELECT count(*) FROM entries WHERE scan_id != ?",
+            [old.generation],
+            |r| r.get(0),
+        )?;
+        assert_eq!(u64::try_from(pending)?, expected);
+        f.store.reclaim(|| false)?;
+    }
+    f.scan()?;
+    let hits = compare(&f, &f.query("雪-"))?;
+    assert_eq!(hits.items.len() as u64, checkpoint + 32);
+    for hit in hits.items.iter().step_by(113) {
+        assert_eq!(hit.identity, Some(identity(&hit.id.0)?));
+        crate::check_hit(hit)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn changed_directory_identity_and_junction_are_not_followed() -> Result<()> {
+    let mut f = Fixture::new()?;
+    let child = f.root.join("child");
+    let external = f.dir.path().join("outside");
+    fs::create_dir(&child)?;
+    let expected = identity(&child)?;
+    fs::rename(&child, &external)?;
+    fs::write(external.join("sentinel"), b"private")?;
+    fs::create_dir(&child)?;
+    let error = listing::Directory::open(&child, expected)
+        .err()
+        .ok_or("Stale directory accepted")?;
+    assert!(error.to_string().contains("child"));
+    let junction = f.root.join("junction");
+    let status = std::process::Command::new("cmd")
+        .current_dir(&f.root)
+        .args(["/d", "/c", "mklink", "/J", "junction", r"..\outside"])
+        .status()?;
+    assert!(status.success());
+    assert!(listing::Directory::open(&junction, identity(&junction)?).is_err());
+    f.scan()?;
+    let hits = compare(&f, &f.query(""))?;
+    assert_eq!(hits.items.len(), 2);
+    let link = hits
+        .items
+        .iter()
+        .find(|item| item.id.0 == junction)
+        .ok_or("Missing junction")?;
+    assert_eq!(link.kind, EntryKind::DirectoryLink);
+    assert_eq!(link.identity, Some(identity(&junction)?));
+    fs::remove_dir(&junction)?;
+    assert_eq!(fs::read(external.join("sentinel"))?, b"private");
+    Ok(())
+}
+#[test]
 fn incremental_batch_rejects_equal_metadata_replacement() -> Result<()> {
     let mut f = Fixture::new()?;
     let p = f.root.join("item");
