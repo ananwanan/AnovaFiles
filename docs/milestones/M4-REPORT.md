@@ -1,6 +1,6 @@
 # M4 validation on Windows
 
-**PASS under revised scope.** The maintainer approved option B after the post-merge review. Real third-party owner drawing remains unverified and non-blocking. Retain the reproduction below for follow-up.
+**PASS under revised scope.** The maintainer approved option B after the post-merge review. The deferred independent owner-draw check subsequently passed in [M9.7](M9.7-REPORT.md#real-third-party-verification). The original status below applies to the M4 trials.
 [Stage plan](M4.md) · [design](../ARCHITECTURE.md#m4-platform-ownership) ·
 [raw files and captures](../validation/m4/).
 
@@ -287,3 +287,12 @@ MFT_OWNERDRAW bit (0x100). No archive command was invoked.
 ## Follow-up, 2026-12-22
 
 The new adapter passed deterministic native drawing and real classic menu interaction. An independent MFT_OWNERDRAW provider remains BLOCKED. Aggregate ALPC port counts fell during the longer idle trial. See [M9.7 evidence](M9.7-REPORT.md).
+
+## Follow-up, 2026-12-26
+
+**PASS** for ContextMenuMaster v0.7 x64 on the production adapter.
+The [independent trial](M9.7-REPORT.md#real-third-party-verification) verified
+measurement, drawing, submenu interaction, cancellation and teardown at
+four DPIs in both themes. The original WinRAR bitmap result is unchanged.
+The separate Bandizip USER growth and aggregate thread observations
+remain provider-specific limitations.

@@ -54,9 +54,9 @@ The Windows adapter uses rusqlite 0.44.0 with bundled libsqlite3-sys
 0.41.0, statement caching and progress hooks. Both Rust bindings use MIT
 terms. The [SQLite engine](https://www.sqlite.org/copyright.html) reported
 3.55.0. Bundling fixes the engine and FTS5 availability without a separate
-SQLite DLL. The Windows release executable grew from 23,796,224 to
-31,267,328 bytes across Phase A, including archive codecs and UI. SQLite's
-isolated contribution was not measured.
+SQLite DLL. In the December 20–22 Phase A measurements the Windows release
+executable grew from 23,796,224 to 31,267,328 bytes, including archive codecs
+and UI. SQLite's isolated contribution was not measured.
 
 The index service owns the only writer and holds an exclusive profile
 lease. Commands have eight slots and the UI event queue has twelve.
@@ -82,15 +82,41 @@ literals of at least three characters use quoted trigram MATCH over the
 Rust-folded text and a rowid join. Short substrings use instr. Case-sensitive
 queries and globs without a usable prefix can scan. Bound parameters and
 final Rust matching keep SQL metacharacters out of the search grammar.
-See the [query plans and timings](validation/m9.6/fts.txt).
+See the [historical query plans and timings](validation/m9.6/fts.txt).
 
-The writer arms overlapped ReadDirectoryChangesW before a depth-first
-scan. Depth is limited to 128 and each transaction writes up to 512 rows.
+### Full scans
+
+The writer arms overlapped `ReadDirectoryChangesW` before a depth-first
+scan. It keeps up to 128 directory handles open without delete sharing.
+This can temporarily block a rename or deletion of an active folder,
+including during a pause. Before descent the worker checks the directory
+identity and reparse attributes and refreshes timestamps from that handle.
+Reparse entries remain leaves.
+
+On supported volumes, `FileIdBothDirectoryInfo` returns native names,
+file IDs, attributes, lengths and timestamps in 64 KiB buffers. Ordinary
+files with usable IDs need no separate open during enumeration. An unknown
+ID triggers an individual lookup. If the first request reports an unsupported
+operation, the worker can use `read_dir` and individual identity checks for
+that directory. A failed request partway through a listing ends the scan.
+
+The first transaction commits up to 512 entries in an unpublished generation.
+Later transactions commit up to 4,096 each with the same FULL synchronization.
+The worker checks for cancellation every 32 entries during enumeration,
+after each 512 inserts within a larger transaction and before publication.
+A blocking filesystem call or commit can delay cancellation. Pausing at
+a write checkpoint can keep a transaction open until resume or cancel. Cancelling
+during insertion rolls back the open transaction. Earlier committed batches
+remain unreachable and the previous generation stays on disk.
+
+### Incremental updates
+
 A cancelled or inaccessible scan cannot publish a partial generation as
 ready. The worker checks changes collected during construction before
 serving results. It polls every 160 ms while idle. Each 64 KiB notification
 buffer yields at most 128 path hints. The writer coalesces hints and reads
-current metadata. Renames, changed topology, ambiguous aliases, overflow
+current metadata. An incremental transaction checks up to 512 path components.
+Renames, changed topology, ambiguous aliases, overflow
 and malformed events trigger reconciliation. Unreachable generations are
 collected in groups of 1,024 rows. Scans and cleanup serialize on the writer,
 so another busy root can delay synchronization. A USN journal reader would

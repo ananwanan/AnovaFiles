@@ -34,9 +34,11 @@ released before OLE shutdown.
   and the selected command before subtracting the base. Sparse IDs are valid.
 * A borrowed HMENU tree is checked at each synchronous notification. A
   dynamic submenu can acquire new children while open. INITMENUPOPUP,
-  UNINITMENUPOPUP and MENUCHAR require an owned handle. DRAWITEM must be a
-  menu event on an owned handle. MEASUREITEM has no HMENU. Its ID, item data
-  and owner-draw or callback flag must match the current tree.
+  UNINITMENUPOPUP and MENUCHAR require an owned handle. DRAWITEM must name
+  an owned menu containing an item with the same command ID, opaque data and
+  either MFT_OWNERDRAW or a callback bitmap. MEASUREITEM omits the HMENU,
+  so the same item check searches the current tree. A stale draw after
+  replacement or a matching ID in another submenu cannot pass this check.
 * Use [HandleMenuMsg2](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-icontextmenu3-handlemenumsg2)
   when available and return its LRESULT only on S_OK. A version 2 provider
   receives supported notifications once and cannot supply MENUCHAR results.
@@ -65,3 +67,11 @@ by position with MIIM_FTYPE. Only MFT_OWNERDRAW qualifies, irrespective of
 an icon, bitmap or callback flag. The deterministic test provider is compiled
 only for tests. It is never registered. Do not install an extension or
 change handler registration on a user machine for this check.
+
+The [independent extension probe](validation/m9.7/provider.ps1) builds the
+unmodified x64 Shell handler from pinned ContextMenuMaster v0.7 sources.
+It activates the DLL through a manifest beside a private test executable.
+The production STA, popup and subclass code run there with a real GPUI
+owner window. The DLL is absent from the application and its distribution.
+This measures direct handler compatibility. The Shell's aggregate menu
+can include other providers with different behavior and resource costs.
