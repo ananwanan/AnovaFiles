@@ -184,7 +184,10 @@ unsafe extern "system" fn messages(
             } else if route.owns(msg, w, l) {
                 let handled = route.handler.dispatch(msg, w, l);
                 #[cfg(test)]
-                route.events.borrow_mut().push((msg, handled));
+                {
+                    route.events.borrow_mut().push((msg, handled));
+                    provider::observe(msg, w, l, handled);
+                }
                 if let Some(result) = handled {
                     return result;
                 }
@@ -413,3 +416,7 @@ mod fixture;
 #[cfg(test)]
 #[path = "inventory.rs"]
 mod inventory;
+
+#[cfg(test)]
+#[path = "provider.rs"]
+mod provider;

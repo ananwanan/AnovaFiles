@@ -199,6 +199,7 @@ def check(light):
             u.SetCursorPos(original.x, original.y)
 
 
-for theme in ((False,) if os.getenv("ANOVA_MENU_CYCLES") == "1" else (False, True)):
-    check(theme)
-print('PASS Escape, focus, original file contents and clean exit')
+if __name__ == "__main__":
+    for theme in ((False,) if os.getenv("ANOVA_MENU_CYCLES") == "1" else (False, True)):
+        check(theme)
+    print('PASS Escape, focus, original file contents and clean exit')

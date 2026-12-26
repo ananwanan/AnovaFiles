@@ -24,7 +24,7 @@ pub(super) fn sample(dir: &Path, names: &[&str]) -> io::Result<Target> {
     Ok(Target::Selection(selection.snapshot()))
 }
 
-fn bind(target: &Target, clsid: Option<&GUID>) -> Result<IContextMenu> {
+pub(super) fn bind(target: &Target, clsid: Option<&GUID>) -> Result<IContextMenu> {
     let Some(id) = clsid else {
         return target.bind(HWND::default());
     };
@@ -165,7 +165,7 @@ fn installed_shell_inventory() -> io::Result<()> {
     Ok(())
 }
 
-fn resources() -> Result<(u32, u32, u32)> {
+pub(super) fn resources() -> Result<(u32, u32, u32)> {
     // SAFETY: process pseudo-handle is borrowed. Only this test runs.
     unsafe {
         let p = GetCurrentProcess();
