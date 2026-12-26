@@ -129,6 +129,7 @@ fn disk_timings() {
             fs::write(&path, []).unwrap();
             selection.select(
                 Arc::new(FileEntry {
+                    identity: None,
                     id: EntryId(path),
                     name: name.into(),
                     kind: EntryKind::File,

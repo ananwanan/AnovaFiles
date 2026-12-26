@@ -123,6 +123,7 @@ mod tests {
         let path = Location("one".into());
         w.focused_mut().0.commit(Navigation::Open(path.clone()));
         let entry = std::sync::Arc::new(FileEntry {
+            identity: None,
             id: EntryId("one/item".into()),
             name: "item".into(),
             kind: EntryKind::File,

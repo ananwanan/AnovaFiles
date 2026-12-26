@@ -1,5 +1,7 @@
+mod advanced;
+mod create;
 use super::*;
-use crate::archive::{Member, probe_zip};
+use crate::archive::{Member, classic};
 use std::io::{Seek, SeekFrom};
 
 use native::{Mode, relative};
@@ -10,7 +12,7 @@ fn leaf(path: &Path) -> io::Result<&str> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| invalid("Unsupported ZIP filename"))?;
+        .ok_or_else(|| invalid("Unsupported archive filename"))?;
     name_ok(name)?;
     Ok(name)
 }
@@ -21,14 +23,20 @@ struct Layout {
     files: Vec<(usize, String, usize)>,
 }
 fn layout(rows: &[Member]) -> io::Result<Layout> {
+    layout_paths(rows.iter().map(|m| (m.ordinal, m.raw_name.as_ref())), 256)
+}
+fn layout_paths<'a>(
+    rows: impl Iterator<Item = (usize, &'a [u8])>,
+    directory_limit: usize,
+) -> io::Result<Layout> {
     use std::collections::{HashMap, HashSet};
     let mut paths = HashMap::new();
     let mut explicit = HashSet::new();
     let mut result = Layout::default();
-    for m in rows {
-        let raw = std::str::from_utf8(&m.raw_name).map_err(|_| invalid("Expected UTF-8"))?;
+    for (ordinal, bytes) in rows {
+        let raw = std::str::from_utf8(bytes).map_err(|_| invalid("Expected UTF-8"))?;
         if raw.encode_utf16().count() > 1024 {
-            return Err(invalid("ZIP path too long"));
+            return Err(invalid("Archive path too long"));
         }
         let mut parts = raw.strip_suffix('/').unwrap_or(raw).split('/').peekable();
         let mut parent = 0;
@@ -36,29 +44,29 @@ fn layout(rows: &[Member]) -> io::Result<Layout> {
         while let Some(name) = parts.next() {
             depth += 1;
             if depth > 32 {
-                return Err(invalid("ZIP depth limit"));
+                return Err(invalid("Archive depth limit"));
             }
             name_ok(name)?;
             let folder = parts.peek().is_some() || raw.ends_with('/');
             let key = (parent, name.to_uppercase());
             if parts.peek().is_none() && !explicit.insert(key.clone()) {
-                return Err(invalid("Duplicate ZIP path"));
+                return Err(invalid("Duplicate archive path"));
             }
             if let Some(&(previous, id)) = paths.get(&key) {
                 if previous != name || !folder || id == 0 {
-                    return Err(invalid("ZIP file, directory or case collision"));
+                    return Err(invalid("Archive file, directory or case collision"));
                 }
                 parent = id;
             } else if folder {
-                if result.directories.len() >= 256 {
-                    return Err(invalid("Too many ZIP directories"));
+                if result.directories.len() >= directory_limit {
+                    return Err(invalid("Too many archive directories"));
                 }
                 result.directories.push((parent, name.to_owned()));
                 parent = result.directories.len();
                 paths.insert(key, (name, parent));
             } else {
                 paths.insert(key, (name, 0));
-                result.files.push((parent, name.to_owned(), m.ordinal));
+                result.files.push((parent, name.to_owned(), ordinal));
             }
         }
     }
@@ -79,64 +87,7 @@ fn destination<'a>(
     Ok((path, handle))
 }
 fn catalog(task: &Task<'_>, file: &mut File) -> io::Result<Vec<Member>> {
-    let rows = probe_zip(&mut *file, || task.cancelled())
-        .map_err(|e| invalid(&format!("ZIP directory: {e:?}")))?;
-    if rows.is_empty() || rows.len() > 256 {
-        return Err(invalid("Expected 1-256 ZIP files"));
-    }
-
-    let mut total = 0;
-    let mut offset = 0;
-    for m in &rows {
-        let name = std::str::from_utf8(&m.raw_name).map_err(|_| invalid("Expected UTF-8"))?;
-        let directory = name.ends_with('/');
-        if (!m.utf8 && !name.is_ascii())
-            || m.extra
-            || m.flags & !0x800 != 0
-            || !matches!(m.method, 0 | 8)
-            || (directory && (!matches!(m.attributes >> 28, 0 | 4) || m.expanded != 0))
-            || (!directory && (!matches!(m.attributes >> 28, 0 | 8) || m.attributes & 0x10 != 0))
-            || m.attributes & 0x448 != 0
-        {
-            return Err(invalid("Duplicate, special or unsupported ZIP member"));
-        }
-        total += u64::from(m.expanded);
-        if total > JOB
-            || u64::from(m.expanded) > MEMBER
-            || u64::from(m.compressed) > MEMBER
-            || m.expanded > m.compressed.saturating_mul(100)
-            || (m.method == 0 && m.expanded != m.compressed)
-        {
-            return Err(invalid("ZIP size or ratio limit"));
-        }
-        if offset != u64::from(m.local) {
-            return Err(invalid("Non-contiguous ZIP"));
-        }
-        file.seek(SeekFrom::Start(offset))?;
-        let mut h = [0; 30];
-        file.read_exact(&mut h)?;
-        let mut raw = vec![0; name.len()];
-        file.read_exact(&mut raw)?;
-        if &h[..4] != b"PK\x03\x04"
-            || h[6..8] != m.flags.to_le_bytes()
-            || h[8..10] != m.method.to_le_bytes()
-            || h[14..18] != m.crc.to_le_bytes()
-            || h[18..22] != m.compressed.to_le_bytes()
-            || h[22..26] != m.expanded.to_le_bytes()
-            || h[26..30] != (name.len() as u32).to_le_bytes()
-            || raw != name.as_bytes()
-        {
-            return Err(invalid("Local ZIP header mismatch"));
-        }
-        offset += 30 + name.len() as u64 + u64::from(m.compressed);
-        if offset > u64::from(m.directory_offset) {
-            return Err(invalid("Overlapping ZIP data"));
-        }
-    }
-    if offset != u64::from(rows[0].directory_offset) {
-        return Err(invalid("Unsupported ZIP gap"));
-    }
-    Ok(rows)
+    classic::catalog(|| task.cancelled(), file)
 }
 fn stream(
     task: &mut Task<'_>,
@@ -176,55 +127,16 @@ fn decode(
     out: impl Write,
     progress: bool,
 ) -> io::Result<()> {
-    file.seek(SeekFrom::Start(
-        u64::from(m.local) + 30 + m.raw_name.len() as u64,
-    ))?;
-    let data = file.take(u64::from(m.compressed));
-    let size = u64::from(m.expanded);
-    let crc = if m.method == 0 {
-        stream(task, data, out, size, progress)?
-    } else {
-        use flate2::{Decompress, FlushDecompress, Status};
-        let mut decoder = Decompress::new(false);
-        let mut data = io::BufReader::new(data);
-        let mut hash = crc32fast::Hasher::new();
-        let mut buf = [0; 65536];
-        let mut out = out;
-        loop {
-            use io::BufRead;
-            task.check()?;
-            let (before, produced) = (decoder.total_in(), decoder.total_out());
-            let status = decoder
-                .decompress(data.fill_buf()?, &mut buf, FlushDecompress::None)
-                .map_err(io::Error::other)?;
-            let consumed = (decoder.total_in() - before) as usize;
-            data.consume(consumed);
-            let n = (decoder.total_out() - produced) as usize;
-            if decoder.total_out() > size {
-                return Err(invalid("Deflate exceeds expanded size"));
-            }
-            hash.update(&buf[..n]);
-            out.write_all(&buf[..n])?;
-            if progress {
-                task.result.progress.bytes += n as u64;
-                task.publish(false)
-            }
-            if status == Status::StreamEnd {
-                break;
-            }
-            if consumed + n == 0 {
-                return Err(invalid("Incomplete Deflate stream"));
-            }
+    let mut out = out;
+    classic::decode(file, m, |data| {
+        task.check()?;
+        out.write_all(data)?;
+        if progress {
+            task.result.progress.bytes += data.len() as u64;
+            task.publish(false);
         }
-        if decoder.total_in() != u64::from(m.compressed) || decoder.total_out() != size {
-            return Err(invalid("Deflate length mismatch"));
-        }
-        hash.finalize()
-    };
-    if crc != m.crc {
-        return Err(invalid("ZIP CRC mismatch"));
-    }
-    Ok(())
+        Ok(())
+    })
 }
 fn encode(task: &mut Task<'_>, sources: &mut [(String, File)], out: &mut File) -> io::Result<()> {
     let mut central = Vec::new();
@@ -451,6 +363,7 @@ fn staging_failure_or_late_collision_preserves_unrelated_files() {
     let mut selection = SelectionState::default();
     selection.select(
         Arc::new(FileEntry {
+            identity: None,
             id: EntryId(input.clone()),
             name: "source.zip".into(),
             kind: EntryKind::File,

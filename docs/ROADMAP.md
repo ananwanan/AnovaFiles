@@ -14,6 +14,10 @@ M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPO
 | M7 | Search | Cancellable recursive search, optional Everything, portable fallback and indexing |
 | M8 | Archives | ZIP/TAR/7z/RAR where supported, archive browsing, safe extraction, creation for supported formats |
 | M9 | Advanced tools | Batch rename, duplicate detection, checksums, disk usage analysis |
+| M9.6 | [Opt-in index](milestones/M9.6.md) | Persistent SQLite, reconciliation, query parity and recovery |
+| M9.7 | [Native menus](milestones/M9.7.md) | Native routing and a verified third-party owner-drawn item |
+| M9.8 | [Archives](milestones/M9.8.md) | Built-in 7z and RAR reads, 7z creation, passwords and volumes |
+| M9.9 | [Integration](milestones/M9.9.md) | Historical features, local checks and exact-revision Windows CI |
 | M10 | Release hardening | Million-entry benchmarks, recovery, accessibility, installers, security and stability regression |
 | M11 | Linux port | Native platform adapter, filesystem semantics, packaging and desktop integration |
 | M12 | macOS port | Native platform adapter, file associations, packaging and desktop integration |
@@ -22,8 +26,26 @@ M0 passed its mandatory checks as recorded in the [M0 report](milestones/M0-REPO
 
 M8 delivers classic ZIP browsing, bounded Store/Deflate extraction and
 Store creation on Windows. See [acceptance](milestones/M8-REPORT.md)
-for supported inputs, evidence and deferred checks. Other formats remain
-outside the supported set.
+for supported inputs, evidence and deferred checks. See M9.8 for subsequent formats.
+
+## Owner revision, 2026-12-20
+
+Phase A restores all three historical requirements. [Track the gate](validation/m9.9/progress.md).
+Complete M9.6 through M9.9 before opening Phase B. Any unresolved mandatory
+gate blocks M10, including a missing qualifying third-party menu.
+M10.1–M10.8 cover performance, resources, recovery, filesystem safety,
+accessibility, stability, Windows distribution and release acceptance in order.
+Linux work remains closed.
+
+### Windows validation, 2026-12-26
+
+The [consolidated M9 report](milestones/M9.9-REPORT.md) records the
+Windows acceptance matrix and exact-revision CI requirement for COMPLETE.
+ContextMenuMaster v0.7 supplied a genuine owner-drawn item. The Shell report
+records limits for other handlers. The paired 100,000-file measurements
+include disk usage, first publication and index rebuild.
+The [index](INDEXING.md), [Shell adapter](SHELL-INTEGRATION.md) and
+[archive capabilities](ARCHIVES.md) describe the implemented scope.
 
 ## Priority
 

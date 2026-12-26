@@ -179,6 +179,15 @@ impl Flush {
         }
     }
 }
+pub(crate) fn data_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("ANOVA_DATA_DIR") {
+        return Some(PathBuf::from(path)).filter(|p| p.is_absolute());
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("AnovaFiles"))
+}
 pub fn start() -> io::Result<(Store, Flush)> {
     let (load, initial) = async_channel::bounded(1);
     let (changes, saves) = async_channel::bounded(1);
@@ -186,14 +195,11 @@ pub fn start() -> io::Result<(Store, Flush)> {
     let task = thread::Builder::new()
         .name("anova-session".into())
         .spawn(move || {
-            let Some(root) = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-            else {
+            let Some(root) = data_directory() else {
                 let _ = load.try_send(Err(io::Error::other("LOCALAPPDATA unavailable")));
                 return;
             };
-            let path = root.join("AnovaFiles/session.json");
+            let path = root.join("session.json");
             let result = match read(&path) {
                 Ok(s) => Ok(Some(s)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),

@@ -42,6 +42,7 @@ pub struct Writes {
     owner: Option<isize>,
     pub zones: anova_fs::drops::Zones,
     native_busy: bool,
+    menus: anova_fs::interaction::MenuLane,
     pending: VecDeque<(TaskId, &'static str, Cancel, PaneId)>,
     pub clipboard: Option<ClipboardState>,
     pub clipboard_version: u32,
@@ -137,6 +138,7 @@ impl Writes {
             zones,
             owner,
             native_busy: false,
+            menus: Default::default(),
             notice,
             input,
             focus: cx.focus_handle(),
@@ -205,6 +207,12 @@ impl Shell {
             return false;
         }
         #[cfg(windows)]
+        if self.cancel_index_on_close() {
+            self.writes.notice = "Cancelling index. Close again after completion.".into();
+            cx.notify();
+            return false;
+        }
+        #[cfg(windows)]
         if self.tools.stop_for_close() {
             self.writes.notice = "Cancelling tools. Close again after completion.".into();
             cx.notify();
@@ -228,10 +236,13 @@ impl Shell {
         self.writes.conflict.is_some()
     }
     pub fn modal(&self) -> bool {
-        self.batch.active() || self.writes.prompt.is_some() || self.writes.conflict.is_some()
+        self.archive.active()
+            || self.batch.active()
+            || self.writes.prompt.is_some()
+            || self.writes.conflict.is_some()
     }
     pub fn submit(&mut self, label: &'static str, op: FileOperation, cx: &mut Context<Self>) {
-        if self.zip.active {
+        if self.zip.active && !matches!(op, FileOperation::Archive(_)) {
             return;
         }
 
@@ -275,6 +286,9 @@ impl Shell {
             }
             Message::Conflict(c) => {
                 self.batch.close(cx);
+                if self.archive.active() {
+                    self.archive.close(window, cx);
+                }
                 self.writes.prompt = None;
                 self.writes.notice = "Waiting for a conflict decision".into();
                 self.writes.conflict_id = Some(id);
@@ -327,6 +341,34 @@ impl Shell {
                         ))
                         .unwrap_or_else(|| progress(&r.progress, false))
                 );
+                if label == "Test archive" {
+                    let p = &r.progress;
+                    let unsupported = r
+                        .errors
+                        .iter()
+                        .filter(|e| e.source.kind() == std::io::ErrorKind::Unsupported)
+                        .count();
+                    let status = if r.state == TaskState::Completed {
+                        "Complete"
+                    } else {
+                        "Incomplete"
+                    };
+                    self.writes.details.push_front(format!(
+                        "#{} {status} · {} verified · {} failed · {} unsupported · {} skipped · {} unchecked",
+                        id.0, p.succeeded(), p.failed.saturating_sub(unsupported), unsupported,
+                        p.skipped, p.total.saturating_sub(p.items)
+                    ));
+                    self.writes.details.truncate(32);
+                }
+                if matches!(
+                    label,
+                    "Create 7z" | "Create RAR" | "Extract archive" | "Test archive"
+                ) && self.id == origin
+                    && !self.modal()
+                    && let Some(error) = r.errors.first()
+                {
+                    self.archive.operation_error(error, window, cx);
+                }
                 if let Some(b) = r.clipboard.take() {
                     self.writes.clipboard_version = r.clipboard_version;
                     let previous = self.writes.clipboard.take();
@@ -384,7 +426,7 @@ impl Shell {
         let Some(owner) = self.writes.owner else {
             return self.menu(point, window, cx);
         };
-        if self.writes.native_busy || self.selection.count() == 0 {
+        if self.writes.native_busy || self.modal() || self.zip.active {
             return;
         }
         if self.selection.count() > 2048 {
@@ -393,43 +435,55 @@ impl Shell {
         let selection = self.selection.snapshot().checked(self.results.is_some());
         let menu_selection = selection.clone();
         let count = self.selection.count();
+        let background = if count == 0 {
+            let Some(location) = self.history.current() else {
+                return self.menu(point, window, cx);
+            };
+            if self.pending.is_some() || self.source.is_none() || self.results.is_some() {
+                return self.menu(point, window, cx);
+            }
+            Some(location.0.clone())
+        } else {
+            None
+        };
         let origin = (self.id, self.generation);
         let scale = window.scale_factor();
         let (x, y) = (
             (f32::from(point.x) * scale).round() as i32,
             (f32::from(point.y) * scale).round() as i32,
         );
-        self.writes.native_busy = true;
-        let (tx, rx) = async_channel::bounded(1);
-        if std::thread::Builder::new()
-            .name("anova-menu".into())
-            .spawn(move || {
-                let _ = tx.send_blocking(
-                    anova_fs::interaction::menu(owner, x, y, menu_selection)
-                        .map_err(|e| e.to_string()),
-                );
-            })
-            .is_err()
-        {
-            self.writes.native_busy = false;
+        let Ok(rx) = self
+            .writes
+            .menus
+            .request(owner, x, y, menu_selection, background)
+        else {
             return self.menu(point, window, cx);
-        }
+        };
+        self.writes.native_busy = true;
         cx.spawn_in(window, async move |shell, cx| {
             let result = rx.recv().await;
             let _ = cx.update(|w, cx| {
                 shell.update(cx, |this, cx| {
                     this.writes.native_busy = false;
-                    if (this.id, this.generation) != origin || this.modal() {
+                    use anova_fs::interaction::MenuOutcome;
+                    if matches!(result, Ok(Ok(MenuOutcome::Finished | MenuOutcome::Changed))) {
+                        // Refresh only the original generation, even if focus
+                        // moved to the other side during native tracking.
+                        if let Some(side) = this.workspace.current().panes.iter().position(|p| {
+                            (p.id, p.generation) == origin && !p.zip.active && p.pending.is_none()
+                        }) {
+                            if matches!(result, Ok(Ok(MenuOutcome::Changed))) {
+                                this.writes.notice = "Selection changed. Command cancelled.".into();
+                            }
+                            this.open(side, Navigation::Refresh, cx);
+                        }
                         return;
                     }
-                    use anova_fs::interaction::MenuOutcome;
+                    if (this.id, this.generation) != origin || this.modal() || this.zip.active {
+                        return;
+                    }
                     match result {
                         Ok(Ok(MenuOutcome::Dismissed)) => {}
-                        Ok(Ok(MenuOutcome::Finished)) => {
-                            if this.results.is_some() {
-                                this.navigate(Navigation::Refresh, cx)
-                            }
-                        }
                         Ok(Ok(MenuOutcome::ConfirmRecycle)) => {
                             if this.pending.is_some() || this.source.is_none() {
                                 this.writes.notice = "Wait for the folder to load".into();
@@ -491,12 +545,6 @@ impl Shell {
         cx.notify()
     }
     pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(label) =
-            crate::batch::local_command(label, self.zip.active, self.selection.count())
-        else {
-            return;
-        };
-
         if let Some(c) = self.writes.conflict.as_ref() {
             use ConflictResolution::*;
             let resolution = match label {
@@ -520,6 +568,26 @@ impl Shell {
             cx.notify();
             return;
         }
+        let task_control = matches!(
+            label,
+            "Tasks"
+                | "Next"
+                | "Previous"
+                | "Pause"
+                | "Resume"
+                | "Stop"
+                | "Remove"
+                | "Clear history"
+                | "Cancel task"
+                | "Cancel scan"
+        );
+        let Some(label) = crate::batch::local_command(
+            label,
+            self.zip.active && !task_control,
+            self.selection.count(),
+        ) else {
+            return;
+        };
         if matches!(label, "Create file" | "Create folder" | "Save") {
             let name = self.writes.input.read(cx).value().to_string();
             self.accept_name(name, label == "Create folder", window, cx);
@@ -587,6 +655,7 @@ impl Shell {
                     self.submit(label, FileOperation::Delete(snapshot, mode), cx)
                 }
             }
+            "Archives" => self.create_archive(window, cx),
             "Create ZIP" | "Extract ZIP" => {
                 if self
                     .selection
@@ -668,6 +737,7 @@ impl Shell {
             "Copy across" | "Move across" => {
                 let tab = self.workspace.current();
                 if let Some(other) = tab.panes.get(1 - tab.side)
+                    && !other.zip.active
                     && other.pending.is_none()
                     && !matches!(other.load, LoadState::Failed(_))
                     && let Some(dest) = other.history.current()
@@ -809,6 +879,10 @@ impl Shell {
             .h(px(144.))
             .px(Tokens::GUTTER);
         #[cfg(windows)]
+        if let Some(row) = self.index_task(t, cx) {
+            list = list.child(row);
+        }
+        #[cfg(windows)]
         if !self.tools.status.is_empty() {
             list = list.child(
                 div()
@@ -845,10 +919,12 @@ impl Shell {
             ));
         } else {
             head = head.child(command_button("Clear history", t, cx));
-            if self.batch.undo.is_some() {
+            if self.batch.undo.is_some() && !self.zip.active {
                 head = head.child(command_button("Undo batch", t, cx));
             }
-            if let Some(spec) = w.retries.front() {
+            if let Some(spec) = w.retries.front()
+                && !self.zip.active
+            {
                 head = head.child(command_button("Retry", t, cx)).child(
                     div().flex_1().truncate().child(format!(
                         "Copy {} -> {}",

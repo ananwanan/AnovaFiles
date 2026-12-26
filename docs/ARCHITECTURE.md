@@ -57,7 +57,7 @@ Use windows-rs with target-specific modules. Candidate APIs: IFileOperation, ISh
 - Rust edition 2024; GPUI with compatible upstream GPUI Kit/gpui-component or direct GPUI if needed. Verify package names, version compatibility, licenses and Windows build before adopting.
 - std::fs, windows-rs, notify, GPUI executor and bounded background worker pools.
 - serde/TOML for configuration, rusqlite for indexed/persistent data when necessary, tracing for diagnostics, crossbeam/parking_lot only where justified.
-- image for image previews; libarchive for archive support (evaluate native packaging and optional reuse of AnAnArchiver); Everything SDK as optional Windows search provider with portable fallback.
+- image for image previews; dedicated ZIP, sevenz-rust2 and unrar-rs archive adapters (see M9.8); Everything SDK as optional Windows search provider with portable fallback.
 - BLAKE3/SHA-256 for checksums; Fluent for localization; WiX/NSIS for installers; GitHub Actions for CI.
 - Use a compatible pinned Rust toolchain, committed lockfile and reproducible scripts. Do not add all candidates in M0.
 
@@ -214,12 +214,27 @@ matches, or clears a completed cut. No virtual descriptors or delayed file
 rendering. Treat source paths as untrusted. Names can still be replaced
 between enumeration and operation. Clipboard access can fail under contention.
 
-Classic menus use an owned temporary popup HWND on a separate STA, screen
+[Classic menus](SHELL-INTEGRATION.md) reuse one bounded STA per window.
+Each invocation has an owned temporary popup HWND, screen
 coordinates converted from GPUI pixels and a scoped subclass for IContextMenu2
 and IContextMenu3 messages. The canonical Delete verb opens the app's Recycle Bin
 confirmation with the selection captured when the menu opened. Selection above 2,048 uses app commands.
 Shell extensions are arbitrary in-process code. They have no isolation,
 cancellation deadline or general M2 safety guarantees.
+
+Before forwarding a measure or draw notification, the subclass checks the
+live menu item ID, opaque item data and either `MFT_OWNERDRAW` or a callback
+bitmap. Measurement searches the owned menu tree because Windows omits the
+menu handle. Drawing also requires that the supplied handle belongs to the
+current popup and that the matching item still exists in that specific menu.
+
+The [independent provider probe](validation/m9.7/provider.ps1) builds
+ContextMenuMaster from pinned upstream sources. A registration-free COM
+manifest activates the extension only in a separate test process. The probe
+uses an AnovaFiles window as owner and exercises the native popup adapter.
+It checks the owner-draw flag, returned dimensions, pixels in the text area,
+submenu navigation, cancellation, focus, handle lifetimes and the provider's
+`DllCanUnloadNow` response. The extension is confined to the test directory.
 
 The existing browsing lanes arm nonrecursive FindFirstChangeNotificationW
 before enumeration. A signal invalidates the whole view, so individual
@@ -397,15 +412,47 @@ argument to a file operation. Every subtree still needs live enumeration,
 including those omitted by the index. The same filters and budgets apply.
 This hybrid cannot guarantee a speedup or instant indexed results.
 
-SQLite was evaluated and deferred. This workload needs streaming current
-metadata even where an index omits files. A private path database adds
-retention, migration, rebuild, watcher overflow and crash recovery costs.
-Flat, warm, single-query measurements do not establish a benefit for
-repeated searches on cold, nested roots. Before adding a store, compare
-such workloads and test bounded transactions, explicit roots, disclosure,
-removal and a durable dirty marker that forces recovery after interruption.
-There is no index file or background indexing. Roadmap index acceptance
-remains open.
+### M9.6 persistent filename search
+
+M7 deferred a private catalog because it adds retention, migration and
+reconciliation costs. [The local index](INDEXING.md) now runs on a
+dedicated writer with an exclusive lease, versioned SQLite WAL generations
+and a recursive Windows watcher per enabled root. A query runs on the
+existing search lane against an independent transaction. Candidate lookup
+uses B-trees or trigram postings. Both providers share the final matcher
+and the same bounded result stream. The optional FileEntry identity supplements
+the native path for checked operations. Root availability, publication state
+and selection validation are independent checks.
+
+The writer enumerates each open directory with `FileIdBothDirectoryInfo`.
+Each of at most 128 active directories has a handle opened without delete
+sharing and up to 64 KiB of aligned record storage. The reader validates
+record extents, alignment and counted UTF-16 names. Regular files usually
+supply their identity and metadata directly in the batch. Unusable file
+IDs trigger individual lookups. Before descending, the writer checks the
+child handle's type and identity and refreshes directory metadata. Reparse
+points remain leaves. An unsupported first query can fall back to
+`read_dir`. A later failure stops the scan to avoid mixing two listings.
+
+The first transaction commits up to 512 entries. Subsequent transactions
+write up to 4,096 entries with WAL synchronization set to FULL. The worker
+checks cancellation every 32 entries during traversal and every 512 inserts
+within a large transaction. Cancellation rolls back any open transaction.
+Committed batches remain private to a pending generation until the scan
+finishes and the root identity is checked again. The service checks pending
+watcher changes before serving the new generation as ready.
+
+## M9.8 archive extension
+
+[Archive adapters](ARCHIVES.md) retain M8 browsing and strict ZIP writes.
+The browser also accepts 7z, RAR4 and RAR5 catalogs and holds identities
+for all volumes. It maps selections to snapshot ordinals and supports
+bounded in-memory Quick Look. Test, advanced creation and extraction are
+immutable M5 jobs. They reopen and revalidate the sources. Staged bytes
+and handle-relative publication keep codec code separate from destination
+authorization. These commands can use pinned existing destination folders
+and explicit conflict decisions. The M8 shortcut rules below apply to
+the original ZIP operations. Physical session locations remain authoritative.
 
 ## M8.1 ZIP browsing
 
@@ -435,7 +482,7 @@ after indexing and about every two seconds thereafter. Detection clears
 the listing and selection. Polling has a race window. In-place edits
 preserving length and timestamps, delayed timestamp updates and weak
 filesystem IDs can escape detection. No payload hashes or integrity
-checks are performed. These snapshots cannot authorize extraction.
+checks are performed during classic ZIP listing. These snapshots cannot authorize extraction.
 
 ## M8 ZIP writes
 
@@ -522,14 +569,30 @@ file ID and timestamp snapshots and a 256 KiB streaming buffer. The
 scanner reuses a pinned parent chain across sibling lookups. It validates
 components without path-based probes through untrusted ancestors.
 Directory IDs prevent cycles. A job accepts up to one million entries
-and one million digest rows. Manifest verification pins the selected
-manifest directory and accepts up to 8 MiB and 100,000 lines.
+and one million digest rows.
+
+For checksum, duplicate and disk usage scans, the traversal worker reads
+ahead up to 128 consecutive sibling files while collecting the first 128
+rows and up to 512 thereafter. Batches of 64 or more start up to four
+inspection threads, reused for that walk. Each has one request slot and one
+reply slot. They share the pinned parent chain, inspect individual leaves
+by handle and return metadata or per-file errors in submission order.
+`FileBasicInfo` supplies attributes and timestamps. `FileStandardInfo`
+supplies length, link count and allocation when available. The traversal
+worker discards pending replies before inserting children if a file has
+become a directory. Before listing a folder it compares the pinned directory
+ID with the inspected ID to reject replacements. A broken worker channel
+aborts the walk. Cancellation is checked between files and after draining a
+batch. The walk joins its threads off the UI thread.
+Later reads and mutations revalidate the selected objects.
+
+Manifest verification pins the selected manifest directory and accepts up
+to 8 MiB and 100,000 lines.
 Hashing uses RustCrypto, crc32fast and BLAKE3. Cancellation between
 chunks leaves unprocessed checksum rows explicitly cancelled.
 CSV, JSON and relative BSD reports are written incrementally.
 
-Duplicate
-detection drops unique sizes, hashes candidates with SHA256 and partitions
+Duplicate detection drops unique sizes, hashes candidates with SHA256 and partitions
 each bucket by comparing bytes to representatives. Hard-link aliases are
 excluded. Review and execution compare again and hold the retained file
 open across the Shell recycling request. The target opens for read and delete without write or delete sharing.
@@ -540,7 +603,8 @@ The original path is never handed to Shell. A hostile same-user process
 with access to the stage can still race a path-based Shell API. There is
 no permanent fallback. Failed restoration never replaces a competing file.
 
-Directory totals aggregate in reverse traversal order. Logical bytes count
+Directory totals aggregate in reverse traversal order. A hash map resolves
+parent row positions by native path. Logical bytes count
 each name. The first ordered path for a physical ID gets its reported
 FileStandardInfo allocation. Sparse and compressed files use the
 FileCompressionInfo byte count. Folder totals carry a count of
@@ -556,7 +620,7 @@ A GPUI background job owns scan work. A second scan can replace one
 running scan. The old generation is cancelled and its status and result
 are rejected using the identity of the shared cancellation token. A one-slot channel
 coalesces status and an atomic flag requests cancellation. Hide resumes
-the same session on reopen. At most two workers may overlap during replacement. Progress
+the same session on reopen. At most two scan jobs may overlap during replacement. Progress
 events carry up to 64 rows, including active ancestors during disk scans,
 with one pending batch. The worker owns filtering, map ranking and report
 generation. The shell holds a shared immutable scope for F5 replay.

@@ -1,0 +1,38 @@
+a5bcfda Windows x64 Release at 120 DPI, dark GPUI profile
+Shift+F10, Escape on one file for 64 cycles, 120 s idle, 32 more cycles, 660 s idle.
+app and workfolders count active thread start addresses mapped to anova-app.exe
+and WorkFoldersShell.dll in PSS thread snapshots. Start addresses alone do not
+establish cause. Private memory in bytes. Counts are successive samples.
+initial handles 1016 ALPC 16 GDI 138 USER 67 threads 58 private 189136896 app 11 workfolders 0
+cycle 8 handles 1272 ALPC 35 GDI 177 USER 90 threads 73 private 194416640 app 12 workfolders 8
+cycle 16 handles 1282 ALPC 43 GDI 177 USER 91 threads 81 private 194449408 app 12 workfolders 16
+cycle 24 handles 1296 ALPC 51 GDI 177 USER 92 threads 90 private 196149248 app 12 workfolders 24
+cycle 32 handles 1301 ALPC 58 GDI 177 USER 92 threads 97 private 196587520 app 12 workfolders 32
+cycle 40 handles 1290 ALPC 66 GDI 177 USER 90 threads 103 private 196792320 app 12 workfolders 40
+cycle 48 handles 1298 ALPC 74 GDI 177 USER 90 threads 111 private 197226496 app 12 workfolders 48
+cycle 56 handles 1306 ALPC 82 GDI 177 USER 90 threads 119 private 197603328 app 12 workfolders 56
+cycle 64 handles 1311 ALPC 89 GDI 177 USER 90 threads 127 private 197947392 app 12 workfolders 64
+idle 15s handles 1312 ALPC 88 GDI 177 USER 90 threads 127 private 198279168 app 12 workfolders 64
+idle 30s handles 1303 ALPC 87 GDI 177 USER 89 threads 126 private 198262784 app 12 workfolders 64
+idle 45s handles 1303 ALPC 87 GDI 177 USER 89 threads 126 private 198262784 app 12 workfolders 64
+idle 60s handles 1300 ALPC 86 GDI 177 USER 89 threads 123 private 198160384 app 12 workfolders 64
+idle 75s handles 1266 ALPC 86 GDI 177 USER 84 threads 116 private 197873664 app 12 workfolders 64
+idle 90s handles 1270 ALPC 86 GDI 177 USER 85 threads 117 private 197906432 app 12 workfolders 64
+idle 105s handles 1270 ALPC 84 GDI 177 USER 85 threads 118 private 197943296 app 12 workfolders 64
+idle 120s handles 1266 ALPC 84 GDI 177 USER 85 threads 116 private 197873664 app 12 workfolders 64
+second 8 handles 1236 ALPC 34 GDI 177 USER 87 threads 129 private 198377472 app 12 workfolders 72
+second 16 handles 1244 ALPC 42 GDI 177 USER 87 threads 137 private 198725632 app 12 workfolders 80
+second 24 handles 1252 ALPC 50 GDI 177 USER 87 threads 145 private 199008256 app 12 workfolders 88
+second 32 handles 1260 ALPC 58 GDI 177 USER 87 threads 153 private 199241728 app 12 workfolders 96
+final 60s handles 1245 ALPC 53 GDI 177 USER 86 threads 149 private 199090176 app 12 workfolders 96
+final 120s handles 1236 ALPC 42 GDI 177 USER 86 threads 150 private 199122944 app 12 workfolders 96
+final 180s handles 1215 ALPC 19 GDI 177 USER 86 threads 151 private 199159808 app 12 workfolders 96
+final 240s handles 1203 ALPC 15 GDI 177 USER 86 threads 149 private 199077888 app 12 workfolders 96
+final 300s handles 1195 ALPC 15 GDI 177 USER 85 threads 147 private 199008256 app 12 workfolders 96
+final 360s handles 1189 ALPC 15 GDI 177 USER 84 threads 146 private 198971392 app 12 workfolders 96
+final 420s handles 1193 ALPC 15 GDI 177 USER 85 threads 148 private 199041024 app 12 workfolders 96
+final 480s handles 1183 ALPC 15 GDI 177 USER 84 threads 145 private 198934528 app 12 workfolders 96
+final 540s handles 1183 ALPC 15 GDI 177 USER 84 threads 145 private 198934528 app 12 workfolders 96
+final 600s handles 1183 ALPC 15 GDI 177 USER 84 threads 145 private 198934528 app 12 workfolders 96
+final 660s handles 1179 ALPC 15 GDI 177 USER 82 threads 145 private 198983680 app 12 workfolders 96
+PASS Escape, focus, original file contents and clean exit

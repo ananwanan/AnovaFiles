@@ -8,7 +8,12 @@ use gpui_component::{
 };
 use std::{path::PathBuf, time::SystemTime};
 
+#[cfg(windows)]
+mod manager;
 pub struct Form {
+    #[cfg(windows)]
+    index: manager::Manager,
+    strategy: Strategy,
     fields: [Entity<InputState>; 7],
     pub owner: Option<PaneId>,
     lane: Result<Lane, String>,
@@ -55,7 +60,11 @@ impl Form {
                 }
             })
         });
-        let lane = Lane::spawn(anova_fs::recursive::Recursive)
+        #[cfg(windows)]
+        let (index, lane) = manager::Manager::start(w, cx);
+        #[cfg(not(windows))]
+        let lane = Lane::spawn(anova_fs::recursive::Recursive);
+        let lane = lane
             .map(|(lane, events)| {
                 cx.spawn_in(w, async move |shell, cx| {
                     while let Ok(update) = events.recv().await {
@@ -75,6 +84,9 @@ impl Form {
             })
             .map_err(|e| e.to_string());
         Self {
+            #[cfg(windows)]
+            index,
+            strategy: Strategy::Automatic,
             fields,
             owner: None,
             lane,
@@ -130,6 +142,7 @@ impl Form {
             },
             pattern,
             options: SearchOptions {
+                strategy: self.strategy,
                 case_sensitive: self.case,
                 wildcard: self.glob,
                 hidden,
@@ -207,6 +220,9 @@ impl Shell {
                             "Complete"
                         }
                         .to_string();
+                        if !v.source.is_empty() {
+                            label.push_str(&format!(" · {}", v.source));
+                        }
                         if let Some(e) = v.first_error {
                             label.push_str(&format!(" · Errors: {} · {e}", v.progress.errors))
                         }
@@ -342,6 +358,19 @@ impl Shell {
                 cx,
             ),
             "Tree" | "Folder only" => self.find.recursive = !self.find.recursive,
+            "Auto" | "SQLite" | "Recursive" | "Everything" => {
+                self.find.strategy = match self.find.strategy {
+                    Strategy::Automatic => Strategy::Index,
+                    Strategy::Index => Strategy::Recursive,
+                    Strategy::Recursive => Strategy::Everything,
+                    Strategy::Everything => Strategy::Automatic,
+                }
+            }
+            #[cfg(windows)]
+            "Index" => {
+                self.find.index.open = !self.find.index.open;
+                self.find.index.confirm = None;
+            }
             "Case" => self.find.case = !self.find.case,
             "Glob" => self.find.glob = !self.find.glob,
             "All" | "Files" | "Folders" => {
@@ -416,9 +445,28 @@ impl Shell {
                             f.notice.clone()
                         },
                     ))
+                    .child(btn(
+                        match f.strategy {
+                            Strategy::Automatic => "Auto",
+                            Strategy::Index => "SQLite",
+                            Strategy::Recursive => "Recursive",
+                            Strategy::Everything => "Everything",
+                        },
+                        f.strategy != Strategy::Automatic,
+                    ))
+                    .map(|d| {
+                        #[cfg(windows)]
+                        let d = d.child(btn("Index", f.index.open));
+                        d
+                    })
                     .child(btn("Locate", false))
                     .child(btn("Copy paths", false)),
             )
+            .map(|d| {
+                #[cfg(windows)]
+                let d = d.when(f.index.open, |d| d.child(self.index_panel(t, cx)));
+                d
+            })
     }
 }
 use gpui::Focusable;

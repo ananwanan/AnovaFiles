@@ -1,0 +1,63 @@
+8a81026 Windows x64 2026-12-26
+
+m9.7-desktop
+DPI 120 dark
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+DPI 120 light
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+PASS Escape, focus, original file contents and clean exit
+
+m9.6-desktop
+DPI 120 client pixels 1500 1000
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [113418240, 50, 716]
+
+m9.8-split
+side 0 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit
+side 1 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit
+
+m9.9-restart
+Interrupted initial scan ('scanning', 0, 512)
+Restart and unpublished generation cleanup ('ready', 6001, 6002)
+Stopped during extraction staging
+Restart preserved one incomplete stage without publishing or retrying
+Closing the originating tab preserved the job and verified 256 MiB
+PASS all test-owned fixtures and cleanup
+
+integration
+test cross_volume_and_shell_recycle_converge ... ok
+test indexed_seven_zip_create_open_extract_move_and_independent_cancellation ... ok
+test indexed_zip_extraction_converges_without_manual_refresh ... ok
+test watch_case_rename_attributes_offline_changes_and_multiple_roots ... watch_create_visible_ms 175.51
+ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.47s
+
+native_owner_draw
+dispatch [(279, Some(LRESULT(1))), (44, Some(LRESULT(1))), (43, Some(LRESULT(1))), (293, Some(LRESULT(1)))]
+test windows::interaction::popup::fixture::native_owner_draw ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 0.77s
+
+shell_menu_cycles
+test windows::interaction::popup::inventory::shell_menu_cycles ... CYCLE 8 fresh=false gdi=81 user=23 handles=699
+CYCLE 16 fresh=false gdi=81 user=23 handles=713
+CYCLE 24 fresh=false gdi=81 user=23 handles=721
+CYCLE 32 fresh=false gdi=81 user=23 handles=729
+CYCLE 40 fresh=false gdi=81 user=23 handles=737
+CYCLE 48 fresh=false gdi=81 user=23 handles=745
+CYCLE 56 fresh=false gdi=81 user=23 handles=753
+CYCLE 64 fresh=false gdi=81 user=23 handles=761
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 24.62s

@@ -112,6 +112,7 @@ impl Shell {
             tools: crate::tools::Tools::new(window, cx),
             batch: crate::batch::Editor::new(window, cx),
             writes: crate::commands::Writes::new(window, cx),
+            archive: crate::zip::Dialog::new(window, cx),
             theme: ThemeMode::Dark,
             places_notice: None,
             preview: crate::preview::Panel::new(window, cx),
@@ -266,7 +267,7 @@ impl crate::Pane {
             return;
         }
         if matches!(navigation, Navigation::Open(_) | Navigation::Back) {
-            self.zip = Default::default();
+            self.zip.retire(cx);
         }
         let Some(location) = self.history.target(&navigation).cloned() else {
             return;
@@ -483,6 +484,7 @@ impl crate::Pane {
         });
         if let Some(path) = self.select.take()
             && let Some(index) = view.indexes.get(&anova_core::FileEntry {
+                identity: None,
                 id: anova_core::EntryId(path),
                 name: Default::default(),
                 kind: anova_core::EntryKind::Other,

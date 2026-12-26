@@ -1,5 +1,6 @@
 pub mod batch;
 mod native;
+pub(crate) use native::local;
 mod zip_job;
 use super::{tasks::Task, windows};
 use anova_core::*;
@@ -125,9 +126,11 @@ fn stamp(p: &Path) -> io::Result<Stamp> {
         modified: m.modified()?,
     })
 }
-pub(crate) fn check_hit(entry: &FileEntry) -> io::Result<()> {
+/// Revalidate a selected search result on a worker before using its path.
+pub fn check_hit(entry: &FileEntry) -> io::Result<()> {
     let current = stamp(&entry.id.0)?;
-    if entry.kind.is_directory() != current.dir
+    if entry.identity.is_some_and(|id| id != current.id)
+        || entry.kind.is_directory() != current.dir
         || entry.size.is_some_and(|n| n != current.len)
         || entry.modified != Some(current.modified)
     {
@@ -192,6 +195,7 @@ impl Task<'_> {
             .map_err(|e| OperationError::new("Start", None, e))?;
         self.result.progress.total = 1;
         match op {
+            Archive(job) => return self.archive_job(*job),
             BatchRename(plan) => return self.batch_rename(&plan),
             PackZip(snapshot) => return self.zip_job(snapshot, false),
             UnpackZip(snapshot) => return self.zip_job(snapshot, true),

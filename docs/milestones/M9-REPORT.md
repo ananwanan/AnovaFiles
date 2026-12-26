@@ -1,5 +1,19 @@
 # M9 Advanced Tools | Windows acceptance
 
+## M9.1 through M9.9
+
+See the [consolidated release-build checks and exit criteria](M9.9-REPORT.md)
+for the current Windows development branch. The opt-in SQLite index,
+classic Shell menu checks and additional archive formats extend the
+original scope below. The [100,000-file comparison](../validation/m9.9/paired.txt)
+covers disk usage and persistent indexing on identical input. The newer
+scanner also tests a pinned directory against same-name replacement,
+ordered parallel inspection, hard links, overlapping roots and per-file
+errors. The limits on resident rows, Shell recycling and interrupted jobs
+still apply.
+
+## Original advanced tools delivery
+
 2026-12-20, Windows x64 MSVC, branch **feat/m9-complete**. The default
 branch remained at [9787ab5](https://github.com/ananwanan/AnovaFiles/pull/14),
 the M9.1 merge. Work resumed on the existing branch at b4c6d00. The
@@ -463,3 +477,10 @@ foreach ($env:M9_EXTRA in 'preview','replace','manifest','large') { python docs/
   working set was 168255488 bytes in this trial. The trial does not measure
   cancellation latency. An earlier task center trial showed live hashing,
   cancellation from Ctrl+J and Cancelled on reopening.
+
+## 2026-12-20 hosted follow-up
+
+PASS for merge ab37d2af79eaea8d79e84f56f441d22e18275a504f69924753a095058f083cb8.
+[Windows push run 50623707319](https://github.com/ananwanan/AnovaFiles/actions/runs/50623707319)
+completed successfully. The merge tree matches 176f629. This resolves the
+hosted check left open at capture for M9. Recheck Phase A independently.

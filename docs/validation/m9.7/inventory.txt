@@ -1,0 +1,90 @@
+Aggregate Shell bindings on x64
+CHECK file root=26 root/6=7 root/6/6=14 root/10=8 root/12=2 root/17=1 bitmaps=13 owner_draw=0
+CHECK multiple root=31 root/5=3 root/9=3 root/13=7 root/13/6=14 root/18=2 root/22=5 bitmaps=25 owner_draw=0
+CHECK directory root=36 root/4=3 root/16=7 root/16/6=14 root/21=2 root/23=4 root/27=5 bitmaps=30 owner_draw=0
+CHECK mixed root=29 root/3=3 root/12=7 root/12/6=14 root/17=2 root/20=5 bitmaps=23 owner_draw=0
+CHECK zip root=31 root/2=3 root/5=3 root/11=13 root/11/1=7 root/11/12=14 root/15=7 root/17=2 root/22=5 bitmaps=28 owner_draw=0
+CHECK mp3 root=33 root/5=3 root/9=3 root/13=7 root/13/6=14 root/17=8 root/19=2 root/24=5 bitmaps=31 owner_draw=0
+CHECK png root=40 root/8=3 root/12=3 root/20=7 root/20/6=14 root/24=7 root/26=2 root/31=5 bitmaps=33 owner_draw=0
+CHECK exe root=33 root/4=3 root/8=3 root/14=13 root/14/1=7 root/14/12=14 root/19=2 root/24=5 bitmaps=25 owner_draw=0
+CHECK dwg root=34 root/2=3 root/6=3 root/10=13 root/10/1=7 root/10/12=14 root/18=5 root/20=2 root/25=5 bitmaps=27 owner_draw=0
+CHECK background root=11 root/6=0 root/8=16 bitmaps=20 owner_draw=0
+TOTAL provider=None inspected=10 owner_draw=0
+x64 7-zip.dll 26.06 {23170f69-40c1-278a-1000-000100020000}
+CHECK file root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK multiple root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK directory root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK mixed root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK zip root=1 root/0=13 root/0/1=7 root/0/12=14 bitmaps=0 owner_draw=0
+CHECK mp3 root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK png root=1 root/0=7 root/0/6=14 bitmaps=0 owner_draw=0
+CHECK exe root=1 root/0=13 root/0/1=7 root/0/12=14 bitmaps=0 owner_draw=0
+CHECK dwg root=1 root/0=13 root/0/1=7 root/0/12=14 bitmaps=0 owner_draw=0
+TOTAL provider=Some(23170F69-40C1-278A-1000-000100020000) inspected=9 owner_draw=0
+BLOCKED b41db860-64e4-11d2-9906-e49fadc173ca has no x64 in-process registration
+x64 HRShell.dll 6,0,0,0 {18a3e590-f219-4105-9079-93dafa51b9d6}
+CHECK file root=1 bitmaps=1 owner_draw=0
+CHECK multiple root=1 bitmaps=1 owner_draw=0
+CHECK directory root=1 bitmaps=1 owner_draw=0
+CHECK mixed root=1 bitmaps=1 owner_draw=0
+CHECK zip root=1 bitmaps=1 owner_draw=0
+CHECK mp3 root=1 bitmaps=1 owner_draw=0
+CHECK png root=1 bitmaps=1 owner_draw=0
+CHECK exe root=1 bitmaps=1 owner_draw=0
+CHECK dwg root=1 bitmaps=1 owner_draw=0
+TOTAL provider=Some(18A3E590-F219-4105-9079-93DAFA51B9D6) inspected=9 owner_draw=0
+x64 HrShredShell.dll 6.0.0.0 {9f012318-caa5-402c-9bf6-28eb36f61496}
+CHECK file root=2 bitmaps=2 owner_draw=0
+CHECK multiple root=2 bitmaps=2 owner_draw=0
+CHECK directory root=2 bitmaps=2 owner_draw=0
+CHECK mixed root=2 bitmaps=2 owner_draw=0
+CHECK zip root=2 bitmaps=2 owner_draw=0
+CHECK mp3 root=2 bitmaps=2 owner_draw=0
+CHECK png root=2 bitmaps=2 owner_draw=0
+CHECK exe root=2 bitmaps=2 owner_draw=0
+CHECK dwg root=2 bitmaps=2 owner_draw=0
+TOTAL provider=Some(9F012318-CAA5-402C-9BF6-28EB36F61496) inspected=9 owner_draw=0
+x64 AcShellExtension.dll 24.3.61.0.0 {2e7a2c6c-b938-40a4-ba1c-c7ec982dc202}
+BLOCKED file no usable menu (HRESULT(0x80004005))
+BLOCKED multiple no usable menu (HRESULT(0x80004005))
+BLOCKED directory no usable menu (HRESULT(0x80004005))
+BLOCKED mixed no usable menu (HRESULT(0x80004005))
+BLOCKED zip no usable menu (HRESULT(0x80004005))
+BLOCKED mp3 no usable menu (HRESULT(0x80004005))
+BLOCKED png no usable menu (HRESULT(0x80004005))
+BLOCKED exe no usable menu (HRESULT(0x80004005))
+CHECK dwg root=4 bitmaps=0 owner_draw=0
+TOTAL provider=Some(2E7A2C6C-B938-40A4-BA1C-C7EC982DC202) inspected=1 owner_draw=0
+x64 biz_shellext64.dll 1.0.0.3469 {85212cfd-77ed-4add-8e24-a0a39e3dbfc3}
+BLOCKED file no usable menu (HRESULT(0x80004005))
+BLOCKED multiple no usable menu (HRESULT(0x80004005))
+BLOCKED directory no usable menu (HRESULT(0x80004005))
+BLOCKED mixed no usable menu (HRESULT(0x80004005))
+BLOCKED zip no usable menu (HRESULT(0x80004005))
+BLOCKED mp3 no usable menu (HRESULT(0x80004005))
+BLOCKED png no usable menu (HRESULT(0x80004005))
+BLOCKED exe no usable menu (HRESULT(0x80004005))
+BLOCKED dwg no usable menu (HRESULT(0x80004005))
+TOTAL provider=Some(85212CFD-77ED-4ADD-8E24-A0A39E3DBFC3) inspected=0 owner_draw=0
+x64 CoreSync_x64.dll 7.8.10.1 {2a118eb5-5797-4f5e-8b3d-f4ecba3c98e4}
+BLOCKED file no usable menu (HRESULT(0x80004005))
+BLOCKED multiple no usable menu (HRESULT(0x80004005))
+BLOCKED directory no usable menu (HRESULT(0x80004005))
+BLOCKED mixed no usable menu (HRESULT(0x80004005))
+BLOCKED zip no usable menu (HRESULT(0x80004005))
+BLOCKED mp3 no usable menu (HRESULT(0x80004005))
+BLOCKED png no usable menu (HRESULT(0x80004005))
+BLOCKED exe no usable menu (HRESULT(0x80004005))
+BLOCKED dwg no usable menu (HRESULT(0x80004005))
+TOTAL provider=Some(2A118EB5-5797-4F5E-8B3D-F4ECBA3C98E4) inspected=0 owner_draw=0
+x64 FileSyncShell64.dll 26.218.1108.0006 {cb3d0f55-bc2c-4c1a-85ed-23ed75b5106b}
+CHECK file root=1 bitmaps=1 owner_draw=0
+CHECK multiple root=1 bitmaps=1 owner_draw=0
+CHECK directory root=1 bitmaps=1 owner_draw=0
+CHECK mixed root=1 bitmaps=1 owner_draw=0
+CHECK zip root=1 bitmaps=1 owner_draw=0
+CHECK mp3 root=1 bitmaps=1 owner_draw=0
+CHECK png root=1 bitmaps=1 owner_draw=0
+CHECK exe root=1 bitmaps=1 owner_draw=0
+CHECK dwg root=1 bitmaps=1 owner_draw=0
+TOTAL provider=Some(CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B) inspected=9 owner_draw=0

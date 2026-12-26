@@ -185,6 +185,22 @@ impl crate::Pane {
                     .mx(Tokens::GUTTER)
                     .mb(Tokens::GUTTER)
                     .overflow_hidden()
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |s, event: &gpui::MouseDownEvent, w, cx| {
+                            if s.id != id || s.modal() {
+                                return;
+                            }
+                            s.files_focus.focus(w);
+                            s.selection.clear();
+                            if event.modifiers.shift {
+                                s.menu(event.position, w, cx);
+                            } else {
+                                s.native_menu(event.position, w, cx);
+                            }
+                            cx.notify();
+                        }),
+                    )
                     .rounded(Tokens::RADIUS)
                     .border_1()
                     .border_color(
@@ -401,6 +417,11 @@ impl crate::Pane {
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    if this.modal() || this.view.index(&right).is_none() {
+                        return;
+                    }
+                    this.files_focus.focus(window);
                     if !this.selection.contains(&right) {
                         this.selection.select(right.clone(), false)
                     }
@@ -409,6 +430,7 @@ impl crate::Pane {
                     } else {
                         this.native_menu(event.position, window, cx)
                     };
+                    cx.notify();
                 }),
             )
             .when(selected, |row| row.bg(t.selection))
@@ -474,13 +496,8 @@ impl Shell {
         if entry.kind.is_directory() {
             self.navigate(Navigation::Open(Location(entry.id.0.clone())), cx);
         } else if entry.kind == anova_core::EntryKind::File {
-            if entry
-                .id
-                .0
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-            {
-                self.browse_zip(entry.id.0.clone(), cx);
+            if crate::zip::candidate(&entry.id.0) {
+                self.browse_archive(entry.clone(), cx);
                 return;
             }
             self.submit(

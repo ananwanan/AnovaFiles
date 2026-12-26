@@ -1,0 +1,86 @@
+8a81026 Windows x64 Release, private COM activation
+16 cycles per theme at each scale
+ContextMenuMaster v0.7 2f1f5136a442fb9dc021f1e3d6101e197c13f491 x64
+Verified shellext.def 00ED2B8A498431A0E4BD5CCEC2A91E9BC455EE80BA1F61F1E1E6DA742B7583E6
+Verified shellext.h F601F26E7F687BC3E533B1076A7E8AEFE537E5D2F0E6A8455476CC9DB3037932
+Verified shellext.cpp 4EFDA3A0147218A15C1C2E7ECBD321C247D2D7D560CFAF80F8F45357902D5EA0
+Built DLL SHA256 BDFDA6A070BEDB98541761185E278E505CB0E35E35A18C8CDEB2835AE4F579AE
+Restored DPI 120
+DPI 96 dark
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 9, 480)
+cycles=8 (GDI,USER,handles)=(45, 9, 482)
+cycles=16 (GDI,USER,handles)=(45, 9, 483)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 6.87s
+PASS focus, cancellation, sentinel and clean exit
+DPI 96 light
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 9, 462)
+cycles=8 (GDI,USER,handles)=(45, 9, 464)
+cycles=16 (GDI,USER,handles)=(45, 9, 465)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 6.83s
+PASS focus, cancellation, sentinel and clean exit
+DPI 120 dark
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 477)
+cycles=8 (GDI,USER,handles)=(45, 9, 479)
+cycles=16 (GDI,USER,handles)=(45, 9, 480)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.51s
+PASS focus, cancellation, sentinel and clean exit
+DPI 120 light
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 462)
+cycles=8 (GDI,USER,handles)=(45, 8, 464)
+cycles=16 (GDI,USER,handles)=(45, 9, 465)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.63s
+PASS focus, cancellation, sentinel and clean exit
+DPI 144 dark
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(229, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 477)
+cycles=8 (GDI,USER,handles)=(45, 9, 479)
+cycles=16 (GDI,USER,handles)=(45, 9, 480)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.56s
+PASS focus, cancellation, sentinel and clean exit
+DPI 144 light
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(229, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 462)
+cycles=8 (GDI,USER,handles)=(45, 8, 464)
+cycles=16 (GDI,USER,handles)=(45, 9, 465)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.50s
+PASS focus, cancellation, sentinel and clean exit
+DPI 192 dark
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(288, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 477)
+cycles=8 (GDI,USER,handles)=(45, 9, 479)
+cycles=16 (GDI,USER,handles)=(45, 9, 480)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.56s
+PASS focus, cancellation, sentinel and clean exit
+DPI 192 light
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(288, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 9, 462)
+cycles=8 (GDI,USER,handles)=(45, 8, 464)
+cycles=16 (GDI,USER,handles)=(45, 9, 465)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 7.36s
+PASS focus, cancellation, sentinel and clean exit
+Restored DPI 120
+Additional long runs with the same DLL and test executable
+DPI 120 dark
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 9, 477)
+cycles=8 (GDI,USER,handles)=(45, 8, 479)
+cycles=16 (GDI,USER,handles)=(45, 9, 480)
+cycles=32 (GDI,USER,handles)=(45, 9, 480)
+cycles=48 (GDI,USER,handles)=(45, 9, 480)
+cycles=64 (GDI,USER,handles)=(45, 8, 480)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 29.31s
+PASS focus, cancellation, sentinel and clean exit
+DPI 120 light
+test windows::interaction::popup::provider::independent_provider ... root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=2 (GDI,USER,handles)=(45, 8, 462)
+cycles=8 (GDI,USER,handles)=(45, 8, 464)
+cycles=16 (GDI,USER,handles)=(45, 9, 465)
+cycles=32 (GDI,USER,handles)=(45, 9, 465)
+cycles=48 (GDI,USER,handles)=(45, 8, 465)
+cycles=64 (GDI,USER,handles)=(45, 9, 465)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 29.17s
+PASS focus, cancellation, sentinel and clean exit

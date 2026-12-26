@@ -1,0 +1,14 @@
+test cancelled_creation_and_refusal_to_write_inside_source ... ok
+test empty_archive_and_invalid_external_encoder ... ok
+test huge_catalog_is_refused_before_destination_creation ... ok
+test publication_stops_if_guard_or_conflict_target_changes ... ok
+test read_only_conflict_preserves_existing_payload ... ok
+test seven_corrupt_stream_and_invalid_layout_never_publish ... ok
+test seven_disk_full_preserves_source_and_sentinel ... extract=false ERROR_DISK_FULL, source, sentinel and cleanup PASS
+extract=true ERROR_DISK_FULL, source, sentinel and cleanup PASS
+ok
+test seven_encrypted_data_and_headers ... ok
+test seven_multipart_unknown_volume_and_conflict_policies ... ok
+test seven_solid_unicode_empty_directories_selection_and_preview ... ok
+test zip_test_selected_preview_and_extraction ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.58s

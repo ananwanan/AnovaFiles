@@ -83,6 +83,7 @@ fn read_entry(entry: fs::DirEntry) -> Result<FileEntry, FilesystemError> {
     })?;
     let (kind, hidden) = classify(&path, &metadata);
     Ok(FileEntry {
+        identity: None,
         id: EntryId(path),
         name: entry.file_name(),
         kind,
@@ -118,11 +119,15 @@ mod tests {
     }
 }
 #[cfg(windows)]
+pub mod index;
+#[cfg(windows)]
 mod journal;
 #[cfg(windows)]
 mod operations;
 #[cfg(windows)]
 pub use operations::batch::preview_batch;
+#[cfg(windows)]
+pub use operations::check_hit;
 #[cfg(windows)]
 pub mod storage;
 #[cfg(windows)]

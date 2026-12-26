@@ -1,0 +1,94 @@
+Restored DPI 120
+DPI 96 dark
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+DPI 96 light
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+PASS Escape, focus, original file contents and clean exit
+DPI 96 client pixels 1200 800
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [103518208, 50, 722]
+DPI 96 client pixels 1200 800
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [103374848, 51, 723]
+DPI 120 dark
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+DPI 120 light
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+PASS Escape, focus, original file contents and clean exit
+DPI 120 client pixels 1500 1000
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [115343360, 50, 719]
+DPI 120 client pixels 1500 1000
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [113922048, 49, 715]
+DPI 144 dark
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+DPI 144 light
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+PASS Escape, focus, original file contents and clean exit
+DPI 144 client pixels 1800 1152
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [125857792, 51, 723]
+DPI 144 client pixels 1800 1152
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [125140992, 51, 724]
+DPI 192 dark
+left Shift+F10 32
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+DPI 192 light
+left Shift+F10 26
+7-Zip submenu, Down and Left PASS
+left Context Menu key 33
+right mouse background 11
+right mixed 29
+search 33
+PASS Escape, focus, original file contents and clean exit
+DPI 192 client pixels 2414 1229
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [202780672, 52, 725]
+DPI 192 client pixels 2414 1229
+Published ('ready', 4, 2)
+Published ('ready', 5, 2)
+Peak private, threads, handles [202129408, 51, 721]
+Restored DPI 120

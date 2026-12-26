@@ -172,6 +172,7 @@ pub(crate) fn command_bar(
         .border_b_1()
         .border_color(t.border)
         .children(crate::commands::TOOLS.map(|label| crate::commands::command_button(label, t, cx)))
+        .child(crate::commands::command_button("Archives", t, cx))
         .when(!dual, |d| {
             d.children(
                 ["Create ZIP", "Extract ZIP"]

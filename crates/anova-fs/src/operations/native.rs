@@ -9,6 +9,7 @@ use windows_sys::{
     Wdk::{Foundation::OBJECT_ATTRIBUTES, Storage::FileSystem::*},
     Win32::{
         Foundation::{RtlNtStatusToDosError, UNICODE_STRING},
+        Storage::FileSystem::FILE_STANDARD_INFO,
         System::IO::IO_STATUS_BLOCK,
     },
 };
@@ -33,6 +34,17 @@ pub(super) enum Mode {
     Folder,
 }
 pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> {
+    let file = open_leaf(root, name, &mode)?;
+    if !matches!(mode, Mode::Stage | Mode::Folder) && file.metadata()?.file_attributes() & 1024 != 0
+    {
+        return Err(invalid("Reparse point refused"));
+    }
+    Ok(file)
+}
+
+// Opens the leaf itself. Both callers must reject a reparse point on the
+// returned handle before using its data or traversing any children.
+fn open_leaf(root: &File, name: &str, mode: &Mode) -> io::Result<File> {
     name_ok(name)?;
     let mut wide: Vec<_> = name.encode_utf16().collect();
     let len = (wide.len() * 2) as u16;
@@ -77,12 +89,7 @@ pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> 
         )
     })?;
     // SAFETY: Successful FILE_OPEN or FILE_CREATE transferred one owned handle.
-    let file = unsafe { File::from_raw_handle(handle) };
-    if !matches!(mode, Mode::Stage | Mode::Folder) && file.metadata()?.file_attributes() & 1024 != 0
-    {
-        return Err(invalid("Reparse point refused"));
-    }
-    Ok(file)
+    Ok(unsafe { File::from_raw_handle(handle) })
 }
 pub(super) fn parents(path: &Path) -> io::Result<Vec<File>> {
     guard(path)?;
@@ -195,7 +202,7 @@ fn pinned_directory_cannot_be_swapped_or_redirected() {
     assert_eq!(fs::read(sentinel).unwrap(), b"unchanged");
 }
 
-pub(super) fn local(path: &Path) -> io::Result<()> {
+pub(crate) fn local(path: &Path) -> io::Result<()> {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return Err(invalid("Expected local drive"));
     };
@@ -233,6 +240,10 @@ macro_rules! file_info {
     }};
 }
 pub(super) fn stamp(file: &File) -> io::Result<FileStamp> {
+    attributes(file, None).map(|(stamp, _)| stamp)
+}
+
+fn attributes(file: &File, length: Option<u64>) -> io::Result<(FileStamp, u32)> {
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_BASIC_INFO, FILE_ID_INFO, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
     };
@@ -241,13 +252,43 @@ pub(super) fn stamp(file: &File) -> io::Result<FileStamp> {
     if id.FileId.Identifier == [0; 16] || basic.FileAttributes & 1024 != 0 {
         return Err(invalid("Unreliable identity or reparse point"));
     }
-    Ok(FileStamp {
+    let stamp = FileStamp {
         id: ObjectId(id.VolumeSerialNumber, id.FileId.Identifier),
         created: basic.CreationTime,
         modified: basic.LastWriteTime,
         changed: basic.ChangeTime,
-        length: file.metadata()?.len(),
+        length: match length {
+            Some(n) => n,
+            None => file.metadata()?.len(),
+        },
         directory: basic.FileAttributes & 16 != 0,
+    };
+    Ok((stamp, basic.FileAttributes))
+}
+
+pub(super) struct Inspection {
+    pub stamp: FileStamp,
+    pub attrs: u32,
+    pub allocation: Option<(u64, u32)>,
+}
+
+pub(super) fn inspect_child(parent: &File, name: &str) -> io::Result<Inspection> {
+    // The scan already needs FileBasicInfo, including the reparse flag.
+    // Check it in inspect instead of querying metadata twice per leaf.
+    inspect(&open_leaf(parent, name, &Mode::Inspect)?)
+}
+
+pub(super) fn inspect(file: &File) -> io::Result<Inspection> {
+    let standard = standard_info(file).ok();
+    let length = standard
+        .as_ref()
+        .filter(|s| !s.Directory)
+        .and_then(|s| u64::try_from(s.EndOfFile).ok());
+    let (stamp, attrs) = attributes(file, length)?;
+    Ok(Inspection {
+        stamp,
+        attrs,
+        allocation: standard.and_then(|s| allocation_for(file, attrs, s).ok()),
     })
 }
 pub(super) fn check_case(root: &File) -> io::Result<()> {
@@ -299,12 +340,20 @@ pub(super) fn exact_name(file: &File, expected: &str) -> io::Result<()> {
     Ok(())
 }
 pub(super) fn allocation(file: &File) -> io::Result<(u64, u32)> {
+    allocation_for(
+        file,
+        file.metadata()?.file_attributes(),
+        standard_info(file)?,
+    )
+}
+fn standard_info(file: &File) -> io::Result<FILE_STANDARD_INFO> {
+    use windows_sys::Win32::Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx};
+    Ok(file_info!(file, FileStandardInfo, FILE_STANDARD_INFO))
+}
+fn allocation_for(file: &File, attrs: u32, data: FILE_STANDARD_INFO) -> io::Result<(u64, u32)> {
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_COMPRESSION_INFO, FILE_STANDARD_INFO, FileCompressionInfo, FileStandardInfo,
-        GetFileInformationByHandleEx,
+        FILE_COMPRESSION_INFO, FileCompressionInfo, GetFileInformationByHandleEx,
     };
-    let data = file_info!(file, FileStandardInfo, FILE_STANDARD_INFO);
-    let attrs = file.metadata()?.file_attributes();
     let bytes = if attrs & (0x200 | 0x800) != 0 && attrs & 16 == 0 {
         file_info!(file, FileCompressionInfo, FILE_COMPRESSION_INFO).CompressedFileSize
     } else {

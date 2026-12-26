@@ -16,6 +16,7 @@ pub struct Panel {
     lane: Option<Lane>,
     active: Option<Request>,
     serial: u64,
+    member: Option<Member>,
     state: State,
     image: Option<Arc<RenderImage>>,
     playing: bool,
@@ -25,7 +26,121 @@ pub struct Panel {
     scroll: UniformListScrollHandle,
     selection: Option<(usize, usize)>,
 }
+struct Member {
+    owner: std::sync::Weak<()>,
+    node: usize,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+impl Drop for Member {
+    fn drop(&mut self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+}
 impl Panel {
+    fn publish(
+        &mut self,
+        result: Result<Preview, Error>,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if let Some(old) = self.image.take() {
+            cx.drop_image(old, Some(window))
+        }
+        if !matches!(
+            &result,
+            Ok(Preview {
+                content: Content::Image { .. } | Content::Media { playing: true, .. },
+                ..
+            })
+        ) {
+            self.playing = false
+        }
+        self.state = match result {
+            Ok(mut preview) => {
+                if let Content::Image {
+                    width,
+                    height,
+                    bgra,
+                } = &mut preview.content
+                {
+                    self.image = image::RgbaImage::from_raw(*width, *height, std::mem::take(bgra))
+                        .map(|pixels| Arc::new(RenderImage::new([image::Frame::new(pixels)])));
+                }
+                State::Ready(preview)
+            }
+            Err(e) => State::Failed(e),
+        };
+    }
+    pub(super) fn start_member(
+        &mut self,
+        owner: std::sync::Weak<()>,
+        node: usize,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Arc<std::sync::atomic::AtomicBool> {
+        self.clear(window, cx);
+        let cancel = Arc::default();
+        self.member = Some(Member {
+            owner,
+            node,
+            cancel: Arc::clone(&cancel),
+        });
+        self.quick = true;
+        self.focus.focus(window);
+        self.state = State::Loading;
+        cancel
+    }
+    pub(super) fn finish_member(
+        &mut self,
+        cancel: &Arc<std::sync::atomic::AtomicBool>,
+        result: Result<Preview, Error>,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if self
+            .member
+            .as_ref()
+            .is_some_and(|m| Arc::ptr_eq(cancel, &m.cancel))
+        {
+            self.publish(result, window, cx);
+            cx.notify();
+        }
+    }
+    pub(super) fn sync_member(
+        &mut self,
+        owner: &Arc<()>,
+        node: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if (self.active.is_some() || self.member.is_some())
+            && self.member.as_ref().is_none_or(|m| {
+                !self.quick || !m.owner.ptr_eq(&Arc::downgrade(owner)) || Some(m.node) != node
+            })
+        {
+            self.clear(window, cx);
+            self.quick = false;
+        }
+    }
+    fn clear(&mut self, w: &mut Window, cx: &mut Context<Shell>) {
+        self.member = None;
+        if let Some(lane) = &mut self.lane {
+            lane.cancel()
+        }
+        if let Some(old) = self.image.take() {
+            cx.drop_image(old, Some(w))
+        }
+        self.serial = self.serial.wrapping_add(1);
+        self.selection = None;
+        self.playing = false;
+        self.zoom = 0.;
+        self.column = 0;
+        self.pan = Default::default();
+        self.scroll = Default::default();
+        self.active = None;
+        self.state = State::Idle;
+    }
     pub fn open(&self) -> bool {
         self.visible || self.quick
     }
@@ -39,40 +154,7 @@ impl Panel {
                             if p.active.as_ref() != Some(&request) {
                                 return;
                             }
-                            if let Some(old) = p.image.take() {
-                                cx.drop_image(old, Some(window))
-                            }
-                            if !matches!(
-                                &result,
-                                Ok(Preview {
-                                    content: Content::Image { .. }
-                                        | Content::Media { playing: true, .. },
-                                    ..
-                                })
-                            ) {
-                                p.playing = false
-                            }
-                            p.state = match result {
-                                Ok(mut preview) => {
-                                    if let Content::Image {
-                                        width,
-                                        height,
-                                        bgra,
-                                    } = &mut preview.content
-                                    {
-                                        p.image = image::RgbaImage::from_raw(
-                                            *width,
-                                            *height,
-                                            std::mem::take(bgra),
-                                        )
-                                        .map(|pixels| {
-                                            Arc::new(RenderImage::new([image::Frame::new(pixels)]))
-                                        });
-                                    }
-                                    State::Ready(preview)
-                                }
-                                Err(e) => State::Failed(e),
-                            };
+                            p.publish(result, window, cx);
                             cx.notify()
                         })),
                         Ok(Ok(()))
@@ -93,6 +175,7 @@ impl Panel {
             lane,
             active: None,
             serial: 0,
+            member: None,
             state: State::Idle,
             image: None,
             playing: false,
@@ -255,6 +338,10 @@ impl Shell {
         )
     }
     pub fn sync_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.preview.member.is_some() {
+            self.preview.quick = false;
+            self.preview.clear(w, cx);
+        }
         if self.preview.quick
             && (!self.preview.focus.is_focused(w) || self.modal() || self.selection.count() != 1)
         {
@@ -313,21 +400,7 @@ impl Shell {
         if p.active.as_ref() == next.as_ref().map(|v| &v.0) {
             return;
         }
-        if let Some(lane) = &mut p.lane {
-            lane.cancel()
-        }
-        if let Some(old) = p.image.take() {
-            cx.drop_image(old, Some(w))
-        }
-        p.serial = p.serial.wrapping_add(1);
-        p.selection = None;
-        p.playing = false;
-        p.zoom = 0.;
-        p.column = 0;
-        p.pan = Default::default();
-        p.scroll = Default::default();
-        p.active = None;
-        p.state = State::Idle;
+        p.clear(w, cx);
         if let Some((mut request, file)) = next {
             request.serial = p.serial;
             request.page = 0;

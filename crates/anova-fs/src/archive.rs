@@ -1,6 +1,30 @@
-//! Worker-side classic ZIP directory probe (PKWARE APPNOTE 4.3.12, 4.3.16).
+//! Worker-side archive catalogs. Classic ZIP follows APPNOTE 4.3.12 and 4.3.16.
 //! Untrusted listing metadata only. Never use this as extraction authorization.
 use std::io::{self, Read, Seek, SeekFrom};
+
+mod backend;
+pub(crate) mod classic;
+mod volumes;
+pub(crate) use backend::{Input, MAX_FILE, MAX_JOB};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Zip,
+    SevenZip,
+    Rar4,
+    Rar5,
+}
+
+#[derive(Debug)]
+pub struct Details {
+    pub name: String,
+    pub expanded: u64,
+    pub compressed: Option<u64>,
+    pub method: String,
+    pub encrypted: bool,
+    pub modified: Option<SystemTime>,
+    pub crc: Option<u32>,
+}
 
 const MAX_ENTRIES: usize = 32_768;
 const MAX_DIRECTORY: usize = 8 << 20;
@@ -8,6 +32,9 @@ const MAX_NAME: usize = 4096;
 
 #[derive(Debug)]
 pub enum ProbeError {
+    PasswordRequired,
+    WrongPassword,
+    MissingVolume(PathBuf),
     SourceChanged,
     SourceUnavailable(io::Error),
     Truncated,
@@ -180,6 +207,13 @@ pub struct Node {
 pub struct Snapshot {
     pub nodes: Vec<Node>,
     pub members: Vec<Member>,
+    pub format: Format,
+    pub volumes: usize,
+    pub details: Vec<Details>,
+    parts: Vec<Part>,
+}
+
+struct Part {
     source: same_file::Handle,
     path: PathBuf,
     stamp: (u64, SystemTime),
@@ -193,12 +227,14 @@ fn stamp(file: &File) -> io::Result<(u64, SystemTime)> {
 impl Snapshot {
     pub fn validate(&self) -> Result<(), ProbeError> {
         use ProbeError::*;
-        let now = same_file::Handle::from_path(&self.path).map_err(SourceUnavailable)?;
-        if now != self.source
-            || stamp(self.source.as_file())? != self.stamp
-            || stamp(now.as_file())? != self.stamp
-        {
-            return Err(SourceChanged);
+        for part in &self.parts {
+            let now = same_file::Handle::from_path(&part.path).map_err(SourceUnavailable)?;
+            if now != part.source
+                || stamp(part.source.as_file())? != part.stamp
+                || stamp(now.as_file())? != part.stamp
+            {
+                return Err(SourceChanged);
+            }
         }
         Ok(())
     }
@@ -208,34 +244,106 @@ impl Snapshot {
     }
     pub fn open_reporting(
         path: &Path,
+        stop: impl FnMut() -> bool,
+        report: impl FnMut(usize, usize),
+    ) -> Result<Self, ProbeError> {
+        Self::open_secure(path, None, stop, report)
+    }
+
+    pub fn open_secure(
+        path: &Path,
+        password: Option<&str>,
         mut stop: impl FnMut() -> bool,
         mut report: impl FnMut(usize, usize),
     ) -> Result<Self, ProbeError> {
-        use ProbeError::*;
-        if stop() {
-            return Err(Cancelled);
+        let mut input = Input::open(path, password, |p| File::open(p), &mut stop)?;
+        if let Some(i) = input
+            .details
+            .iter()
+            .position(|m| m.encrypted && m.expanded > 0)
+        {
+            input
+                .visit(Some(i), |_, _| {
+                    if stop() {
+                        Err(ProbeError::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .map_err(|e| match e {
+                    // RAR4 has no independent password check. A wrong key can
+                    // decode to invalid tables or an impossible dictionary size.
+                    // Retry without relaxing the decoder's resource limits.
+                    ProbeError::Invalid(_) | ProbeError::Limit("RAR decoder")
+                        if input.format == Format::Rar4 =>
+                    {
+                        ProbeError::WrongPassword
+                    }
+                    e => e,
+                })?;
         }
-        let mut source =
-            same_file::Handle::from_file(File::open(path).map_err(SourceUnavailable)?)?;
-        let stamp = stamp(source.as_file())?;
-        let members = probe_zip(source.as_file_mut(), &mut stop)?;
         let mut processed = 0usize;
-        let nodes = index(&members, || {
-            if processed <= members.len() && processed.is_multiple_of(512) {
-                report(processed, members.len());
+        let nodes = input.nodes(|| {
+            if processed <= input.details.len() && processed.is_multiple_of(512) {
+                report(processed, input.details.len());
             }
             processed += 1;
             stop()
         })?;
         let snapshot = Self {
             nodes,
-            members,
-            path: path.into(),
-            source,
-            stamp,
+            format: input.format,
+            volumes: input.parts.len(),
+            details: input.details,
+            members: input.members,
+            parts: input.parts,
         };
         snapshot.validate()?;
         Ok(snapshot)
+    }
+
+    /// Returns a bounded, verified payload. No member is launched or written to disk.
+    pub fn preview(
+        &self,
+        ordinal: usize,
+        password: Option<&str>,
+        mut stop: impl FnMut() -> bool,
+    ) -> Result<Vec<u8>, ProbeError> {
+        self.validate()?;
+        let m = self
+            .details
+            .get(ordinal)
+            .ok_or(ProbeError::Invalid("member"))?;
+        if m.name.ends_with('/') || m.expanded > 2 << 20 {
+            return Err(ProbeError::Limit("Preview requires one file up to 2 MiB"));
+        }
+        let path = &self.parts.first().ok_or(ProbeError::SourceChanged)?.path;
+        let mut input = Input::open(path, password, |p| File::open(p), &mut stop)?;
+        self.validate()?;
+        if input.parts.len() != self.parts.len()
+            || input
+                .parts
+                .iter()
+                .zip(&self.parts)
+                .any(|(a, b)| a.source != b.source || a.stamp != b.stamp)
+        {
+            return Err(ProbeError::SourceChanged);
+        }
+        let mut bytes = Vec::with_capacity(m.expanded as usize);
+        input.visit(Some(ordinal), |i, data| {
+            if stop() {
+                return Err(ProbeError::Cancelled);
+            }
+            if i == ordinal {
+                if data.len() > (2 << 20) - bytes.len() {
+                    return Err(ProbeError::Limit("preview"));
+                }
+                bytes.extend_from_slice(data);
+            }
+            Ok(())
+        })?;
+        self.validate()?;
+        Ok(bytes)
     }
 }
 
@@ -252,18 +360,30 @@ fn display(raw: &[u8]) -> String {
     }
 }
 
-fn index(members: &[Member], mut stop: impl FnMut() -> bool) -> Result<Vec<Node>, ProbeError> {
+#[cfg(test)]
+fn index(members: &[Member], stop: impl FnMut() -> bool) -> Result<Vec<Node>, ProbeError> {
+    build_nodes(
+        members.iter().map(|m| m.raw_name.as_ref()),
+        |i| u64::from(members[i].expanded),
+        stop,
+    )
+}
+
+fn build_nodes<'a>(
+    members: impl Iterator<Item = &'a [u8]>,
+    size: impl Fn(usize) -> u64,
+    mut stop: impl FnMut() -> bool,
+) -> Result<Vec<Node>, ProbeError> {
     use ProbeError::*;
     let mut dirs = BTreeMap::new();
     let mut nodes = vec![Node {
         directory: true,
         ..Node::default()
     }];
-    for m in members {
+    for (ordinal, raw) in members.enumerate() {
         if stop() {
             return Err(Cancelled);
         }
-        let raw = &*m.raw_name;
         if raw.contains(&b'\\') || raw.contains(&b':') {
             return Err(Invalid("unsafe member path"));
         }
@@ -282,7 +402,7 @@ fn index(members: &[Member], mut stop: impl FnMut() -> bool) -> Result<Vec<Node>
             if directory && let Some(&id) = dirs.get(&(parent, part)) {
                 parent = id;
                 if last && nodes[parent].ordinal.is_none() {
-                    nodes[parent].ordinal = Some(m.ordinal)
+                    nodes[parent].ordinal = Some(ordinal)
                 }
                 continue;
             }
@@ -298,7 +418,7 @@ fn index(members: &[Member], mut stop: impl FnMut() -> bool) -> Result<Vec<Node>
                 parent,
                 name: display(part),
                 directory,
-                ordinal: last.then_some(m.ordinal),
+                ordinal: last.then_some(ordinal),
                 ..Node::default()
             });
             parent = id;
@@ -314,12 +434,7 @@ fn index(members: &[Member], mut stop: impl FnMut() -> bool) -> Result<Vec<Node>
         let mut ids = std::mem::take(&mut nodes[i].children);
         ids.sort_unstable_by_key(|&j| (!nodes[j].directory, &nodes[j].name, j));
         let mut sizes = ids.clone();
-        sizes.sort_by_key(|&j| {
-            (
-                !nodes[j].directory,
-                nodes[j].ordinal.map(|k| members[k].expanded),
-            )
-        });
+        sizes.sort_by_key(|&j| (!nodes[j].directory, nodes[j].ordinal.map(&size)));
         nodes[i].children = ids;
         nodes[i].by_size = sizes;
     }

@@ -177,3 +177,9 @@ fn full_channel_retries_invalidation() -> std::io::Result<()> {
     assert!(monitor.dirty.is_none());
     Ok(())
 }
+
+// Recursive index watches need individual paths. One outstanding operation
+// per dedicated handle bounds the kernel queue and keeps the file-list
+// invalidation lanes independent.
+mod subtree;
+pub(crate) use subtree::Subtree;

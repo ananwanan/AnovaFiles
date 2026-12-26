@@ -1,0 +1,6 @@
+watch_create_visible_ms 185.73
+test indexed_zip_extraction_converges_without_manual_refresh ... ok
+test cross_volume_and_shell_recycle_converge ... ok
+test watch_case_rename_attributes_offline_changes_and_multiple_roots ... ok
+test indexed_seven_zip_create_open_extract_move_and_independent_cancellation ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.96s

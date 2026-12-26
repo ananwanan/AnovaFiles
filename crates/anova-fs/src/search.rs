@@ -106,6 +106,12 @@ impl Collector<'_> {
     }
 }
 impl SearchSink for Collector<'_> {
+    fn source(&mut self, source: String) {
+        self.summary.source = source;
+    }
+    fn cancellation(&self) -> Option<Flag> {
+        Some(self.flag.clone())
+    }
     fn cancelled(&self) -> bool {
         self.flag.load(Ordering::Relaxed) || self.out.is_closed()
     }
@@ -162,6 +168,7 @@ mod tests {
             for i in 0..100000 {
                 let name = format!("{}{i}", q.pattern);
                 if !s.visit(Ok(Some(FileEntry {
+                    identity: None,
                     id: EntryId(name.clone().into()),
                     name: name.into(),
                     kind: EntryKind::File,

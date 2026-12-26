@@ -1,0 +1,41 @@
+checking test_read_format_rar_windows.rar
+test_read_format_rar_windows.rar Rar4 parts=1 entries=5 bytes=473 open_us=599 extract_us=8417
+checking test_read_format_rar5_stored.rar
+test_read_format_rar5_stored.rar Rar5 parts=1 entries=1 bytes=29 open_us=333 extract_us=2884
+checking test_read_format_rar_binary_data.rar
+test_read_format_rar_binary_data.rar Rar4 parts=1 entries=2 bytes=1081194 open_us=251 extract_us=14021
+checking test_read_format_rar5_solid.rar
+test_read_format_rar5_solid.rar Rar5 parts=1 entries=7 bytes=25776 open_us=388 extract_us=11605
+checking test_read_format_rar5_compressed.rar
+test_read_format_rar5_compressed.rar Rar5 parts=1 entries=1 bytes=1200 open_us=227 extract_us=2593
+checking test_rar_multivolume_single_file.part1.rar
+test_rar_multivolume_single_file.part1.rar Rar4 parts=3 entries=1 bytes=20111 open_us=718 extract_us=2848
+checking padded.part001.rar
+padded.part001.rar Rar4 parts=3 entries=1 bytes=20111 open_us=515 extract_us=3213
+checking legacy.rar
+legacy.rar Rar4 parts=3 entries=1 bytes=20111 open_us=530 extract_us=2797
+checking test_read_format_rar5_multiarchive_solid.part01.rar
+test_read_format_rar5_multiarchive_solid.part01.rar Rar5 parts=4 entries=9 bytes=117398 open_us=1440 extract_us=16796
+checking test_read_format_rar4_encrypted_filenames.rar
+test_read_format_rar4_encrypted_filenames.rar Rar4 parts=1 entries=4 bytes=72 open_us=11139 extract_us=25549
+checking test_read_format_rar4_solid_encrypted.rar
+test_read_format_rar4_solid_encrypted.rar Rar4 parts=1 entries=4 bytes=72 open_us=5747 extract_us=30519
+checking test_read_format_rar4_solid_encrypted_filenames.rar
+test_read_format_rar4_solid_encrypted_filenames.rar Rar4 parts=1 entries=4 bytes=72 open_us=11455 extract_us=21555
+checking test_read_format_rar5_encrypted_filenames.rar
+test_read_format_rar5_encrypted_filenames.rar Rar5 parts=1 entries=4 bytes=72 open_us=3522 extract_us=12350
+checking test_read_format_rar5_solid_encrypted.rar
+test_read_format_rar5_solid_encrypted.rar Rar5 parts=1 entries=4 bytes=72 open_us=3267 extract_us=12587
+checking test_read_format_rar5_solid_encrypted_filenames.rar
+test_read_format_rar5_solid_encrypted_filenames.rar Rar5 parts=1 entries=4 bytes=72 open_us=3420 extract_us=12554
+checking secure-False.7z
+secure-False.7z SevenZip parts=1 entries=1 bytes=24 open_us=8691 extract_us=3270
+checking secure-True.7z
+secure-True.7z SevenZip parts=1 entries=1 bytes=24 open_us=8607 extract_us=2852
+checking independent.7z
+independent.7z SevenZip parts=1 entries=1 bytes=22 open_us=235 extract_us=3560
+test reference_formats ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.80s
+20 ms sampling peak_working_set=15196160 private=41312256 handles=142
+roundtrip-true.7z 7-Zip verification PASS
+roundtrip-false.7z 7-Zip verification PASS

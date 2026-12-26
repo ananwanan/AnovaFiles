@@ -6,7 +6,7 @@ impl Job {
 
     fn aggregate(&self, mut rows: Vec<Row>) -> io::Result<Vec<Row>> {
         let aggregation_start = std::time::Instant::now();
-        let mut dirs = BTreeMap::new();
+        let mut dirs = std::collections::HashMap::new();
         let mut ids = HashSet::new();
         self.report("Aggregating storage".into());
         for (i, r) in rows.iter_mut().enumerate() {
