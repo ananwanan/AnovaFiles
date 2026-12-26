@@ -518,6 +518,77 @@ fn partial_folder_and_bounded_progress() -> std::io::Result<()> {
 }
 
 #[test]
+fn ordered_sibling_batches_keep_errors_subtrees_and_hard_links_aligned() -> std::io::Result<()> {
+    use anova_core::tools::ResultState;
+    use std::{collections::BTreeMap, sync::atomic::Ordering};
+
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let mut expected = BTreeMap::new();
+    // Distinct lengths catch a reply applied to a different path, even
+    // when the aggregate number of files and bytes would still be correct.
+    for i in 0..1200u64 {
+        let prefix = if i < 700 { "Item" } else { "item" };
+        let path = root.join(format!("{prefix}-{i:04}"));
+        fs::File::create_new(&path)?.set_len(i + 1)?;
+        expected.insert(path, Some(i + 1));
+    }
+    let first = root.join("Item-0002");
+    let sub = root.join("item-0750-sub");
+    fs::create_dir(&sub)?;
+    let alias = sub.join("alias-雪");
+    fs::hard_link(&first, &alias)?;
+    expected.insert(sub.clone(), Some(3));
+    expected.insert(alias.clone(), Some(3));
+    // A protected component is rejected by the same leaf policy inside a
+    // read-ahead batch. A missing explicit root also interrupts a file run.
+    let protected = root.join("System Volume Information");
+    fs::write(&protected, b"untouched")?;
+    expected.insert(protected.clone(), None);
+    let missing = root.join("item-1024-missing");
+    expected.insert(missing.clone(), None);
+    let job = Job::default();
+    let rows = job.usage(vec![
+        sub.clone(),
+        missing.clone(),
+        root.into(),
+        first.clone(),
+    ])?;
+    assert_eq!(rows.len(), expected.len() + 1);
+    assert_eq!(
+        (rows[0].files, rows[0].dirs, rows[0].incomplete),
+        (1201, 1, 2)
+    );
+    assert_eq!(rows[0].size, 1200 * 1201 / 2 + 3);
+    assert_eq!(job.metrics.failed.load(Ordering::Relaxed), 2);
+    assert_eq!(job.metrics.skipped.load(Ordering::Relaxed), 0);
+    let mut owner = None;
+    for (row, (path, size)) in rows[1..].iter().zip(expected) {
+        assert_eq!(row.path, path);
+        if path == protected {
+            assert_eq!(row.state, ResultState::Failed);
+        } else if path == missing {
+            assert_eq!(row.state, ResultState::Missing);
+        } else {
+            assert_eq!(row.state, ResultState::Completed);
+            assert_eq!(Some(row.size), size);
+        }
+        if path == first {
+            assert_eq!(row.links, 2);
+            owner = row.info;
+        } else if path == alias {
+            assert_eq!(row.depth, 2);
+            assert!(owner.is_some());
+            assert_eq!(row.info, owner);
+            assert_eq!(row.allocated, Some(0));
+            assert!(row.detail.contains("Hard link"));
+        }
+    }
+    assert_eq!(fs::read(protected)?, b"untouched");
+    Ok(())
+}
+
+#[test]
 #[allow(unsafe_code)]
 #[ignore = "requires NTFS, fsutil sparse, compact and icacls"]
 fn ntfs_storage_matrix() -> std::io::Result<()> {

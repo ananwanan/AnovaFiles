@@ -6,7 +6,7 @@ use super::{
 use anova_core::{FileStamp, tools::*};
 use sha2::Digest;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, HashSet},
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
