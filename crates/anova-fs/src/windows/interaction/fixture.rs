@@ -142,9 +142,22 @@ fn nested_messages_ignore_foreign_menus_and_route_each_event_once() -> Result<()
             ..Default::default()
         };
         SendMessageW(h, WM_MEASUREITEM, None, Some(LPARAM((&raw mut item) as _)));
+        let mut draw = DRAWITEMSTRUCT {
+            CtlType: ODT_MENU,
+            hwndItem: HWND(child.0.0),
+            itemID: 3,
+            ..Default::default()
+        };
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
         assert!(host.route.events.borrow().is_empty());
         SendMessageW(h, WM_INITMENUPOPUP, Some(WPARAM(child.0.0 as _)), None);
         assert_eq!(GetMenuItemCount(Some(child.0)), 1);
+        draw.itemData = 77;
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
+        draw.itemData = 0;
+        draw.hwndItem = HWND(main.0.0);
+        SendMessageW(h, WM_DRAWITEM, None, Some(LPARAM((&raw mut draw) as _)));
+        assert_eq!(host.route.events.borrow().len(), 1);
         let l = Some(LPARAM((&raw mut item) as _));
         assert_eq!(SendMessageW(h, WM_MEASUREITEM, None, l), LRESULT(1));
         assert_eq!((item.itemWidth, item.itemHeight), (100, 30));
