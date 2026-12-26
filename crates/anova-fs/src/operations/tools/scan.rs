@@ -5,6 +5,17 @@ const MAX_ENTRIES: usize = 1_000_000;
 const READ_AHEAD: usize = 512;
 const LANES: usize = 4;
 
+// The inspection handle has already closed. Pin and recheck the same
+// directory before read_dir, including a file that became a directory.
+fn pin_directory(path: &Path, expected: FileStamp) -> io::Result<Vec<File>> {
+    let chain = native::tool_parents(path)?;
+    let current = stamp(chain.last().ok_or_else(|| invalid("Missing directory"))?)?;
+    if !current.directory || current.id != expected.id {
+        return Err(invalid("Directory changed during scan"));
+    }
+    Ok(chain)
+}
+
 // The directory chain has already passed tool_parents. Only the final
 // component is new. The native lookup validates it and refuses reparse points.
 fn inspect_child(parent: &File, path: &Path) -> io::Result<native::Inspection> {
@@ -219,6 +230,7 @@ impl Job {
                             .siblings(scope, &mut lanes, parent, pins, &pending, limit)
                             .inspect_err(|_| abort_scan = true)?
                             .into_iter();
+                        self.check()?;
                     } else {
                         validate_components(&p)?;
                     }
@@ -281,7 +293,7 @@ impl Job {
                     // A file may have become a directory since enumeration.
                     // Inserting children changes the next pending path.
                     ready = Vec::new().into_iter();
-                    let _pins = native::tool_parents(&p)?;
+                    let _pins = pin_directory(&p, info)?;
                     for entry in fs::read_dir(&p)? {
                         self.check()?;
                         match entry {
@@ -368,4 +380,19 @@ fn leaf(parent: &File, p: &Path, mode: Mode) -> io::Result<File> {
             .ok_or_else(|| invalid("Unsupported name"))?,
         mode,
     )
+}
+
+#[test]
+fn refuse_directory_replaced_after_inspection() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("scanned");
+    fs::create_dir(&path)?;
+    let info = stamp(&open(&path, Mode::Inspect)?)?;
+    drop(pin_directory(&path, info)?);
+    fs::rename(&path, root.path().join("original"))?;
+    fs::create_dir(&path)?;
+    fs::write(path.join("sentinel"), b"untouched")?;
+    assert!(pin_directory(&path, info).is_err());
+    assert_eq!(fs::read(path.join("sentinel"))?, b"untouched");
+    Ok(())
 }
