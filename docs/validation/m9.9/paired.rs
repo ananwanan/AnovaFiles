@@ -2,6 +2,7 @@
 #[test]
 #[ignore = "Read-only comparison against the fixture supplied by paired.py"]
 fn paired_scan() -> Result<()> {
+    println!("revision {}", env!("ANOVA_PROBE_REVISION"));
     let root = PathBuf::from(std::env::var_os("ANOVA_PAIRED_ROOT").ok_or("Missing root")?);
     let tools = crate::tools::Job::default();
     let start = Instant::now();

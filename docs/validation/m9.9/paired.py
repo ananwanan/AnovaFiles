@@ -1,5 +1,6 @@
 """Compare two revisions in alternating order against one real NTFS tree."""
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,9 +24,12 @@ def build(revision, folder):
     scale = folder / "crates/anova-fs/src/index/tests/scale.rs"
     with scale.open("a", encoding="utf-8") as src:
         src.write("\n" + Path(__file__).with_name("paired.rs").read_text(encoding="utf-8"))
+    # Use the snapshot's own target directory. A shared Cargo target can
+    # consider two snapshots of the same package fresh at the same time.
     cmd = ["cargo", "test", "--lib", "-p", "anova-fs", "--release", "--locked",
-           "--no-run", "--message-format=json", "--target-dir", str(Path("target").resolve())]
-    output = subprocess.run(cmd, cwd=folder, stdout=subprocess.PIPE)
+           "--no-run", "--message-format=json", "--target-dir", str(folder / "target")]
+    output = subprocess.run(cmd, cwd=folder, stdout=subprocess.PIPE,
+                            env=dict(os.environ, ANOVA_PROBE_REVISION=sha))
     binary = None
     for row in map(json.loads, output.stdout.splitlines()):
         if row.get("message"):
@@ -33,7 +37,10 @@ def build(revision, folder):
         if row.get("executable") and row["target"]["name"] == "anova_fs":
             binary = row["executable"]
     output.check_returncode()
-    return shutil.copyfile(binary, folder / "run.exe")
+    exe = shutil.copyfile(binary, folder / "run.exe")
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    print(folder.name, "binary", digest, flush=True)
+    return exe, sha, digest
 
 
 def run(old, new, pairs):
@@ -41,6 +48,8 @@ def run(old, new, pairs):
           tempfile.TemporaryDirectory(prefix="anova-paired-") as tmp):
         paths = Path(src).resolve()
         bins = {key: build(rev, paths / key) for key, rev in [("before", old), ("after", new)]}
+        if bins["before"][2] == bins["after"][2]:
+            raise RuntimeError("Unexpected reuse of the baseline executable")
         root = Path(tmp)
 
         def create(i):
@@ -59,12 +68,15 @@ def run(old, new, pairs):
         print("milliseconds: usage enumeration aggregation initial_index rebuild_index", flush=True)
         for i in range(pairs):
             for key in (reversed(bins) if i % 2 else bins):
-                out = subprocess.check_output([bins[key], "paired_scan", "--ignored", "--nocapture"],
+                exe, revision, _ = bins[key]
+                out = subprocess.check_output([exe, "paired_scan", "--ignored", "--nocapture"],
                                               env=env, encoding="utf-8")
-                assert "1 passed" in out
+                if "1 passed" not in out or f"revision {revision}" not in out:
+                    raise RuntimeError("Test or revision check failed")
                 data = out.split("PAIR ")[1].splitlines()[0].split()
                 fingerprint = fingerprint or data[-1]
-                assert data[-1] == fingerprint, "Row identity or metadata mismatch"
+                if data[-1] != fingerprint:
+                    raise RuntimeError("Row identity or metadata mismatch")
                 print(i + 1, key, *data, flush=True)
                 samples[key].append(list(map(float, data[:-1])))
         for key, rows in samples.items():
