@@ -4,8 +4,11 @@ AnovaFiles is a native Windows file manager built with Rust and GPUI.
 [Advanced tools](#advanced-tools-on-windows) include batch rename, checksums,
 duplicate detection and disk usage analysis.
 This Windows development branch also includes opt-in SQLite search, native
-Shell menus and ZIP, 7z and RAR browsing. [Phase A acceptance](docs/milestones/M9.9-REPORT.md)
-is **BLOCKED** pending independent owner-draw evidence and resource validation.
+Shell menus and ZIP, 7z and RAR browsing.
+[M9 acceptance](docs/milestones/M9.9-REPORT.md) covers the Windows
+desktop, [100,000-file measurements](docs/milestones/M9.9-REPORT.md#100000-files-on-ntfs),
+[third-party menu compatibility](docs/milestones/M9.7-REPORT.md)
+and the required [Windows check for the exact commit](docs/validation/m9.9/hosted.ps1).
 See [advanced tool limitations](docs/milestones/M9-REPORT.md).
 
 ## Batch Rename

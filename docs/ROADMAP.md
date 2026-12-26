@@ -37,11 +37,13 @@ M10.1–M10.8 cover performance, resources, recovery, filesystem safety,
 accessibility, stability, Windows distribution and release acceptance in order.
 Linux work remains closed.
 
-### Windows validation, 2026-12-22
+### Windows validation, 2026-12-26
 
-The [consolidated report](milestones/M9.9-REPORT.md) keeps Phase A
-**BLOCKED**. The installed handlers supplied no genuine third-party
-owner-drawn item. Aggregate queries showed delayed release of ALPC ports.
+The [consolidated M9 report](milestones/M9.9-REPORT.md) records the
+Windows acceptance matrix and exact-revision CI requirement for COMPLETE.
+ContextMenuMaster v0.7 supplied a genuine owner-drawn item. The Shell report
+records limits for other handlers. The paired 100,000-file measurements
+include disk usage, first publication and index rebuild.
 The [index](INDEXING.md), [Shell adapter](SHELL-INTEGRATION.md) and
 [archive capabilities](ARCHIVES.md) describe the implemented scope.
 

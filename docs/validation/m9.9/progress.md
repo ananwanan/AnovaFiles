@@ -10,7 +10,7 @@
 - [x] Index and 7z creation, search, cross-volume move, Shell recycle, cancel and restart coverage.
 - [x] M9.7 owned message routing, native fixture, desktop menu controls at all four scales and provider inventory.
 - [x] Identify transient ALPC port growth and measure the 180-second idle interval.
-- [ ] Verify a genuine independently distributed owner-drawn provider.
+- [x] Verify a genuine independently distributed owner-drawn provider. [ContextMenuMaster v0.7](../../milestones/M9.7-REPORT.md#real-third-party-verification) passed 256 native cycles.
 - [x] M9.8 independent 18-input reference matrix, integration and >4 GiB verification.
 - [x] Verify real 7z disk exhaustion, correct read-only conflict handling and repeat the matrix.
 - [x] Run wrong-key retry and opposite-pane extraction in dark and light profiles.
@@ -18,6 +18,12 @@
 - [x] Run all six mandatory local commands on ae9f99b.
 - [x] Windows push 51090142751 passed on be3b82d. This predates the read-only fix.
 - [x] Include the exact-delivery hosted check in hosted.ps1. Run after publication and retain the result with the delivery record.
-- [ ] All mandatory [exit criteria](../../milestones/M9.9.md) verified.
+- [x] Repeat all six local checks on 8a81026 and the [desktop and integration cases](retest.txt).
+- [x] Compare 100,000 files in [three alternating Release pairs](paired.txt) with the same result fingerprint.
+- [x] Verify the mandatory local [exit criteria](../../milestones/M9.9.md).
+
+**Final mandatory hosted gate** — M9 is COMPLETE only when
+`& ./docs/validation/m9.9/hosted.ps1` returns PASS for the exact delivered
+commit. Keep its SHA and Actions URL with the delivery record.
 
 Do not open M10 while any mandatory item is unresolved.
