@@ -290,17 +290,44 @@ pub(crate) fn data_directory() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
         .map(|p| p.join("AnovaFiles"))
 }
+fn session_lease(root: &Path) -> io::Result<File> {
+    fs::create_dir_all(root)?;
+    let lease = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(root.join("session.lock"))?;
+    if lease.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(invalid());
+    }
+    Ok(lease)
+}
+
 pub fn start() -> io::Result<(Store, Flush)> {
+    start_in(data_directory())
+}
+
+fn start_in(root: Option<PathBuf>) -> io::Result<(Store, Flush)> {
     let (load, initial) = async_channel::bounded(1);
     let (changes, saves) = async_channel::bounded(1);
     let (report, errors) = async_channel::bounded(1);
     let task = thread::Builder::new()
         .name("anova-session".into())
         .spawn(move || {
-            let Some(root) = data_directory() else {
+            let Some(root) = root else {
                 let _ = load.try_send(Err(io::Error::other("LOCALAPPDATA unavailable")));
                 return;
             };
+            // Acquire before reading the baseline and hold through the final
+            // flush. A second instance can restore but never take over with
+            // a stale in-memory session, even after the writer exits.
+            let lease = session_lease(&root);
+            if lease.is_err() {
+                saves.close();
+            }
             let path = root.join("session.json");
             let mut previous = match read_bytes(&path, LIMIT) {
                 Ok(bytes) => bytes,
@@ -314,6 +341,16 @@ pub fn start() -> io::Result<(Store, Flush)> {
             if load.try_send(result).is_err() || !writable {
                 return;
             }
+            let _lease = match lease {
+                Ok(file) => file,
+                Err(e) => {
+                    let _ = report.try_send(io::Error::new(
+                        e.kind(),
+                        format!("Read-only session. Close the other instance or check profile access and restart. {e}"),
+                    ));
+                    return;
+                }
+            };
             while let Ok(mut state) = saves.recv_blocking() {
                 thread::sleep(std::time::Duration::from_millis(90));
                 if let Ok(newer) = saves.try_recv() {
@@ -365,6 +402,54 @@ mod tests {
             active: 88,
         }
     }
+    #[test]
+    fn second_instance_restores_read_only_until_restart() -> io::Result<()> {
+        const CHILD: &str = "ANOVA_TEST_READ_ONLY_SESSION";
+        if std::env::var_os(CHILD).is_some() {
+            let root = data_directory().unwrap();
+            assert!(root.starts_with(std::env::temp_dir()));
+            assert_eq!(fs::read(root.join("fixture"))?, b"session contention");
+            let (reader, close) = start()?;
+            assert!(reader.initial.recv_blocking().unwrap()? == Some(example()));
+            assert!(reader.changes.try_send(example()).is_err());
+            close.finish();
+            let warning = reader.errors.recv_blocking().unwrap();
+            assert!(warning.to_string().contains("Read-only session"));
+            return Ok(());
+        }
+
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let path = root.join("session.json");
+        fs::write(root.join("fixture"), b"session contention")?;
+        let original = serde_json::to_vec(&Disk::encode(example()))?;
+        fs::write(&path, &original)?;
+        let (writer, close) = start_in(Some(root.into()))?;
+        assert!(writer.initial.recv_blocking().unwrap()? == Some(example()));
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "storage::tests::second_instance_restores_read_only_until_restart",
+            ])
+            .env(CHILD, "1")
+            .env("ANOVA_DATA_DIR", root)
+            .status()?;
+        assert!(status.success());
+        assert_eq!(fs::read(&path)?, original);
+        let mut changed = example();
+        changed.active = 7;
+        writer.changes.try_send(changed.clone()).unwrap();
+        close.finish();
+        assert!(decode(&fs::read(&path)?)? == changed);
+
+        let (next, close) = start_in(Some(root.into()))?;
+        assert!(next.initial.recv_blocking().unwrap()? == Some(changed));
+        next.changes.try_send(example()).unwrap();
+        close.finish();
+        assert!(decode(&fs::read(&path)?)? == example());
+        tmp.close()
+    }
+
     #[test]
     fn native_roundtrip_and_interrupted_stage() -> io::Result<()> {
         let d = tempfile::tempdir()?;

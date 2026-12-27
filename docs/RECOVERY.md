@@ -58,6 +58,12 @@ Portable builds keep their profile in `Data` beside the executable.
   app and back up the complete profile before repairing it. Preserve a
   damaged ledger separately if a new ledger is required. Never discard a
   record or stage to make an error disappear.
+* `session.lock` lets only one instance save `session.json`. The writer
+  acquires the lock before loading the layout and holds it through its
+  final save. If the lock is unavailable, a second window can restore a
+  readable layout. A read-only warning means changes in that instance
+  will be lost on exit. Close the writer, check profile permissions and
+  restart to enable saving. A lock file remaining after exit is normal.
 * `recovery.lock` is an exclusive file handle held by the writer. Its
   existence after exit is normal. If another instance owns the profile,
   close it, then restart. Check profile permissions and free space if a
