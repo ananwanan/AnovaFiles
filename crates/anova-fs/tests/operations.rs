@@ -120,6 +120,90 @@ fn create_and_rename() {
     ok(paste(&[&long.join("😀")], p, false));
 }
 #[test]
+fn named_streams_block_copy_and_merge_but_follow_native_rename() -> std::io::Result<()> {
+    let root = tempdir()?;
+    let p = root.path();
+    let dst = p.join("destination");
+    fs::create_dir(&dst)?;
+    let src = p.join("file");
+    fs::write(&src, b"regular")?;
+    fs::write(p.join("file:notes"), b"keep me")?;
+    fs::write(p.join("file:empty"), b"")?;
+    let refusal = |path: &Path, cut| {
+        let r = run(paste(&[path], &dst, cut), Replace);
+        assert_eq!(r.state, TaskState::Failed, "{:?}", r.errors);
+        assert!(r.effects.is_empty());
+        assert!(
+            r.errors[0]
+                .source
+                .to_string()
+                .contains("named data streams")
+        );
+        assert!(path.exists());
+    };
+    refusal(&src, false);
+    assert!(!dst.join("file").exists());
+    fs::write(dst.join("file"), "existing")?;
+    refusal(&src, true);
+    assert_eq!(fs::read(dst.join("file"))?, b"existing");
+    assert_eq!(fs::read(p.join("file:notes"))?, b"keep me");
+    let tree = p.join("tree");
+    fs::create_dir(&tree)?;
+    fs::write(tree.join("plain"), "plain")?;
+    fs::create_dir(tree.join("sub"))?;
+    fs::write(tree.join("sub:notes"), "directory stream")?;
+    refusal(&tree, false);
+    assert!(!dst.join("tree").exists());
+    fs::create_dir(dst.join("tree"))?;
+    refusal(&tree, true);
+    assert_eq!(fs::read_dir(dst.join("tree"))?.count(), 0);
+    assert_eq!(fs::read(tree.join("sub:notes"))?, b"directory stream");
+    // Native same-volume moves keep both regular and directory streams.
+    let free = p.join("free");
+    fs::create_dir(&free)?;
+    ok(paste(&[&src, &tree], &free, true));
+    assert_eq!(fs::read(free.join("file:notes"))?, b"keep me");
+    assert!(fs::read(free.join("file:empty"))?.is_empty());
+    assert_eq!(fs::read(free.join("tree/sub:notes"))?, b"directory stream");
+    root.close()
+}
+
+#[test]
+#[ignore = "requires ANOVA_SECOND_VOLUME on another drive"]
+fn named_streams_cross_volume() -> std::io::Result<()> {
+    let root = tempdir()?;
+    let dest = tempfile::tempdir_in(std::env::var_os("ANOVA_SECOND_VOLUME").unwrap())?;
+    assert_ne!(
+        root.path().components().next(),
+        dest.path().components().next()
+    );
+    for directory in [false, true] {
+        let name = if directory { "folder" } else { "file" };
+        let src = root.path().join(name);
+        if directory {
+            fs::create_dir(&src)?;
+        } else {
+            fs::write(&src, "main")?;
+        }
+        let stream = root.path().join(format!("{name}:notes"));
+        fs::write(&stream, "preserve")?;
+        let r = run(paste(&[&src], dest.path(), true), Cancel);
+        assert_eq!(r.state, TaskState::Failed, "{:?}", r.errors);
+        assert!(
+            r.errors[0]
+                .source
+                .to_string()
+                .contains("named data streams")
+        );
+        assert!(r.effects.is_empty());
+        assert_eq!(fs::read(&stream)?, b"preserve");
+        assert_eq!(fs::read_dir(dest.path())?.count(), 0);
+    }
+    dest.close()?;
+    root.close()
+}
+
+#[test]
 fn tree_and_move() {
     let root = tempdir().unwrap();
     let p = root.path();

@@ -11,9 +11,17 @@ fn cell(value: &str) -> String {
 }
 
 impl Job {
-    pub(super) fn hash(&self, r: &Row, a: [bool; 6]) -> io::Result<Vec<(usize, String)>> {
+    pub(super) fn hash(
+        &self,
+        r: &Row,
+        a: [bool; 6],
+        duplicate: bool,
+    ) -> io::Result<Vec<(usize, String)>> {
         let start = std::time::Instant::now();
         let mut f = source(r)?;
+        if duplicate {
+            native::require_unnamed(&f)?;
+        }
         let mut sha = sha2::Sha256::new();
         let mut crc = crc32fast::Hasher::new();
         let mut md = md5::Md5::new();
@@ -252,7 +260,7 @@ impl Job {
                 a = std::array::from_fn(|i| map.contains_key(&i))
             }
             r.state = ResultState::Calculating;
-            match self.hash(&r, a) {
+            match self.hash(&r, a, false) {
                 Ok(values) => {
                     for (index, digest) in values {
                         let expected = entries
@@ -460,9 +468,9 @@ fn file_changed_or_replaced_after_discovery_cannot_match() -> io::Result<()> {
     let job = Job::default();
     let row = job.scan(vec![path.clone()])?.remove(0);
     fs::write(&path, b"longer")?;
-    assert!(job.hash(&row, [true; 6]).is_err());
+    assert!(job.hash(&row, [true; 6], false).is_err());
     fs::rename(&path, dir.path().join("old"))?;
     fs::write(&path, b"123")?;
-    assert!(job.hash(&row, [true; 6]).is_err());
+    assert!(job.hash(&row, [true; 6], false).is_err());
     Ok(())
 }

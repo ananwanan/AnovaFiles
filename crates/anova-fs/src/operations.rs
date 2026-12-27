@@ -141,15 +141,17 @@ impl Stamp {
     }
 }
 fn stamp(p: &Path) -> io::Result<Stamp> {
+    Stamp::from_file(&inspect_metadata(p)?)
+}
+fn inspect_metadata(p: &Path) -> io::Result<File> {
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     };
     // Read identity and metadata from the same non-following handle.
-    let file = File::options()
+    File::options()
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(p)?;
-    Stamp::from_file(&file)
+        .open(p)
 }
 /// Revalidate a selected search result on a worker before using its path.
 pub fn check_hit(entry: &FileEntry) -> io::Result<()> {
@@ -484,7 +486,10 @@ impl Task<'_> {
                     self.result.progress.size = Some(s.len)
                 }
                 if s.dir {
-                    let bytes = self.measure_tree(p, 0, &mut 0)?;
+                    // A native rename preserves the entire object. Check
+                    // copy and merge trees before creating any output.
+                    let copying = !moving || s.id.0 != parent_id.0 || existing(&dest)?.is_some();
+                    let bytes = self.measure_tree(p, 0, &mut 0, copying)?;
                     if board.paths.len() == 1 {
                         self.result.progress.size = bytes;
                     }
@@ -560,6 +565,7 @@ impl Task<'_> {
         path: &Path,
         depth: usize,
         count: &mut usize,
+        copying: bool,
     ) -> io::Result<Option<u64>> {
         self.check()?;
         guard(path)?;
@@ -567,13 +573,18 @@ impl Task<'_> {
             return Err(invalid("Preparation limit exceeded"));
         }
         *count += 1;
-        let s = stamp(path)?;
+        let handle = inspect_metadata(path)?;
+        let s = Stamp::from_file(&handle)?;
+        if copying {
+            native::require_unnamed(&handle)?;
+        }
+        drop(handle);
         if !s.dir {
             return Ok(Some(s.len));
         }
         let mut sum = Some(0u64);
         for child in fs::read_dir(path)? {
-            let n = self.measure_tree(&child?.path(), depth + 1, count)?;
+            let n = self.measure_tree(&child?.path(), depth + 1, count, copying)?;
             sum = sum.zip(n).and_then(|(a, b)| a.checked_add(b));
         }
         Ok(sum)
@@ -718,7 +729,8 @@ impl Task<'_> {
         }
         let published_id = if s.dir {
             let from = Parent::pin(src)?;
-            let _source = from.checked(src, Mode::Parent, &s, false)?;
+            let source = from.checked(src, Mode::Parent, &s, false)?;
+            native::require_unnamed(&source)?;
             let folder = if let Some(previous) = &old {
                 to.checked(&dest, Mode::Parent, previous, false)?
             } else {
@@ -788,6 +800,7 @@ impl Task<'_> {
     ) -> io::Result<(u32, u64)> {
         let from = Parent::pin(src)?;
         let mut input = from.checked(src, Mode::Source, s, false)?;
+        native::require_unnamed(&input)?;
         let root = to.root()?;
         let name = mutation::name(dest)?;
         let temp = mutation::temporary_name()?;
@@ -820,6 +833,7 @@ impl Task<'_> {
             if Stamp::from_file(&input)? != *s {
                 return Err(invalid("Source changed while copying"));
             }
+            native::require_unnamed(&input)?;
             let staged = windows::handle_identity(&output)?;
             let commit = || native::publish(&output, root, name);
             if let Some(previous) = old {

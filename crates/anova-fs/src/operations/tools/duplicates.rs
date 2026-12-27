@@ -90,7 +90,7 @@ impl Job {
                 }
                 let result = (|| {
                     let digest = self
-                        .hash(&r, [true, false, false, false, false, false])?
+                        .hash(&r, [true, false, false, false, false, false], true)?
                         .remove(0)
                         .1;
                     r.digest = digest.clone();
@@ -208,6 +208,8 @@ impl Job {
         }
         check_stamp(&a, keep)?;
         check_stamp(&b, target)?;
+        native::require_unnamed(&a)?;
+        native::require_unnamed(&b)?;
         self.check()?;
         if execute {
             let root = target_chain
@@ -352,6 +354,7 @@ pub(super) fn staged_recycle(
             {
                 return Err(invalid("Staged object changed"));
             }
+            native::require_unnamed(&held)?;
             recycle(&path)
         })();
         if let Err(error) = attempt {

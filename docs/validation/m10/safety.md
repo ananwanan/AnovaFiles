@@ -137,6 +137,44 @@ cargo test -p anova-fs --release --locked --test tools -- --ignored --exact --te
 cargo test -p anova-fs --release --locked --test index_workflows -- --ignored --exact cross_volume_and_shell_recycle_converge --nocapture
 ```
 
+## NTFS named streams — PASS
+
+A follow-up review identified a data-loss case outside the original
+colon-name refusal. An ordinary NTFS file or directory can own extra
+data streams. Copying only the default bytes and deleting the original
+would discard that data. The worker now queries
+[stream information](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_stream_information)
+through the checked handle. It refuses copy-based transfers when a
+source has a named stream or stream inspection is inconclusive. It also
+checks immediately before deferred source removal. Native same-volume
+moves into a free name preserve the original object and its streams.
+
+Duplicate grouping skips candidates with named streams. Approval checks
+both keeper and target again. The staged target is checked before the
+Shell handoff. Ordinary checksums continue to describe the default
+stream. Explicit replacement of an old destination still replaces that
+file. Archive creation does not preserve named streams.
+
+Four focused debug tests passed on real NTFS files and directories.
+The first duplicate fixture used a one-letter base name that Windows
+parsed as a drive prefix and refused with error 5. The corrected test
+uses a longer leaf under the temporary directory. The tests checked
+same-volume rename, ordinary copy, replacement, nested directory
+preflight, C: to D: moves, deferred deletion with matching default
+bytes and stamps, duplicate grouping, single-item review and marked
+cleanup preflight. Stream bytes survived all refusals. The serial debug
+regression run passed eight focused library checks, 26 default operation
+tests, 18 default tool tests and both explicit cross-volume cases.
+These checks followed the earlier release measurements above.
+
+Set the second volume as described above and run the focused checks.
+
+```powershell
+$env:CARGO_BUILD_JOBS = '2'
+cargo test -p anova-fs --locked --lib --test operations --test tools -- named_streams --include-ignored --test-threads=1
+cargo clippy --locked -p anova-fs --lib --test operations --test tools -- -D warnings
+```
+
 ## Boundaries
 
 This matrix covers every directory level of these fixtures and the

@@ -166,6 +166,7 @@ impl Task<'_> {
             }
         }
         self.check()?;
+        native::require_unnamed(&source)?;
         native::discard(&source)
     }
 }
@@ -243,6 +244,39 @@ mod tests {
         assert!(task.remove_after_copy(&item).is_err());
         assert_eq!(fs::read(&item.src)?, b"payload");
         root.close()
+    }
+
+    #[test]
+    fn named_streams_prevent_deferred_file_and_directory_removal() -> io::Result<()> {
+        for directory in [false, true] {
+            let root = tempdir()?;
+            let src = root.path().join("src");
+            let dest = root.path().join("dest");
+            for path in [&src, &dest] {
+                if directory {
+                    fs::create_dir(path)?;
+                } else {
+                    fs::write(path, "equal")?;
+                }
+            }
+            let stream = root.path().join("src:extra");
+            fs::write(&stream, "unmatched")?;
+            // Match current identity and timestamps to isolate the final
+            // stream check from the other source-change checks.
+            let item = Removal {
+                source: stamp(&src)?,
+                copied: stamp(&dest)?,
+                src,
+                dest,
+            };
+            let (tx, _rx) = async_channel::bounded(1);
+            let task = Task::isolated(&tx);
+            let error = task.remove_after_copy(&item).unwrap_err();
+            assert!(error.to_string().contains("named data streams"), "{error}");
+            assert_eq!(fs::read(&stream)?, b"unmatched");
+            root.close()?;
+        }
+        Ok(())
     }
 
     #[test]
