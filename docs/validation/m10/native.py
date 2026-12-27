@@ -80,8 +80,12 @@ class Window:
         if self.child.poll() is not None or owner(self.hwnd) != self.child.pid:
             raise RuntimeError("Lost the test window")
         result = c.c_size_t()
+        start = time.monotonic()
         if not u.SendMessageTimeoutW(self.hwnd, message, flags, param, 2, 5000, c.byref(result)):
-            raise TimeoutError(f"Window hung or lost, message={message}, error={c.get_last_error()}")
+            error = c.get_last_error()
+            seconds = time.monotonic() - start
+            raise TimeoutError(f"Window hung or lost, message={message}, error={error}, "
+                               f"wait_s={seconds:.3f}, dpi={self.dpi}, exit={self.child.poll()}")
         return result.value
 
     @property

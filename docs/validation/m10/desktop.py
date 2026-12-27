@@ -4,6 +4,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import json
 from pathlib import Path
+import random
 import subprocess
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from PIL import ImageGrab
 from native import launch, profile, wait, u
 
 
-def check(app, folder, data, out, light):
+def check(app, folder, data, out, light, cycles, seed):
     dpi = app.dpi
     key = app.keys
     app.activate()
@@ -58,6 +59,10 @@ def check(app, folder, data, out, light):
         return item
 
     try:
+        # Wait for the out-of-process client and any Settings transition before
+        # sending keys. Every subsequent keystroke still checks foreground ownership.
+        query()
+        app.activate()
         key(117)
         wait(lambda: "80 items" in focus("List")["status"])
         snapshot("normal")
@@ -132,6 +137,54 @@ def check(app, folder, data, out, light):
         key(117)
         focus("List")
         print("PASS focus, containment, recovery, 3 sizes", app.resources(), flush=True)
+        if cycles:
+            print("lifecycle seed", seed, "rounds", cycles, flush=True)
+            rng = random.Random(seed)
+            u.ShowWindow(app.hwnd, 3)
+            time.sleep(.7)
+            actions = ["tabs", "split", "theme", "password", "tools", "batch"]
+            for i in range(cycles):
+                rng.shuffle(actions)
+                for action in actions:
+                    key(117)
+                    focus("List")
+                    if action == "tabs":
+                        key(17, 84, delay=.5)
+                        key(17, 9)
+                        key(17, 16, 9)
+                        key(17, 87, delay=.5)
+                    elif action == "split":
+                        key(17, 16, 83, delay=.55)
+                        focus("List", "Right files")
+                        key(17, 117)
+                        focus("List", "Left files")
+                        key(17, 16, 83, delay=.55)
+                    elif action == "theme":
+                        key(17, 16, 84, delay=.5)
+                    elif action == "password":
+                        key(35)
+                        focus("List", "079-locked.7z")
+                        key(13, delay=.7)
+                        wait(lambda: any("Unlock archive" in r["name"] for r in query()))
+                        key(55)
+                        key(51)
+                        assert "73" not in str(query())
+                        assert "masked" in focus("Pane", "Unlock archive")["status"]
+                        if not i:
+                            snapshot("unlock")
+                        key(27, delay=.45)
+                    else:
+                        key(36)
+                        focus("List", "000")
+                        key(17, 18, 84 if action == "tools" else 82, delay=.5)
+                        focus("Group", "File tools" if action == "tools" else "Batch rename")
+                        key(9)
+                        key(16, 9)
+                        if not i:
+                            snapshot(action)
+                        key(27, delay=.45)
+                    focus("List")
+                print("cycle", i + 1, actions, app.resources(), flush=True)
     except BaseException:
         if app.foreground():
             snapshot("failure")
@@ -145,13 +198,15 @@ def check(app, folder, data, out, light):
             client.wait()
 
 
-def trial(out, light, dpi):
+def trial(out, light, dpi, cycles, archive, seed):
     with tempfile.TemporaryDirectory(prefix="anova-access-") as tmp:
         root = Path(tmp)
         folder, data = root / "Documents", root / "Settings"
         folder.mkdir()
-        for i in range(80):
+        for i in range(79 if cycles else 80):
             (folder / (f"{i:03}-資料-" + "long-name-"*9 + ".txt")).write_bytes(str(i).encode())
+        if cycles:
+            (folder / "079-locked.7z").write_bytes(archive.read_bytes())
         before = {p.name:p.read_bytes() for p in folder.iterdir()}
         profile(data, [folder], light)
         pending = dict(id=1, started=1798390000, action="Rename", source=[68,58,92,97],
@@ -160,8 +215,14 @@ def trial(out, light, dpi):
         with launch(root, data) as app:
             if dpi is not None:
                 assert app.dpi == dpi, (app.dpi, dpi)
-            check(app, folder, data, out, light)
+            check(app, folder, data, out, light, cycles, seed)
         assert before == {p.name:p.read_bytes() for p in folder.iterdir()}
+        if cycles:
+            saved = json.loads((data / "session.json").read_text())
+            assert len(saved["tabs"]) == len(saved["tabs"][0]["panes"]) == 1
+            assert saved["light"] == (light ^ bool(cycles % 2))
+            print("PASS session, theme, contents, password cancellation and close", flush=True)
+    assert not root.exists()
 
 
 if __name__ == "__main__":
@@ -169,6 +230,11 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=Path("target/m10-desktop"))
     parser.add_argument("--light", action="store_true")
     parser.add_argument("--dpi", type=int)
+    parser.add_argument("--cycles", type=int, default=0)
+    parser.add_argument("--archive", type=Path, help="Header-encrypted test 7z for lifecycle rounds")
+    parser.add_argument("--seed", type=int, default=102027)
     args = parser.parse_args()
+    if not 0 <= args.cycles <= 256 or (args.cycles and not args.archive):
+        parser.error("Use 0-256 cycles and provide --archive for nonzero cycles")
     args.out.mkdir(parents=True, exist_ok=True)
-    trial(args.out, args.light, args.dpi)
+    trial(args.out, args.light, args.dpi, args.cycles, args.archive, args.seed)

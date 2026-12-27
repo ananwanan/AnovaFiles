@@ -1,4 +1,4 @@
-"""Timed GPUI navigation soak. Companion I/O scenarios are run by stress.ps1.
+"""Timed GPUI navigation soak. Companion I/O scenarios are run by mixed_io.ps1.
 Runs against one dedicated child. Window messages always target its HWND.
 """
 import argparse
@@ -13,6 +13,8 @@ import tempfile
 import time
 from contextlib import closing
 import zipfile
+
+import psutil
 
 from native import launch, profile, u, pct
 
@@ -44,13 +46,15 @@ def run(args):
             deadlines = [i for i in (300, 1800, 7200, 28800) if i < args.seconds] + [args.seconds]
             counts, latency, samples = Counter(), [], []
             next_sample = next_log = 0
+            psutil.cpu_percent()
             while deadlines:
                 elapsed = time.perf_counter() - start
                 if elapsed >= next_sample:
                     samples.append(app.resources())
                     next_sample += 5
                 if elapsed >= next_log or elapsed >= deadlines[0]:
-                    print("elapsed", round(elapsed, 2), json.dumps(samples[-1]), flush=True)
+                    print("elapsed", round(elapsed, 2), "dpi", app.dpi, "system_cpu_pct",
+                          psutil.cpu_percent(), json.dumps(samples[-1]), flush=True)
                     next_log = elapsed + 60
                 if elapsed >= deadlines[0]:
                     check = deadlines.pop(0)
