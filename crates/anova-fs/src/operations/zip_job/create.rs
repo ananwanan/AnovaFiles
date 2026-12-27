@@ -1,6 +1,6 @@
 //! Creation pins every source, writes into exclusive staging and compares
 //! decoded bytes against the still-open handles before publication.
-use super::advanced::{Stage, archive_error};
+use super::advanced::{Stage, Target, archive_error};
 use super::*;
 use crate::archive::{Format, Input, MAX_FILE, MAX_JOB, ProbeError};
 use sevenz_rust2::{
@@ -125,6 +125,11 @@ pub(super) fn pack(
         .last()
         .ok_or_else(|| invalid("Missing output parent"))?;
     native::check_case(root)?;
+    let expected = if options.volume_bytes.is_some() {
+        Target::Volume
+    } else {
+        Target::inspect(root, filename)?
+    };
     let sources = collect(task, &paths, output)?;
     if sources.iter().any(|s| {
         s.stamp.directory
@@ -164,7 +169,7 @@ pub(super) fn pack(
         if let Some(size) = options.volume_bytes {
             split(task, root, stage.file()?, output, size, first)?;
         } else {
-            stage.publish(task, root, output, first, false)?;
+            stage.publish(task, root, output, first, expected)?;
         }
         task.result.progress.items = 1;
         task.result.select = task.result.effects.last().cloned();
@@ -397,7 +402,7 @@ fn split(
         }
         // Publish the discoverable first part last.
         for (path, stage) in stages.iter_mut().rev() {
-            stage.publish(task, root, path, first, true)?;
+            stage.publish(task, root, path, first, Target::Volume)?;
         }
         Ok(())
     })();
