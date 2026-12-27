@@ -1,0 +1,81 @@
+M10.1 Windows 11 x64, NTFS D:, Release, 120 DPI. Local calendar 2026-12-27.
+Single flat folder. Three worker trials per size. See docs/PERFORMANCE.md.
+First interactive attempt under simultaneous indexing and builds, before 909b83f
+FAIL. No Ready paint within the trial.
+enumerating paints 444 ready paints 0
+trial 0 n 1000000 start_ms 1375.11 populated_ms 2294.19 paints 436 paint_p50_p95_p99_ms [10.024, 175.818, 274.857] max_ms 451.49 dispatch_ms [31.693, 146.863, 262.045] cpu_seconds 6.55 end {'private': 217071616, 'working': 199122944, 'peak': 199122944, 'cpu': 7.688, 'threads': 64, 'handles': 991, 'gdi': 145, 'user': 74}
+
+Controlled pair after fixture setup. Same files and order of execution below.
+Before EXE SHA256 EC002F4853F49C6D169E964B1BEC55D07F1AF0FAAD4482DA76C420EB1F641485
+Candidate EXE SHA256 C91457AF3747020EF60BD9DA2E55FC625252E5300D0F7199EF06BCCDCF939421
+Set TEMP and TMP to the NTFS target directory. Set ANOVA_BROWSER_BASELINE to
+the absolute path to a separately saved pre-909b83f Release executable.
+python -X utf8 -B -u docs/validation/m10/browse.py --desktop
+fixture 100 added_ms 41.04
+NTFS 100 trial 0 first_ms 0.341 enum_ms 0.341 complete_ms 0.406
+switch_ms 0.477
+supersede_ms 0.084
+NTFS 100 trial 1 first_ms 1.224 enum_ms 1.224 complete_ms 1.482
+switch_ms 0.250
+supersede_ms 0.091
+NTFS 100 trial 2 first_ms 0.244 enum_ms 0.244 complete_ms 0.277
+switch_ms 0.299
+supersede_ms 0.154
+fixture 1000 added_ms 220.04
+NTFS 1000 trial 0 first_ms 0.753 enum_ms 1.260 complete_ms 1.516
+switch_ms 0.273
+supersede_ms 0.242
+NTFS 1000 trial 1 first_ms 0.961 enum_ms 1.678 complete_ms 2.030
+switch_ms 0.240
+supersede_ms 0.244
+NTFS 1000 trial 2 first_ms 0.884 enum_ms 1.568 complete_ms 1.882
+switch_ms 0.132
+supersede_ms 0.225
+fixture 10000 added_ms 1700.23
+NTFS 10000 trial 0 first_ms 0.533 enum_ms 6.073 complete_ms 7.873
+switch_ms 0.156
+supersede_ms 0.121
+NTFS 10000 trial 1 first_ms 0.387 enum_ms 5.845 complete_ms 7.719
+switch_ms 0.170
+supersede_ms 0.143
+NTFS 10000 trial 2 first_ms 0.415 enum_ms 5.949 complete_ms 7.753
+switch_ms 0.142
+supersede_ms 0.113
+fixture 100000 added_ms 13854.33
+NTFS 100000 trial 0 first_ms 0.397 enum_ms 55.828 complete_ms 78.325
+switch_ms 0.172
+supersede_ms 0.113
+NTFS 100000 trial 1 first_ms 0.336 enum_ms 56.487 complete_ms 78.992
+switch_ms 0.181
+supersede_ms 0.117
+NTFS 100000 trial 2 first_ms 0.327 enum_ms 56.965 complete_ms 80.304
+switch_ms 0.210
+supersede_ms 0.129
+fixture 500000 added_ms 59764.38
+NTFS 500000 trial 0 first_ms 0.459 enum_ms 299.610 complete_ms 447.378
+switch_ms 0.157
+supersede_ms 0.153
+NTFS 500000 trial 1 first_ms 0.387 enum_ms 297.070 complete_ms 434.979
+switch_ms 0.299
+supersede_ms 0.335
+NTFS 500000 trial 2 first_ms 0.473 enum_ms 342.861 complete_ms 508.097
+switch_ms 0.150
+supersede_ms 0.152
+fixture 1000000 added_ms 66785.34
+NTFS 1000000 trial 0 first_ms 0.812 enum_ms 715.517 complete_ms 974.143
+switch_ms 0.176
+supersede_ms 0.128
+NTFS 1000000 trial 1 first_ms 0.366 enum_ms 566.147 complete_ms 823.999
+switch_ms 0.190
+supersede_ms 0.115
+NTFS 1000000 trial 2 first_ms 0.319 enum_ms 577.939 complete_ms 847.585
+switch_ms 0.181
+supersede_ms 0.160
+enumerating paints 2428 ready paints 630
+trial 0 n 1000000 start_ms 662.43 populated_ms 1046.19 paints 2992 ready_ms 16756.26 paint_p50_p95_p99_ms [5.698, 12.196, 14.513] max_ms 256.49 dispatch_ms [0.756, 3.423, 4.956] cpu_seconds 14.56 end {'private': 514502656, 'working': 483180544, 'peak': 583499776, 'cpu': 16.109, 'threads': 58, 'handles': 949, 'gdi': 144, 'user': 69}
+Candidate
+enumerating paints 68 ready paints 2556
+trial 0 n 1000000 start_ms 613.75 populated_ms 884.12 paints 2603 ready_ms 1762.14 paint_p50_p95_p99_ms [6.464, 13.235, 15.511] max_ms 30.01 dispatch_ms [0.346, 3.448, 4.715] cpu_seconds 12.91 end {'private': 516136960, 'working': 476008448, 'peak': 531709952, 'cpu': 14.531, 'threads': 58, 'handles': 943, 'gdi': 144, 'user': 69}
+Cleaned owned fixture
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 306.05s
+wall_s 306.71 cpu_s 431.734 peak_ws 413458432 peak_private 422514688

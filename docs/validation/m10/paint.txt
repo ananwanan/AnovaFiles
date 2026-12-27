@@ -1,0 +1,38 @@
+Windows x64 Release ETW and idle measurements, 2026-12-27, 120 DPI.
+FAIL measurement check. In an earlier 10-second scroll trial, one ETW
+interval decoded to 56932.16 ms. The resulting four-run set was discarded.
+Change 39c7e5a verifies against monotonic elapsed time and rejects overrun.
+
+PASS four fresh processes on 10,000 files. No lost ETW events or buffers.
+45d8c872d1377819fabc00ed614c378751d30831a29e9376a1ca90b18dbb250b
+EXE SHA256 33A92F9619887DFDAB2A0B6653695DBB72F132DFAA8CF5AF3C05C10DF3C6D530
+python -X utf8 -B -u docs/validation/m10/frames.py
+Candidate
+enumerating paints 5 ready paints 1516
+trial 0 n 10000 start_ms 666.35 scroll_s 10.006 etw_span_s 9.999 populated_ms 982.51 paints 1495 ready_ms 1022.07 paint_p50_p95_p99_ms [5.823, 11.613, 13.182] max_ms 16.36 dispatch_ms [1.009, 3.285, 4.991] cpu_seconds 11.06 end {'private': 156839936, 'working': 140345344, 'peak': 140345344, 'cpu': 12.484, 'threads': 60, 'handles': 998, 'gdi': 145, 'user': 68}
+enumerating paints 4 ready paints 1507
+trial 1 n 10000 start_ms 699.96 scroll_s 10.004 etw_span_s 9.994 populated_ms 1025.12 paints 1482 ready_ms 1056.54 paint_p50_p95_p99_ms [5.908, 12.064, 14.105] max_ms 16.74 dispatch_ms [1.064, 3.556, 4.927] cpu_seconds 11.39 end {'private': 157732864, 'working': 137760768, 'peak': 138014720, 'cpu': 12.906, 'threads': 59, 'handles': 967, 'gdi': 144, 'user': 67}
+enumerating paints 4 ready paints 1523
+trial 2 n 10000 start_ms 566.84 scroll_s 10.002 etw_span_s 9.99 populated_ms 900.97 paints 1500 ready_ms 921.18 paint_p50_p95_p99_ms [5.966, 11.814, 13.625] max_ms 15.63 dispatch_ms [1.17, 3.309, 4.57] cpu_seconds 9.73 end {'private': 157360128, 'working': 137666560, 'peak': 137670656, 'cpu': 10.922, 'threads': 60, 'handles': 971, 'gdi': 144, 'user': 67}
+enumerating paints 4 ready paints 1499
+trial 3 n 10000 start_ms 595.78 scroll_s 10.001 etw_span_s 9.993 populated_ms 921.33 paints 1475 ready_ms 953.92 paint_p50_p95_p99_ms [5.935, 12.217, 14.219] max_ms 18.69 dispatch_ms [0.957, 3.709, 5.46] cpu_seconds 10.39 end {'private': 155295744, 'working': 136658944, 'peak': 136658944, 'cpu': 11.562, 'threads': 59, 'handles': 968, 'gdi': 144, 'user': 67}
+
+PASS idle child with 100 items. Independent run on the same machine.
+python -X utf8 -B -u docs/validation/m10/idle.py
+exe SHA-256 c91457af3747020ef60bd9da2e55fc625252e5300d0f7199ef06bccdcf939421
+startup HWND ms 597.309
+0.01 {"private": 149979136, "working": 130887680, "peak": 130887680, "cpu": 1.719, "threads": 58, "handles": 961, "gdi": 144, "user": 67}
+5.02 {"private": 149946368, "working": 130875392, "peak": 130895872, "cpu": 1.938, "threads": 57, "handles": 958, "gdi": 144, "user": 67}
+10.03 {"private": 149946368, "working": 130875392, "peak": 130895872, "cpu": 2.219, "threads": 57, "handles": 958, "gdi": 144, "user": 67}
+15.04 {"private": 149946368, "working": 130924544, "peak": 130924544, "cpu": 2.531, "threads": 57, "handles": 960, "gdi": 144, "user": 68}
+20.05 {"private": 149905408, "working": 130912256, "peak": 130932736, "cpu": 2.906, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+25.06 {"private": 149905408, "working": 130912256, "peak": 130932736, "cpu": 3.062, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+30.07 {"private": 149905408, "working": 130912256, "peak": 130932736, "cpu": 3.328, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+35.1 {"private": 149905408, "working": 130789376, "peak": 130932736, "cpu": 3.547, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+40.1 {"private": 149905408, "working": 130736128, "peak": 130932736, "cpu": 3.828, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+45.12 {"private": 149905408, "working": 130736128, "peak": 130932736, "cpu": 4.109, "threads": 56, "handles": 959, "gdi": 144, "user": 68}
+50.13 {"private": 149807104, "working": 130682880, "peak": 130932736, "cpu": 4.359, "threads": 53, "handles": 957, "gdi": 144, "user": 68}
+55.13 {"private": 149807104, "working": 130682880, "peak": 130932736, "cpu": 4.594, "threads": 53, "handles": 957, "gdi": 144, "user": 68}
+60.02 {"private": 149774336, "working": 130670592, "peak": 130932736, "cpu": 4.828, "threads": 52, "handles": 955, "gdi": 144, "user": 68}
+logical CPUs 16 one_core_pct 5.18 system_pct 0.324
+PASS idle sampling, shutdown and cleanup
