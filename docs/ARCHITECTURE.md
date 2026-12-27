@@ -95,26 +95,41 @@ by the resulting native path if visible.
 
 - Validate single names and reject rooted input, traversal, devices, trailing
   dots or spaces, unsupported prefixes and unsafe ancestors. New items use
-  exclusive creation. Rename uses MoveFileExW without replacement.
+  exclusive creation. For local drive-letter paths, pin the parent chain
+  with non-following opens. File creation, rename, stage publication and
+  permanent removal use native handles and one validated leaf at a time.
+  Rename always refuses a competing target.
 - Reject links and reparse points during preflight. Check destination ancestors
   against the source directory ID. Limit depth to 256. Explicit Replace merges
   folders, refuses mixed types and cannot replace the source itself. Keep both
   finds a numbered name. The final move still refuses an unexpected collision.
-- Record file ID, volume serial, type, length and modification time. Recheck
-  after a conflict and before replacement. These checks reduce race exposure.
-  They cannot lock an entire tree against a hostile concurrent writer.
+- Read volume serial, file ID, kind, length, modification and change time
+  from one handle. After each conflict verify source and destination
+  again. Match the pinned parent to the original transfer destination ID.
+  Verified removal binds the exact leaf. When removing a directory in
+  postorder its timestamps may have changed, but its ID must still match.
 - Stream regular file data in 1 MiB chunks into an exclusive sibling file.
-  Flush, compare lengths, recheck identities and commit by rename. Verify staging
-  ownership before cleanup and surface cleanup failure. A same-volume move
-  first tries a non-replacing rename. Cross-volume moves and merges verify
-  the complete selected root before removing its sources in postorder.
+  Flush, compare lengths and publish or discard through the same open
+  handle. On approved replacement, record the backup path in the
+  [recovery ledger](RECOVERY.md), move the verified old file to that
+  sibling and attempt exclusive publication. On failure restore only
+  into a free name. A failed restore or discard retains the backup and
+  reports its path. Archives share this protocol. No whole-tree lock.
+- A same-volume move first tries a non-replacing rename. Cross-volume
+  moves and merges check the complete selected root before removing
+  its sources in postorder. For each file, lock both sides and compare
+  the data in 256 KiB chunks before discarding the source by handle.
+  If data or identity differs, retain the source and report the error.
 - Cancellation stops at cooperative boundaries. A blocking system call may
   finish first. Previously committed changes survive cancellation or failure.
   A multi-selection operation has no global transaction or undo guarantee.
 - A worker STA owns IFileOperation and IShellItem for recycling. Request
   FOFX_RECYCLEONDELETE and refuse unsupported drives and Shell paths. There
   is no automatic permanent-delete fallback. Permanent removal is a separate
-  confirmed command. ShellExecuteW receives the native path directly for Open.
+  confirmed command. The recycle call retains the pinned parents and
+  a verified read handle with delete sharing. Shell path resolution can
+  still race a same-user writer. ShellExecuteW receives the native path
+  directly for Open. See [Windows safety evidence](validation/m10/safety.md).
 
 ## M3 workspace and lifecycle
 
@@ -244,7 +259,12 @@ DROPFILES plus Preferred DropEffect. The worker releases the clipboard before
 filesystem work. A cut republishes only unresolved paths if ownership still
 matches, or clears a completed cut. No virtual descriptors or delayed file
 rendering. Treat source paths as untrusted. Names can still be replaced
-between enumeration and operation. Clipboard access can fail under contention.
+between enumeration and operation. For search clipboard jobs the
+operation worker keeps one bounded checked selection until replaced
+or invalidated. Pasting the same sequence revalidates each original
+entry, including after earlier conflicts. External clipboard updates and
+process restart break that association. Clipboard access can fail under
+contention.
 
 [Classic menus](SHELL-INTEGRATION.md) reuse one bounded STA per window.
 Each invocation has an owned temporary popup HWND, screen
@@ -407,7 +427,9 @@ contexts. Existing preview generation checks continue to apply.
 Operations retain the original native paths. Search clipboard transfers,
 deletion, rename, Shell menu construction and file opening check live
 metadata on workers. Size, type and modification time cannot identify
-every replacement. Clipboard paste reuses the existing live path checks.
+every replacement. Indexed hits also supply the file ID. Rename,
+batch preview, classic ZIP, delete and transfer recheck selected hits
+on workers. Clipboard paste uses the sequence policy above.
 Completed mutations affecting overlapping paths invalidate results. More
 than 128 affected parents invalidate conservatively. External changes,
 case aliases and Shell changes may still require a fresh query. Display
