@@ -218,7 +218,8 @@ implementation is part of this delivery.
 
 ## Post-merge localization and Shell follow-up, 2026-12-28
 
-Merge `b63d5a4` has the same tree as `feat/m10` at `3fdd01b`.
+Merge `b63d5a4` has the same tree as `feat/m10` at `3fdd01b` and
+passed its [Windows push check](https://github.com/ananwanan/AnovaFiles/actions/runs/52150001229).
 The following local checks cover the subsequent Shift+right-click and
 interface language changes on Windows 11 x64. They are separate from the
 earlier ZIP and MSI evidence.
@@ -243,7 +244,12 @@ earlier ZIP and MSI evidence.
   the right path, original folder name `Copy` and expected selection.
   The Chinese light trial lost foreground after the folder check. Later
   attempts also stopped on foreground checks. No Shell verb was invoked.
-  The combined four-trial run was BLOCKED on a shared desktop. Reproduce
-  with `--languages` on an idle desktop without concurrent builds.
+- PASS on the isolated Chinese light-theme retest at `01662e4`, 120 DPI.
+  The native popups contained 11, 35 and 32 items for background, folder
+  and file on this host. Escape, focus restoration, UI Automation labels,
+  original names, unchanged fixtures and normal shutdown passed. All four
+  combinations passed across separate runs. An uninterrupted four-trial
+  repeat was BLOCKED by foreground activity on the shared desktop.
+  Reproduce with `--languages` on an idle desktop without concurrent builds.
 - NOT RUN for this follow-up at other scales, with spoken Narrator output
   or using rebuilt distribution packages. The owner waiver above is unchanged.
