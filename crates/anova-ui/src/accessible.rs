@@ -33,7 +33,11 @@ impl Shell {
             });
         };
         if let Some((name, hint)) = self.dialog_description() {
-            region(10, Role::Dialog, name, hint.into(), true);
+            let status = self
+                .writes
+                .prompt_choice
+                .map_or_else(|| hint.to_owned(), |label| format!("{label}. {hint}"));
+            region(10, Role::Dialog, name, status, true);
         } else if self.archive.active() {
             region(
                 11,

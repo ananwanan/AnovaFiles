@@ -1,9 +1,9 @@
 #[cfg(windows)]
 #[allow(unsafe_code)]
-mod windows;
+pub mod accessibility;
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub mod accessibility;
+mod windows;
 #[cfg(windows)]
 pub use windows::clipboard::sequence;
 #[cfg(windows)]

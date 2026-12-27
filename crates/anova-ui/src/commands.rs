@@ -54,7 +54,7 @@ pub struct Writes {
 
     notice: String,
     prompt: Option<Prompt>,
-    prompt_choice: Option<&'static str>,
+    pub(super) prompt_choice: Option<&'static str>,
     conflict: Option<Conflict>,
     all: bool,
     input: Entity<InputState>,

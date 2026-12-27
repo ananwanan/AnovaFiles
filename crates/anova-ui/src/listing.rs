@@ -476,29 +476,7 @@ impl Shell {
             return;
         }
         if key.key == "tab" {
-            let mut stops = vec![
-                self.files_focus.clone(),
-                self.address.read(cx).focus_handle(cx),
-            ];
-            if self.workspace.current().panes.len() == 1 {
-                stops.push(self.search.read(cx).focus_handle(cx));
-            }
-            if self.find.owner == Some(self.id) {
-                stops.extend(
-                    self.find
-                        .fields
-                        .iter()
-                        .map(|field| field.read(cx).focus_handle(cx)),
-                );
-            }
-            if self.preview.open() {
-                stops.push(self.preview.focus.clone());
-            }
-            let Some(i) = stops.iter().position(|f| f.is_focused(w)) else {
-                return;
-            };
-            let step = if mods.shift { stops.len() - 1 } else { 1 };
-            stops[(i + step) % stops.len()].focus(w);
+            self.tab_focus(mods.shift, w, cx);
         } else if self.files_focus.is_focused(w) {
             let page = (((f32::from(w.viewport_size().height) - 310.)
                 / f32::from(self.row_height()))
@@ -514,9 +492,39 @@ impl Shell {
                 _ => return,
             };
             self.move_selection(step, mods.shift, cx);
-        } else {
+            cx.stop_propagation();
+            w.prevent_default();
+        }
+    }
+
+    pub(crate) fn tab_focus(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.modal() {
+            self.prompt_key("tab", reverse, w, cx);
             return;
         }
+        let mut stops = vec![
+            self.files_focus.clone(),
+            self.address.read(cx).focus_handle(cx),
+        ];
+        if self.workspace.current().panes.len() == 1 {
+            stops.push(self.search.read(cx).focus_handle(cx));
+        }
+        if self.find.owner == Some(self.id) {
+            stops.extend(
+                self.find
+                    .fields
+                    .iter()
+                    .map(|field| field.read(cx).focus_handle(cx)),
+            );
+        }
+        if self.preview.open() {
+            stops.push(self.preview.focus.clone());
+        }
+        let Some(i) = stops.iter().position(|f| f.is_focused(w)) else {
+            return;
+        };
+        let step = if reverse { stops.len() - 1 } else { 1 };
+        stops[(i + step) % stops.len()].focus(w);
         cx.stop_propagation();
         w.prevent_default();
         cx.notify();

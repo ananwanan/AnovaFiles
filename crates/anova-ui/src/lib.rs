@@ -79,6 +79,8 @@ actions!(
         FocusSearch,
         FindFiles,
         FocusFiles,
+        TabForward,
+        TabBackward,
         PreviousFile,
         NextFile,
         ExtendPrevious,
@@ -105,6 +107,12 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("tab", TabForward, Some("Anova")),
+        KeyBinding::new("shift-tab", TabBackward, Some("Anova")),
+        KeyBinding::new("tab", TabForward, Some("OperationPrompt")),
+        KeyBinding::new("shift-tab", TabBackward, Some("OperationPrompt")),
+        KeyBinding::new("tab", TabForward, Some("ConflictPrompt")),
+        KeyBinding::new("shift-tab", TabBackward, Some("ConflictPrompt")),
         #[cfg(windows)]
         KeyBinding::new("ctrl-alt-t", OpenTools, Some("FileList")),
         KeyBinding::new("ctrl-alt-r", OpenBatch, Some("FileList")),
@@ -296,6 +304,8 @@ impl Render for Shell {
         div()
             .id("anova")
             .capture_key_down(cx.listener(Self::browse_keys))
+            .on_action(cx.listener(|s, _: &TabForward, w, cx| s.tab_focus(false, w, cx)))
+            .on_action(cx.listener(|s, _: &TabBackward, w, cx| s.tab_focus(true, w, cx)))
             .when(frame_trace::enabled(), |root| {
                 root.child(
                     gpui::canvas(
