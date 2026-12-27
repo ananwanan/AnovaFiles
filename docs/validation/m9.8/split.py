@@ -90,7 +90,12 @@ def run(side):
             enter(secret[:-1])
             keys(17, 65)
             enter(secret)
-            keys(17, 18, 69)
+            if os.environ.get("ANOVA_TEST_EXTRACT") == "selection":
+                # Exercise selected extraction when the system owns Ctrl+Alt+E.
+                keys(17, 65)
+                keys(17, 69)
+            else:
+                keys(17, 18, 69)
             time.sleep(.5)
             keys(17, 65)
             enter(str(destination))

@@ -52,12 +52,14 @@ def run(count, seconds, attempts, root, binary):
                 begin = time.time()
                 before = window.resources()
                 latency = []
-                while time.time() < begin + seconds:
+                mark = time.perf_counter()
+                while time.perf_counter() - mark < seconds:
                     t = time.perf_counter()
                     window.wheel(1 if (len(latency)//90) % 2 else -1)
                     latency.append((time.perf_counter()-t)*1000)
                     time.sleep(.009)
                 end = time.time()
+                duration = time.perf_counter() - mark
                 after = window.resources()
                 time.sleep(.3)
             log = (base / "child.log").read_text(errors="replace")
@@ -72,7 +74,12 @@ def run(count, seconds, attempts, root, binary):
                   "ready paints", sum(state == "Ready" for _, _, state in events))
             periods = [(b-a)*1000 for a,b in zip(active,active[1:])]
             assert len(periods) >= seconds * 20, len(periods)
+            # Reject clock discontinuities instead of clipping apparent stalls.
+            span = active[-1] - active[0]
+            if abs(end - begin - duration) > .1 or span > duration + .1:
+                raise RuntimeError(f"Clock mismatch: ETW {span}s, monotonic {duration}s, wall {end-begin}s")
             print("trial", trial, "n", count, "start_ms", round(window.start_ms, 2),
+                  "scroll_s", round(duration, 3), "etw_span_s", round(span, 3),
                   "populated_ms", round(1000*(first-start), 2), "paints", len(active),
                   "ready_ms", None if ready is None else round(1000*(ready-start), 2),
                   "paint_p50_p95_p99_ms", pct(periods), "max_ms", round(max(periods), 2),

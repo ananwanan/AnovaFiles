@@ -145,11 +145,20 @@ def extract(work, packed, interrupt):
     archive = src / "case.7z"
     os.link(packed, archive)
     expected = src / "case.7z.extracted" / "large.bin"
-    with launch(data) as (proc, _, keys):
+    with launch(data) as (proc, hwnd, keys):
         keys(117)
         keys(40)
         keys(13, delay=1.2)
-        keys(17, 18, 69, delay=.6)
+        if os.environ.get("ANOVA_TEST_EXTRACT") == "toolbar":
+            # Use the same Extract all action when Ctrl+Alt+E is registered globally.
+            assert proc.poll() is None and u.GetForegroundWindow() == hwnd
+            dpi = u.GetDpiForWindow(hwnd)
+            pos = round(470*dpi/96) + (round(64*dpi/96) << 16)
+            for msg, flags in [(512, 0), (513, 1), (514, 0)]:
+                u.SendMessageW(hwnd, msg, flags, pos)
+            time.sleep(.6)
+        else:
+            keys(17, 18, 69, delay=.6)
         keys(13, delay=0)
         until(lambda: list(expected.parent.glob(".anova-*.tmp")))
         if interrupt:
