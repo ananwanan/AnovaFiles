@@ -78,7 +78,8 @@ pub fn preview_batch(
         });
     }
     let plan = build_plan(inputs, &rules, &cancel)?;
-    let batch = snapshot(parent, plan, &cancel).map_err(|e| e.to_string())?;
+    let hits = checked_entries(&selection);
+    let batch = snapshot(parent, plan, &cancel, &hits).map_err(|e| e.to_string())?;
     if batch
         .plan
         .entries
@@ -95,6 +96,7 @@ fn snapshot(
     parent: PathBuf,
     mut plan: RenamePlan,
     cancel: &impl Fn() -> bool,
+    hits: &HashMap<&Path, &FileEntry>,
 ) -> io::Result<BatchPlan> {
     let handles = parents(&parent)?;
     let root = root(&handles)?;
@@ -113,6 +115,9 @@ fn snapshot(
         }
         let file = relative(root, &e.original, Mode::Inspect)?;
         native::exact_name(&file, &e.original)?;
+        if let Some(hit) = hits.get(e.path.as_path()) {
+            validate_hit(hit, &Stamp::from_file(&file)?)?;
+        }
         let value = stamp(&file)?;
         if !ids.insert(value.id) {
             return Err(invalid("Multiple names for one object"));
@@ -281,6 +286,7 @@ impl Task<'_> {
             }
             // The complete identity map is durable before the first mutation.
             journal.sync_all()?;
+            self.record_backup(&batch.parent, &batch.parent.join(&journal_name))?;
             for next in [Position::Stage, Position::Final] {
                 if !staged && next == Position::Stage {
                     continue;
@@ -406,8 +412,10 @@ impl Task<'_> {
             }
         }
         if keep {
+            self.retain_backup();
             let _ = journal.sync_all();
         } else if let Err(e) = native::discard(&journal) {
+            self.retain_backup();
             self.result.errors.push(context(
                 "Remove recovery journal",
                 &batch.parent.join(&journal_name),

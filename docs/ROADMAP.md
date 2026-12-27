@@ -35,7 +35,18 @@ Complete M9.6 through M9.9 before opening Phase B. Any unresolved mandatory
 gate blocks M10, including a missing qualifying third-party menu.
 M10.1–M10.8 cover performance, resources, recovery, filesystem safety,
 accessibility, stability, Windows distribution and release acceptance in order.
-Linux work remains closed.
+M11 requires acceptance of the Windows delivery and separate implementation scope.
+
+### Windows release hardening
+
+Phase A passed the exact delivery and merge checks recorded in the
+[M10 report](milestones/M10-REPORT.md). M10 is COMPLETE for Windows x64
+on a [verified delivery](validation/m10/hosted.ps1) under the
+[owner's extended-test waiver](milestones/M10.md#owner-decision-2026-12-27).
+The two measured five-minute workloads and the three waived durations
+are listed separately in the [validation record](validation/m10/progress.md).
+The release branch targets Windows x64 MSVC. Distribution tests do not publish
+a tag, change the default file manager or authorize another platform.
 
 ### Windows validation, 2026-12-26
 
@@ -73,6 +84,6 @@ M4 passed under the revised scope (third-party owner drawing deferred). [M5](mil
 ordering hints. [Evidence and outstanding limits](milestones/M7-REPORT.md)
 track the deferred SQLite index. M7.6 covers search interaction and validation. The maintainer deferred M7.4 indexing without blocking M8.
 [M8 Archives](milestones/M8.md) passed for the documented Windows ZIP subset.
-M10 tracks maintainer-deferred ETW frame tracing and exhaustive junction
-replacement stress with external sentinels during ZIP publication. Indexing still requires its own
-evidence before it can be claimed.
+[M9.6](milestones/M9.6-REPORT.md) records local SQLite acceptance.
+M10 covers the deferred private ETW tracing and junction replacement stress
+with external sentinels during ZIP, 7z and RAR publication.

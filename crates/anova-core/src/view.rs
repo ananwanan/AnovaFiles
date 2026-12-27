@@ -68,13 +68,20 @@ impl ViewOptions {
             total: entries.len(),
             ..Default::default()
         };
-        let mut candidates = Vec::new();
+        let mut candidates = Vec::with_capacity(if self.query.is_empty() {
+            entries.len()
+        } else {
+            0
+        });
         for entry in entries {
             if cancelled() {
                 return None;
             }
-            if self.includes(entry) {
-                candidates.push((entry.name.to_string_lossy().to_lowercase(), entry));
+            if self.show_hidden || !entry.hidden {
+                let name = entry.name.to_string_lossy().to_lowercase();
+                if self.query.is_empty() || name.contains(&self.query) {
+                    candidates.push((name, entry));
+                }
             }
         }
         candidates.sort_unstable_by(|(a_name, a), (b_name, b)| {
@@ -149,6 +156,37 @@ mod tests {
         assert!(!selection.contains(&fixture(2)));
         selection.select(fixture(3), true);
         assert_eq!(snapshot.paths(), [fixture(1).id.0.clone()].into());
+    }
+    #[test]
+    fn reversed_range_toggles_preserve_snapshots_and_reconcile_live_entries() {
+        let entries: Vec<_> = (0..5000).map(fixture).collect();
+        let view = ViewOptions::default().project(&entries, || false).unwrap();
+        let mut pick = crate::SelectionState::default();
+        pick.select_range(&view, 4096, 2);
+        let old = pick.clone();
+        assert_eq!(old.count(), 4095);
+        let snap = old.snapshot();
+        pick.select(fixture(2), true);
+        pick.select(fixture(1), true);
+        assert!(!pick.same_snapshot(&old));
+        assert_eq!(pick.count(), 4095);
+        assert!(!pick.contains(&fixture(2)));
+        assert!(pick.contains(&fixture(1)));
+        assert_eq!(snap.entries().count(), 4095);
+        assert!(snap.entries().any(|entry| entry.id == fixture(2).id));
+        let next = ViewOptions::default()
+            .project(&[fixture(1), fixture(2), fixture(3), fixture(4999)], || {
+                false
+            })
+            .unwrap();
+        pick.intersect(next.indexes.clone());
+        assert_eq!(pick.count(), 2);
+        assert!(
+            pick.snapshot()
+                .entries()
+                .all(|e| Arc::ptr_eq(e, &next.entries[next.index(e).unwrap()]))
+        );
+        assert!(!pick.contains(&fixture(4999)));
     }
     #[test]
     fn cancelled_projection_does_not_publish() {

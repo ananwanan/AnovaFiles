@@ -1,10 +1,13 @@
 #[cfg(windows)]
 #[allow(unsafe_code)]
+pub mod accessibility;
+#[cfg(windows)]
+#[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
 pub use windows::clipboard::sequence;
 #[cfg(windows)]
-pub use windows::{artwork, drops, interaction};
+pub use windows::{artwork, drops, frame_trace, interaction};
 mod worker;
 
 pub use worker::*;

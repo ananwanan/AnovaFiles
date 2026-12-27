@@ -138,3 +138,14 @@ For corruption, close all instances and preserve the entire Index directory
 including WAL and SHM together. Move that directory aside, restart and add
 the folders again. Use a compatible newer build for a newer schema. The app
 never silently discards a damaged catalog. See [M9.6 evidence](milestones/M9.6-REPORT.md).
+
+## M10 lifecycle verification
+
+The service now releases the writer lease before closing its event stream.
+A client that observes disconnection can reopen the same database without
+racing the retiring writer. The [mixed workload](validation/m10/mixed-io.txt)
+repeats re-enrollment checks, root disappearance, rename bursts, cancellation
+and rebuilds with other I/O active. It verifies the final database with
+`PRAGMA integrity_check`. The [performance report](PERFORMANCE.md) separates
+real NTFS query results from synthetic projections. An indexed name never
+authorizes a mutation. Native source and destination checks still apply.

@@ -1,5 +1,8 @@
+mod recovery;
 use crate::journal::Journal;
 use anova_core::*;
+pub(crate) use recovery::Action as RecoveryAction;
+pub use recovery::{Recovery, RecoveryNotice, RecoveryView};
 use std::sync::atomic::{AtomicBool, Ordering};
 type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
 fn kind(op: &FileOperation) -> &'static str {
@@ -106,6 +109,8 @@ pub enum Message {
 pub struct TaskEvent(pub TaskId, pub Message);
 struct Job(TaskId, Cancel, FileOperation, Option<u32>);
 pub struct Operations {
+    pub recovery: Recovery,
+    pub review: Receiver<RecoveryView>,
     tools: Sender<(u64, String, bool)>,
     native: bool,
     archive: Archive,
@@ -188,10 +193,19 @@ impl Operations {
         self.clear.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
     }
+    /// Explicit headless entry point for isolated callers without a desktop profile.
     pub fn spawn() -> io::Result<(Self, Receiver<TaskEvent>)> {
-        Self::with_owner(None)
+        Self::start(None)
     }
     pub fn with_owner(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
+        if owner.is_none_or(|hwnd| hwnd == 0) {
+            return Err(io::Error::other(
+                "File operations unavailable without a window for recovery.",
+            ));
+        }
+        Self::start(owner)
+    }
+    fn start(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
         let (wake, rx) = bounded(1);
         let (tools, updates) = bounded(32);
         let queue = Arc::new(Mutex::new(VecDeque::new()));
@@ -206,28 +220,42 @@ impl Operations {
         let view = archive.clone();
         let clear = Arc::new(AtomicBool::new(false));
         let reset = clear.clone();
+        let (recovery, review) = Recovery::channel();
+        let writes = recovery.clone();
         std::thread::Builder::new()
             .name("file-operations".into())
             .spawn(move || {
                 let path = owner.and_then(|_| Journal::path().ok());
+                let authorized = owner.is_none()
+                    || writes.load(path.as_deref().and_then(|p| p.parent()));
+                let path = path.filter(|_| authorized);
                 let mut journal = path.as_deref().map(Journal::read).transpose();
-                let update = |log: &io::Result<Option<Journal>>, save: bool| {
+                let update = |log: &mut io::Result<Option<Journal>>, save: bool| {
                     let (rows, failed) = match (log, path.as_deref()) {
                         (Ok(Some(j)), Some(p)) => (j.rows(), save && j.save(p).is_err()),
                         _ => (VecDeque::new(), owner.is_some()),
                     };
                     *view.lock().unwrap_or_else(|e| e.into_inner()) = (rows, failed);
                 };
-                update(&journal, false);
+                update(&mut journal, false);
+                // One bounded search snapshot, tied to our exact clipboard sequence.
+                let mut checked_clipboard = None;
                 while rx.recv_blocking().is_ok() {
                     if reset.swap(false, Ordering::AcqRel) {
-                        journal = Ok(Some(Journal::default()));
-                        update(&journal, true);
+                        match &mut journal {
+                            Ok(Some(j)) => j.clear_rows(),
+                            Err(_) => journal = path.as_deref().map(Journal::reset).transpose(),
+                            _ => {}
+                        }
+                        update(&mut journal, true);
                     }
 
                     loop {
-                        while let Ok((id,row,done))=updates.try_recv(){
-                         if let Ok(Some(j))=&mut journal{j.tool(id,row,done);update(&journal,true)}
+                        while let Ok((id, row, done)) = updates.try_recv() {
+                            if let Ok(Some(j)) = &mut journal {
+                                j.tool(id, row, done);
+                                update(&mut journal, true)
+                            }
                         }
                         let Some(Job(id, cancel, op, version)) =
                             jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
@@ -238,13 +266,28 @@ impl Operations {
                         cancel.transition(TaskState::Pending, TaskState::Running);
 
                         let mut task = Task::new(owner, version, id, cancel, stop.clone(), &events);
+                        task.checked_clipboard = checked_clipboard.take();
                         let name = kind(&op);
                         if let Ok(Some(j)) = &mut journal {
                             j.start(name);
-                            update(&journal, true)
+                            update(&mut journal, true)
                         }
                         task.publish(true);
-                        let status = task.execute(op);
+                        let ticket = if owner.is_some() {
+                            writes.operation(&op)
+                        } else {
+                            Ok(recovery::Ticket::default())
+                        };
+                        let status = match ticket {
+                            Ok(ticket) => {
+                                task.ticket = ticket;
+                                task.execute(op)
+                            }
+                            Err(e) => {
+                                task.result.progress.total = 1;
+                                Err(OperationError::new("Save recovery record before writing", None, e))
+                            }
+                        };
                         if let Err(e) = status
                             && !task.cancel.requested()
                         {
@@ -254,6 +297,7 @@ impl Operations {
                             }
                             task.result.errors.push(e)
                         }
+                        checked_clipboard = task.checked_clipboard.take();
                         let r = &mut task.result;
                         r.affected.extend(
                             r.effects
@@ -295,8 +339,9 @@ impl Operations {
                                 p.bytes,
                                 p.elapsed.as_secs_f64()
                             ));
-                            update(&journal, true);
+                            update(&mut journal, true);
                         }
+                        drop(task.ticket);
                         *current.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         if events
                             .send_blocking(TaskEvent(id, Message::Finished(task.result)))
@@ -309,6 +354,8 @@ impl Operations {
             })?;
         Ok((
             Self {
+                recovery,
+                review,
                 tools,
                 native: owner.is_some(),
                 archive,
@@ -389,6 +436,8 @@ impl Operations {
     }
 }
 pub(crate) struct Task<'a> {
+    ticket: recovery::Ticket,
+    pub checked_clipboard: Option<(u32, SelectionSnapshot)>,
     pub owner: Option<isize>,
     pub version: Option<u32>,
     id: TaskId,
@@ -410,6 +459,8 @@ impl<'a> Task<'a> {
         events: &'a Sender<TaskEvent>,
     ) -> Self {
         Task {
+            checked_clipboard: None,
+            ticket: Default::default(),
             owner,
             version,
             id,

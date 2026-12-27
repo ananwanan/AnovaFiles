@@ -23,6 +23,7 @@ pub mod artwork;
 pub(crate) mod clipboard;
 pub(crate) mod document;
 pub mod drops;
+pub mod frame_trace;
 pub mod interaction;
 pub(crate) mod media;
 pub(crate) mod watch;
@@ -120,29 +121,6 @@ use std::{
 
 fn wide(p: &Path) -> Vec<u16> {
     p.as_os_str().encode_wide().chain([0]).collect()
-}
-pub fn rename(a: &Path, b: &Path, replace: bool) -> io::Result<()> {
-    let from = wide(
-        &std::fs::canonicalize(a.parent().ok_or(io::ErrorKind::InvalidInput)?)?
-            .join(a.file_name().ok_or(io::ErrorKind::InvalidInput)?),
-    );
-    let to = wide(
-        &std::fs::canonicalize(b.parent().ok_or(io::ErrorKind::InvalidInput)?)?
-            .join(b.file_name().ok_or(io::ErrorKind::InvalidInput)?),
-    );
-    // SAFETY: both buffers are terminated and live for the call.
-    unsafe {
-        MoveFileExW(
-            PCWSTR(from.as_ptr()),
-            PCWSTR(to.as_ptr()),
-            if replace {
-                MOVEFILE_REPLACE_EXISTING
-            } else {
-                MOVE_FILE_FLAGS(0)
-            },
-        )
-    }
-    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
 pub fn identity(p: &Path) -> io::Result<(u32, u64)> {
     let f = std::fs::OpenOptions::new()

@@ -1,0 +1,99 @@
+name: Windows packaging
+
+on:
+  push:
+    branches: [feat/m10]
+  workflow_dispatch:
+    inputs:
+      clean_backend:
+        description: Run the packaged readers and SQLite in a clean Windows Server container
+        required: false
+        default: false
+        type: boolean
+      clean_desktop:
+        description: Also validate on a disposable, interactive windows-clean runner
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Install the pinned build tools
+        run: |
+          $channel = (Get-Content rust-toolchain.toml | Select-String '^channel = "([^"]+)"$').Matches[0].Groups[1].Value
+          rustup toolchain install "$channel-x86_64-pc-windows-msvc" --profile minimal
+          dotnet tool install wix --version 4.0.4 --tool-path "$env:RUNNER_TEMP\wix"
+      - name: Produce and validate Windows packages
+        run: |
+          $env:DOTNET_ROLL_FORWARD = "Major"
+          & ./packaging/package.ps1 -Wix "$env:RUNNER_TEMP\wix\wix.exe" -UpgradeFixture
+          $stage = Get-ChildItem target/packaging -Directory | Select-Object -ExpandProperty FullName
+          $out = New-Item -ItemType Directory -Path target/verify
+          Copy-Item "$stage\dist" $out -Recurse
+          Copy-Item "$stage\previous-test-only.msi",docs/validation/m10/package.ps1,docs/validation/m10/archives.json,docs/validation/m10/fixture-license.txt $out
+          & ./target/verify/package.ps1 -Dist ./target/verify/dist -Install
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: AnovaFiles-Windows-x64-validation
+          path: target/verify
+          if-no-files-found: error
+          retention-days: 7
+
+  backend:
+    needs: package
+    if: github.event_name == 'push' || inputs.clean_backend
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: AnovaFiles-Windows-x64-validation
+          path: verify
+      - name: Run without a compiler, development SDK, installed archiver or graphics session
+        shell: pwsh
+        run: |
+          $image = "mcr.microsoft.com/windows/server@sha256:a393204e7ff674dfdd6de98bceec3ae9954bb3191c072924f5a1ea6ff1bc94ae"
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker pull $image
+          $id = docker create --isolation process --network none --user ContainerUser $image powershell.exe -NoProfile -File C:\verify\package.ps1 -Dist C:\verify\dist
+          try {
+            docker cp ./verify "$($id):C:\verify"
+            docker start --attach $id
+            if ((docker inspect --format '{{.State.ExitCode}}' $id) -ne '0') {
+              throw "Windows runtime validation failed"
+            }
+          } finally {
+            docker rm $id
+          }
+
+  clean:
+    needs: package
+    if: inputs.clean_desktop
+    runs-on: [self-hosted, Windows, X64, windows-clean]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: AnovaFiles-Windows-x64-validation
+          path: verify
+      - name: Exercise the artifacts on a fresh Windows 11 desktop
+        shell: powershell
+        run: |
+          if ([Environment]::OSVersion.Version.Build -lt 22000 -or
+              (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1 -or
+              (Get-Command cargo,cl,rustc,wix,7z,rar -ErrorAction SilentlyContinue)) {
+            throw "Provision a clean, disposable Windows 11 x64 client."
+          }
+          & ./verify/package.ps1 -Dist ./verify/dist -Install -Gui

@@ -1,5 +1,7 @@
 mod advanced;
 mod create;
+#[cfg(test)]
+mod safety;
 use super::*;
 use crate::archive::{Member, classic};
 use std::io::{Seek, SeekFrom};
@@ -212,6 +214,7 @@ impl Task<'_> {
         sync: impl Fn(&File) -> io::Result<()>,
     ) -> Result<(), OperationError> {
         let paths = self.prepare(&snapshot)?;
+        let hits = checked_entries(&snapshot);
         let first = paths
             .first()
             .ok_or_else(|| OperationError::new("ZIP", None, invalid("Empty selection")))?;
@@ -232,7 +235,11 @@ impl Task<'_> {
                     return Err(invalid("Select files in one folder"));
                 }
                 let name = leaf(path)?;
-                sources.push((name.to_owned(), relative(root, name, Mode::Source)?));
+                let file = relative(root, name, Mode::Source)?;
+                if let Some(hit) = hits.get(path.as_path()) {
+                    validate_hit(hit, &Stamp::from_file(&file)?)?;
+                }
+                sources.push((name.to_owned(), file));
             }
             let mut stages = Vec::new();
             let folder;

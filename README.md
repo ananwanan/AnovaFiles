@@ -11,6 +11,20 @@ desktop, [100,000-file measurements](docs/milestones/M9.9-REPORT.md#100000-files
 and the required [Windows check for the exact commit](docs/validation/m9.9/hosted.ps1).
 See [advanced tool limitations](docs/milestones/M9-REPORT.md).
 
+## Windows release hardening
+
+The [M10 report](docs/milestones/M10-REPORT.md) covers Windows x64 preview
+acceptance. Both five-minute workloads passed. The owner deferred the
+30-minute, two-hour and overnight stability trials.
+See [performance](docs/PERFORMANCE.md), [keyboard and screen reader support](docs/ACCESSIBILITY.md),
+[recovery](docs/RECOVERY.md) and [installation](docs/PACKAGING.md).
+The [release checklist](docs/RELEASE.md) covers verification and upgrade instructions.
+
+Press **Ctrl+J** to inspect unfinished operations. Review the source, destination
+and any recorded stage before dismissing a notice. **Alt+Shift+R** requests
+acknowledgement and a second press confirms it. Dismissal never replays a
+write or removes a file. See [recovery](docs/RECOVERY.md) for remedies.
+
 ## Batch Rename
 
 Select siblings in one local folder. Press **F2** with multiple items or
@@ -162,7 +176,10 @@ original source identity and ask again about collisions. Completed
 changes remain on disk.
 
 Alt+Shift+C clears idle history and forgets in-memory retry candidates.
-The latest 32 summaries live in %LOCALAPPDATA%/AnovaFiles/tasks.json.
+The latest 32 summaries live in `tasks.json` in the active profile.
+The installed edition defaults to `%LOCALAPPDATA%\AnovaFiles`. An absolute
+`ANOVA_DATA_DIR` overrides that location. The portable edition always uses
+`Data` beside the executable.
 An interrupted entry means the final outcome is unknown. Inspect both
 locations before starting another operation.
 
@@ -173,8 +190,8 @@ Use Windows 11 x64 with Direct3D 11 support, Git and rustup. In Visual Studio
 x64/x86 build tools, and Windows SDK **10.0.26100.0** or **10.0.28000.0** with
 the x64 FXC shader compiler. Open **Developer PowerShell for VS 2026**.
 
-The repository pins Rust **1.100.0**, host **x86_64-pc-windows-msvc**, and the
-rustfmt and Clippy components. Cargo uses Rust edition 2024 and the committed
+Use the **x86_64-pc-windows-msvc** host. The repository pins Rust **1.100.0**
+with rustfmt and Clippy. Cargo uses Rust edition 2024 and the committed
 lockfile. If GPUI cannot locate FXC, run the following in the developer shell.
 Adjust the SDK version in the command to match the locally installed SDK.
 
@@ -253,7 +270,7 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
   move directly to the other folder. The system clipboard stays intact.
   Tasks continue when tabs close. Conflict prompts show the original paths.
 - The app restores open tabs, view settings, theme and up to 32 locations
-  per pane from `%LOCALAPPDATA%\AnovaFiles\session.json`. The file contains
+  per pane from `session.json` in the active profile. The file contains
   private paths and filters. To reset, close the app and move the file aside.
   Unsupported or invalid files disable saving for that run. Use Ctrl+L
   to leave a folder that is no longer accessible.

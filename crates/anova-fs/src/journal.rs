@@ -1,12 +1,15 @@
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::fs;
 use std::{
     collections::VecDeque,
-    fs,
-    io::{self, Read, Write},
+    io,
     path::{Path, PathBuf},
 };
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Journal {
+    #[serde(skip)]
+    previous: Option<Vec<u8>>,
     version: u8,
     rows: VecDeque<String>,
     active: Option<String>,
@@ -16,6 +19,7 @@ pub(crate) struct Journal {
 impl Default for Journal {
     fn default() -> Self {
         Self {
+            previous: None,
             version: 1,
             rows: Default::default(),
             active: None,
@@ -30,15 +34,9 @@ impl Journal {
             .ok_or_else(|| io::Error::other("Missing LOCALAPPDATA"))
     }
     pub fn read(path: &Path) -> io::Result<Self> {
-        let file = match fs::File::open(path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            x => x?,
+        let Some(bytes) = crate::storage::read_bytes(path, 32768)? else {
+            return Ok(Self::default());
         };
-        let mut bytes = vec![];
-        file.take(32769).read_to_end(&mut bytes)?;
-        if bytes.len() > 32768 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         let mut log: Self = serde_json::from_slice(&bytes)?;
         if log.version != 1
             || log.rows.len() > 32
@@ -58,7 +56,17 @@ impl Journal {
         for (_, name) in std::mem::take(&mut log.tools) {
             log.record(format!("{name} - Interrupted (outcome unknown)"))
         }
+        log.previous = Some(bytes);
         Ok(log)
+    }
+    pub fn reset(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            previous: crate::storage::read_bytes(path, 32768)?,
+            ..Self::default()
+        })
+    }
+    pub fn clear_rows(&mut self) {
+        self.rows.clear()
     }
     pub fn rows(&self) -> VecDeque<String> {
         self.rows.clone()
@@ -82,42 +90,21 @@ impl Journal {
         self.rows.push_front(row);
         self.rows.truncate(32)
     }
-    pub fn save(&self, path: &Path) -> io::Result<()> {
+    pub fn save(&mut self, path: &Path) -> io::Result<()> {
         self.save_with_wait(path, std::thread::sleep)
     }
 
     fn save_with_wait(
-        &self,
+        &mut self,
         path: &Path,
-        mut wait: impl FnMut(std::time::Duration),
+        wait: impl FnMut(std::time::Duration),
     ) -> io::Result<()> {
-        use windows_sys::Win32::Foundation::{
-            ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
-        };
-        let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        fs::create_dir_all(dir)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        tmp.write_all(&serde_json::to_vec(self)?)?;
-        tmp.as_file().sync_all()?;
-        // Windows can reject replacement while an observer reads history,
-        // even with FILE_SHARE_DELETE. Retry the same flushed file on the
-        // operations worker for at most 63 ms of requested sleep.
-        for delay in [1, 2, 4, 8, 16, 32] {
-            match tmp.persist(path) {
-                Ok(_) => return Ok(()),
-                Err(failure) => {
-                    if !matches!(
-                        failure.error.raw_os_error().map(|code| code as u32),
-                        Some(ERROR_ACCESS_DENIED | ERROR_LOCK_VIOLATION | ERROR_SHARING_VIOLATION)
-                    ) {
-                        return Err(failure.error);
-                    }
-                    tmp = failure.file;
-                    wait(std::time::Duration::from_millis(delay));
-                }
-            }
+        let next = serde_json::to_vec(self)?;
+        if next.len() > 32768 {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        tmp.persist(path).map_err(|e| e.error)?;
+        crate::storage::publish(path, &next, self.previous.as_deref(), wait)?;
+        self.previous = Some(next);
         Ok(())
     }
 }
@@ -162,6 +149,28 @@ fn tool_and_copy_recover_independently() -> io::Result<()> {
         )
     }
     assert!(rows.iter().any(|r| r == "Calculate Completed"));
+    Ok(())
+}
+
+#[test]
+fn clear_keeps_active_markers_and_preserves_external_edits() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("tasks.json");
+    let mut log = Journal::default();
+    log.finish("Past task".into());
+    log.tool(1, "Disk Usage".into(), false);
+    log.save(&path)?;
+    log.clear_rows();
+    log.save(&path)?;
+    let rows = Journal::read(&path)?.rows();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].starts_with("Disk Usage - Interrupted"));
+    fs::write(&path, b"another writer")?;
+    log.tool(1, "Finished".into(), true);
+    assert!(log.save(&path).is_err());
+    assert_eq!(fs::read(&path)?, b"another writer");
+    Journal::reset(&path)?.save(&path)?;
+    assert!(Journal::read(&path)?.rows().is_empty());
     Ok(())
 }
 

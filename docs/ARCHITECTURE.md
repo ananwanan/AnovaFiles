@@ -95,26 +95,41 @@ by the resulting native path if visible.
 
 - Validate single names and reject rooted input, traversal, devices, trailing
   dots or spaces, unsupported prefixes and unsafe ancestors. New items use
-  exclusive creation. Rename uses MoveFileExW without replacement.
+  exclusive creation. For local drive-letter paths, pin the parent chain
+  with non-following opens. File creation, rename, stage publication and
+  permanent removal use native handles and one validated leaf at a time.
+  Rename always refuses a competing target.
 - Reject links and reparse points during preflight. Check destination ancestors
   against the source directory ID. Limit depth to 256. Explicit Replace merges
   folders, refuses mixed types and cannot replace the source itself. Keep both
   finds a numbered name. The final move still refuses an unexpected collision.
-- Record file ID, volume serial, type, length and modification time. Recheck
-  after a conflict and before replacement. These checks reduce race exposure.
-  They cannot lock an entire tree against a hostile concurrent writer.
+- Read volume serial, file ID, kind, length, modification and change time
+  from one handle. After each conflict verify source and destination
+  again. Match the pinned parent to the original transfer destination ID.
+  Verified removal binds the exact leaf. When removing a directory in
+  postorder its timestamps may have changed, but its ID must still match.
 - Stream regular file data in 1 MiB chunks into an exclusive sibling file.
-  Flush, compare lengths, recheck identities and commit by rename. Verify staging
-  ownership before cleanup and surface cleanup failure. A same-volume move
-  first tries a non-replacing rename. Cross-volume moves and merges verify
-  the complete selected root before removing its sources in postorder.
+  Flush, compare lengths and publish or discard through the same open
+  handle. On approved replacement, record the backup path in the
+  [recovery ledger](RECOVERY.md), move the verified old file to that
+  sibling and attempt exclusive publication. On failure restore only
+  into a free name. A failed restore or discard retains the backup and
+  reports its path. Archives share this protocol. No whole-tree lock.
+- A same-volume move first tries a non-replacing rename. Cross-volume
+  moves and merges check the complete selected root before removing
+  its sources in postorder. For each file, lock both sides and compare
+  the data in 256 KiB chunks before discarding the source by handle.
+  If data or identity differs, retain the source and report the error.
 - Cancellation stops at cooperative boundaries. A blocking system call may
   finish first. Previously committed changes survive cancellation or failure.
   A multi-selection operation has no global transaction or undo guarantee.
 - A worker STA owns IFileOperation and IShellItem for recycling. Request
   FOFX_RECYCLEONDELETE and refuse unsupported drives and Shell paths. There
   is no automatic permanent-delete fallback. Permanent removal is a separate
-  confirmed command. ShellExecuteW receives the native path directly for Open.
+  confirmed command. The recycle call retains the pinned parents and
+  a verified read handle with delete sharing. Shell path resolution can
+  still race a same-user writer. ShellExecuteW receives the native path
+  directly for Open. See [Windows safety evidence](validation/m10/safety.md).
 
 ## M3 workspace and lifecycle
 
@@ -141,7 +156,8 @@ is a window event on lane zero. No thread joins run during GUI dispatch.
 Suspension evicts every inactive projection, index and source. Large old
 views and stale completions are dropped on the background executor. A pane
 retains at most 2,048 selected entries across suspension and reconciles by
-native identity on completion. Larger selections clear on suspension. Scroll
+native identity on completion. Larger selections clear on suspension, including
+a sparse selection that would retain a large projection. Scroll
 restores by approximate row, so a reordered directory can show different
 files. Closed tabs retain only ten lightweight layouts. The editor pool
 reuses GPUI Component 0.5.1 entities because their context menus retain a
@@ -149,6 +165,37 @@ strong editor reference. Each reuse installs fresh state and subscriptions.
 At most 200 open pane editor pairs are needed, plus the startup placeholder.
 The two visible directories, queued events and in-flight operations can
 still consume significant memory. There is no fixed byte ceiling.
+
+### M10 interactive enumeration and selection
+
+The browser uses `Work::Browse` for both lanes. It streams up to four
+512-entry batches of matching rows while opening. Refresh keeps the old
+view visible and sends no intermediate rows. The worker still enumerates
+every entry and builds the full filtered and sorted view. `Work::Open`
+retains the complete batch stream for consumers measuring enumeration.
+View construction folds each comparison name once, then reuses it for the
+query and sort. The virtual list builds only the visible range.
+
+Select-all and large contiguous selections reference the immutable
+projection's native-identity map and a half-open span. Sparse edits use
+copy-on-write addition and exclusion sets. Job snapshots retain membership
+independently of later edits. On completion a lane intersects large
+selections off-thread, then checks pane, generation and selection snapshot
+before publication. Superseded results are retired off-thread. Small ranges
+materialize immediately to avoid pinning a much larger view.
+
+### M10 Windows presentation adapters
+
+The application installs a window subclass for WM_GETOBJECT. The COM
+provider reads a small owned snapshot of visible regions. It never
+references GPUI entities or waits for a GPUI callback. Focus events are
+raised after releasing the snapshot lock. WM_NCDESTROY disconnects the
+snapshot and releases the subclass reference. See [accessibility](ACCESSIBILITY.md).
+
+In an explicit profiling session the composition root starts a private
+ETW logger. A GPUI canvas records paint state and time. Shutdown stops
+the session and reports lost events. Tracing is disabled by default.
+See [measurement protocol](PERFORMANCE.md).
 
 Split view reserves 300 logical pixels per side at supported window sizes.
 It hides the sidebar below 1,024 logical pixels. Pane-scoped element IDs
@@ -180,9 +227,41 @@ and disables saves until the file is repaired or moved aside.
 A single pending save slot coalesces updates. The writer stages in the same
 directory, syncs the file and persists by replacement. A partial temporary
 file is ignored. Normal shutdown drains the writer after the GPUI loop.
-A crash can lose the latest edits. Concurrent processes use last-writer-wins.
+A crash can lose the latest edits. M10 validates outgoing session snapshots
+with the reader and checks for external changes before replacement.
 No operations, prompts, clipboard, selections, full snapshots, closed tabs or
-editor undo data are serialized. The file is local and unencrypted.
+editor undo data are serialized in the session. The file is local and unencrypted.
+
+### M10 write recovery
+
+[Recovery](RECOVERY.md) uses a separate versioned ledger in the selected
+profile. The operation worker opens recovery.lock without sharing and loads
+recovery.json before accepting its first file mutation. The window and
+advanced tool jobs share the service. The profile lease prevents concurrent
+ledger writers. A second instance using that profile can browse but cannot
+start managed file mutations. Corruption, a newer schema or a failed start
+record prevents execution. The unconfigured headless worker used in tests
+does not access the real profile.
+
+The ledger contains at most 12 outstanding actions, with monotonic IDs and
+up to three counted UTF-16 paths per action. A ticket goes live only after
+the start record is flushed and published. A second transition records the
+backup location before an exclusive rename moves the previous file. The
+worker keeps the record after a failed rollback. A completed action removes
+its ticket. A crash during completion can leave a conservative warning.
+Restart treats every remaining record as unresolved. The UI receives the
+oldest record, count and error through a replaceable one-slot channel.
+Explicit review removes only that record by ID on a background worker.
+Clearing task summaries never dismisses recovery evidence.
+
+The session, task summary and recovery writers use a shared helper with
+bounded non-following reads of profile files, flushed same-directory stages
+and exclusive first publication. On replacement the worker compares the
+last observed bytes before each rename attempt. An intervening edit stops
+the write. This assumes a trusted private profile. It cannot exclude an
+external writer racing between the comparison and the rename. Profile
+data is unencrypted. No recovery path is executed, automatically restored
+or scavenged at startup.
 
 ## M4 platform ownership
 
@@ -212,7 +291,12 @@ DROPFILES plus Preferred DropEffect. The worker releases the clipboard before
 filesystem work. A cut republishes only unresolved paths if ownership still
 matches, or clears a completed cut. No virtual descriptors or delayed file
 rendering. Treat source paths as untrusted. Names can still be replaced
-between enumeration and operation. Clipboard access can fail under contention.
+between enumeration and operation. For search clipboard jobs the
+operation worker keeps one bounded checked selection until replaced
+or invalidated. Pasting the same sequence revalidates each original
+entry, including after earlier conflicts. External clipboard updates and
+process restart break that association. Clipboard access can fail under
+contention.
 
 [Classic menus](SHELL-INTEGRATION.md) reuse one bounded STA per window.
 Each invocation has an owned temporary popup HWND, screen
@@ -375,7 +459,9 @@ contexts. Existing preview generation checks continue to apply.
 Operations retain the original native paths. Search clipboard transfers,
 deletion, rename, Shell menu construction and file opening check live
 metadata on workers. Size, type and modification time cannot identify
-every replacement. Clipboard paste reuses the existing live path checks.
+every replacement. Indexed hits also supply the file ID. Rename,
+batch preview, classic ZIP, delete and transfer recheck selected hits
+on workers. Clipboard paste uses the sequence policy above.
 Completed mutations affecting overlapping paths invalidate results. More
 than 128 affected parents invalidate conservatively. External changes,
 case aliases and Shell changes may still require a fresh query. Display

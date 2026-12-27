@@ -24,6 +24,19 @@ pub(super) enum Prompt {
     Message(String),
 }
 
+impl Prompt {
+    fn labels(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Create { .. } => ("Create an archive", "Create"),
+            Self::Extract(_) => ("Extract archive", "Extract"),
+            Self::Unlock => ("Unlock archive", "Unlock for this view"),
+            Self::Volume => ("Missing volume", "Retry"),
+            Self::Filter => ("Filter this folder", "Filter"),
+            Self::Message(_) => ("Archive details", "Close"),
+        }
+    }
+}
+
 /// One editor set per window. Replace the masked control's complete state on
 /// dismissal so Undo in the next operation cannot restore a previous password.
 pub(crate) struct Dialog {
@@ -142,6 +155,22 @@ impl Dialog {
     }
     pub(crate) fn active(&self) -> bool {
         self.prompt.is_some()
+    }
+    pub(crate) fn description(&self) -> Option<(&'static str, String)> {
+        let prompt = self.prompt.as_ref()?;
+        let (title, action) = prompt.labels();
+        let hint = match prompt {
+            Prompt::Unlock => "Password required. Input is masked.",
+            Prompt::Volume => "Select the first part.",
+            Prompt::Extract(_) => "Enter the destination folder.",
+            Prompt::Create { .. } => "Enter a destination and filename.",
+            Prompt::Filter => "Enter part of a name.",
+            Prompt::Message(message) => message,
+        };
+        Some((
+            title,
+            format!("{hint} {action} with Enter. Escape to cancel."),
+        ))
     }
     pub(crate) fn close(&mut self, w: &mut Window, cx: &mut Context<Shell>) {
         self.token = Arc::new(());
@@ -487,6 +516,7 @@ impl Shell {
         let d = &self.archive;
         let mut card = div()
             .id("archive-dialog")
+            .tab_group()
             .track_focus(&d.focus)
             .key_context("ArchiveDialog")
             .on_action(cx.listener(|s, _: &crate::DismissPrompt, w, cx| s.cancel_archive(w, cx)))
@@ -509,19 +539,14 @@ impl Shell {
             .bg(t.panel);
         let cmd = |key: &'static str, text: &'static str| {
             button(key, text, t)
+                .tab_index(0)
+                .focus(|d| d.bg(t.focus).text_color(t.canvas))
                 .on_click(cx.listener(move |s, _, w, cx| s.archive_option(key, w, cx)))
         };
         let Some(prompt) = &d.prompt else {
             return div().into_any_element();
         };
-        let (title, action) = match prompt {
-            Prompt::Create { .. } => ("Create an archive", "Create"),
-            Prompt::Extract(_) => ("Extract archive", "Extract"),
-            Prompt::Unlock => ("Unlock archive", "Unlock for this view"),
-            Prompt::Volume => ("Missing volume", "Retry"),
-            Prompt::Filter => ("Filter this folder", "Filter"),
-            Prompt::Message(_) => ("Archive details", "Close"),
-        };
+        let (title, action) = prompt.labels();
         card = card.child(div().text_size(Tokens::HEADING).child(title));
         match prompt {
             Prompt::Create { count, open, .. } => {

@@ -1,9 +1,31 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::process::ExitCode;
+
+#[cfg(windows)]
+mod diagnostics;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use tracing::{error, info};
 
 fn main() -> ExitCode {
+    #[cfg(all(windows, feature = "portable"))]
+    if let Err(error) = anova_ui::storage::use_portable_profile() {
+        eprintln!("Cannot resolve the portable profile: {error}");
+        return ExitCode::FAILURE;
+    }
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-runtime")) {
+        return match diagnostics::check() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Runtime diagnostic failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let _trace = anova_ui::frame_trace::start();
     if let Err(error) = tracing_subscriber::fmt()
         .with_ansi(false)
         .with_writer(std::io::stderr)

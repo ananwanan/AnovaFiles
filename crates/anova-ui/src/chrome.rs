@@ -162,6 +162,8 @@ pub(crate) fn command_bar(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     div()
+        .id("command-scroll")
+        .overflow_x_scroll()
         .flex()
         .items_center()
         .gap(Tokens::GAP)
@@ -204,6 +206,21 @@ pub(crate) fn command_bar(
 }
 
 pub(crate) fn button(id: &'static str, label: &'static str, t: Tokens) -> Stateful<Div> {
+    let hint = match id {
+        "back" => "Back (Alt+Left)",
+        "forward" => "Forward (Alt+Right)",
+        "parent" => "Parent folder (Alt+Up)",
+        "refresh" => "Refresh (F5)",
+        "New" => "New item (Ctrl+N)",
+        "Copy" => "Copy (Ctrl+C)",
+        "Paste" => "Paste (Ctrl+V)",
+        "Rename" => "Rename (F2)",
+        "Delete" => "Move to Recycle Bin (Delete)",
+        "Tasks" => "Tasks and recovery (Ctrl+J)",
+        "Batch Rename" => "Batch rename (Ctrl+Alt+R)",
+        "Tools" => "File tools (Ctrl+Alt+T)",
+        _ => label,
+    };
     div()
         .id(id)
         .flex()
@@ -216,6 +233,8 @@ pub(crate) fn button(id: &'static str, label: &'static str, t: Tokens) -> Statef
         .rounded(Tokens::RADIUS)
         .cursor_pointer()
         .hover(|style| style.bg(t.hover))
+        .active(|style| style.bg(t.selection).text_color(t.accent))
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint).build(w, cx))
         .child(label)
 }
 

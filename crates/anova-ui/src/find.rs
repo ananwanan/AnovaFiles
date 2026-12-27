@@ -14,7 +14,7 @@ pub struct Form {
     #[cfg(windows)]
     index: manager::Manager,
     strategy: Strategy,
-    fields: [Entity<InputState>; 7],
+    pub(super) fields: [Entity<InputState>; 7],
     pub owner: Option<PaneId>,
     lane: Result<Lane, String>,
     recursive: bool,

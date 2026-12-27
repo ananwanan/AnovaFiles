@@ -13,6 +13,7 @@ fn fixture(parent: &Path, pairs: &[(&str, &str)]) -> BatchPlan {
         parent.to_path_buf(),
         build_explicit(rows, || false).unwrap(),
         &|| false,
+        &HashMap::new(),
     )
     .unwrap()
 }
@@ -61,6 +62,8 @@ fn staged_failures() {
         let (tx, _rx) = async_channel::bounded(1);
         let mut task = Task::isolated(&tx);
         let token = task.cancellation();
+        let profile = tempfile::tempdir().unwrap();
+        let updates = task.attach_batch_record(profile.path(), p);
         let mut collision = None;
         let mut start = None;
         task.run_batch(&batch, |step, i, temp| {
@@ -114,6 +117,14 @@ fn staged_failures() {
             assert_eq!(fs::read_dir(p).unwrap().count(), 2);
         }
         assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
+        drop(task);
+        let view = updates.try_recv().unwrap();
+        assert_eq!(view.pending, usize::from(fault == "restore"));
+        if fault == "restore" {
+            let review = view.first.unwrap();
+            assert_eq!(review.title, "Batch rename");
+            assert!(review.details.contains(".jsonl"));
+        }
     }
 }
 
@@ -179,7 +190,7 @@ fn alias_and_late_competitor_are_rejected() {
     let p = tmp.path();
     let batch = fixture(p, &[("a", "x"), ("b", "y")]);
     let alias = build_explicit(vec![(p.join("A"), "alias".into())], || false).unwrap();
-    assert!(snapshot(p.into(), alias, &|| false).is_err());
+    assert!(snapshot(p.into(), alias, &|| false, &HashMap::new()).is_err());
     let (tx, _rx) = async_channel::bounded(1);
     let mut task = Task::isolated(&tx);
     task.run_batch(&batch, |step, i, _| {

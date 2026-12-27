@@ -1,0 +1,106 @@
+M10.7   Windows x64 package validation
+2026-12-27   Reproduce with ../../PACKAGING.md
+
+Hosted candidate 443fc14aba3f9b134156de4ba3b87a2f98879147961654effd34855b567b056a
+https://github.com/ananwanan/AnovaFiles/actions/runs/52120854135
+
+PASS Windows package job 161165139819
+     Built both editions with WiX 4.0.4 and collected 302 license texts
+     for 466 runtime crates. The import audit accepted only Windows DLLs.
+     The portable and installed diagnostics below gave identical results.
+     Clean install, major upgrade, uninstall, settings retention, absence
+     of installer registration and private scratch cleanup all passed.
+     Independently matched the SHA-256 values from artifact 17980784837.
+
+AnovaFiles-0.1.0-windows-x64.msi             9,216,000 bytes
+779ff08bee15f4843d67a5bc3bd84941cf52a7ccb17dac5adf14568155235e74
+AnovaFiles-0.1.0-windows-x64-portable.zip   12,602,629 bytes
+ce76eaafcf8dd79320f973291549cf95b9d20059f6d05fd2b26b24a71e1369f2
+
+PASS Clean Windows Server 2025 container job 161169871400
+     mcr.microsoft.com/windows/server
+     sha256:a393204e7ff674dfdd6de98bceec3ae9954bb3191c072924f5a1ea6ff1bc94ae
+     Only the verification bundle was copied in. Process isolation,
+     ContainerUser, networking disabled, no development tools installed.
+     Verified both package hashes. Started the actual portable executable
+     with --check-runtime and a PATH limited to System32 and Windows.
+     PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+     PASS private test cleanup
+
+PASS Downloaded portable ZIP inventory and resource readback
+     AnovaFiles.exe, COPYRIGHT-library.html, LICENSE, README.txt,
+     THIRD-PARTY-NOTICES.txt and unrar-rs.txt. Windows x64 GUI subsystem,
+     AnovaFiles 0.1.0.0, AnovaFiles file manager, AnovaFiles contributors.
+     Read RT_GROUP_ICON and the nine RT_ICON frames for sizes 16, 20, 24,
+     32, 40, 48, 64, 128 and 256. Embedded manifest retains Common Controls,
+     PerMonitorV2, asInvoker and longPathAware.
+
+Windows 11 Pro x64 build 26300, Windows SDK 10.0.28000.0, Rust 1.100.0
+
+PASS cargo test --locked -p anova-fs --lib windows::media::libraries -- --include-ignored
+     Both tests passed, covering six available media exports, a missing
+     library and a missing export. The two missing cases returned errors.
+     dumpbin listed mfplat and mfreadwrite as delayed dependencies.
+
+PASS Local preflight with Windows PowerShell 5.1 and -Install -Gui.
+     The first custom-path prototype left copies behind after removal.
+     The current installer uses a fixed private directory. Retest at the
+     default location passed. During concurrent workloads uninstall took
+     11m20s. Windows Installer event 1034 reported status 0 at 22:17:32
+     UTC+8. An independent check found zero related products, no shortcut,
+     no installation directory and no HKCU installer key. The verifier
+     refused a concurrent installation. Only hash-matched payload copies
+     were removed from the earlier diagnostic directories.
+
+PASS Both hosted packaging jobs repeated at
+     55623529e167a2f51a4ef74824691c186a443df9537ae90e104ac54a9cdb4690
+     https://github.com/ananwanan/AnovaFiles/actions/runs/52122837245
+
+Windows 11 local candidate with the session writer lock
+30a5650041dcea7e6cb77c04f0d7ec7ac97c2cd7524a1c94b8d57e19ab2e07bb
+PASS 120 input files had matching SHA-256 before and after the build.
+     Both PE headers, versions, manifests and nine icon frames checked.
+     Both delay-load tables listed mfplat.dll and mfreadwrite.dll.
+
+AnovaFiles-0.1.0-windows-x64.msi             9,232,384 bytes
+4f1ccaf90a8045e4ac633ff773f0d70db3d1a980a714d0cd1e1b1aa9eb0c02c7
+AnovaFiles-0.1.0-windows-x64-portable.zip   12,614,589 bytes
+49868d572f7bd95c146844f279fd1e0c2c6b0cdd3195160ce2dcfdf640a1d7d3
+
+PASS Windows PowerShell 5.1 package.ps1 -Dist <candidate> -Install -Gui
+     22:57:40.606 to 22:57:57.035 UTC+8. Both editions passed the same
+     SQLite and archive checks as the container. Each real window opened,
+     responded and closed normally, saving tabs and an SQLite database
+     in its own directory. MSI 0.0.1 installed and upgraded to 0.1.0.
+     Uninstall preserved profile hashes. Event 1034 reported status 0.
+     No application folder, shortcut, registry marker or related MSI
+     remained after removal. The private test directory was removed.
+
+NOT RUN Optional signing with a real certificate. No signing credentials
+     supplied. A malformed thumbprint was rejected before invoking SignTool.
+NOT RUN GUI on a pristine Windows 11 machine. No clean desktop runner was
+     registered. The server trial exercised actual packaged process startup
+     without graphics. The desktop trials used the local development host.
+
+Final local Windows 11 artifacts after the NTFS stream review
+45d8c872d1377819fabc00ed614c378751d30831a29e9376a1ca90b18dbb250b
+PASS all 120 packaging inputs matched SHA-256 before and after production.
+PowerShell 7 package.ps1 -UpgradeFixture, then Windows PowerShell 5.1
+docs/validation/m10/package.ps1 -Dist <dist> -Install -Gui
+2026-12-27 23:16:27.194 to 23:16:43.517 UTC+8 for the interactive trial.
+MSI 9,224,192 bytes. ZIP 12,607,526 bytes. Local SHA256SUMS.txt follows.
+12c46f135977da9c727d42392df83e458bd7538594ae0a46327ff35c830160f7  AnovaFiles-0.1.0-windows-x64.msi
+387b6d8618c26d1e6b67217b15b3c411e4efd3712393b326db0a86e21765c554  AnovaFiles-0.1.0-windows-x64-portable.zip
+PASS ZIP and MSI checksums
+PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+PASS native window startup, responsiveness, shutdown, session and SQLite profile
+PASS clean-install
+PASS major-upgrade
+PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+PASS native window startup, responsiveness, shutdown, session and SQLite profile
+PASS uninstall
+PASS settings preserved and installer registration removed
+PASS private test cleanup
+Independent check after removal found no installed folder, shortcut,
+installer marker or related MSI product. Signing and clean interactive
+desktop exclusions above apply to these artifacts as well.

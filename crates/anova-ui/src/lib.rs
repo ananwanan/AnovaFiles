@@ -1,3 +1,4 @@
+mod accessible;
 mod batch;
 mod chrome;
 mod commands;
@@ -43,6 +44,8 @@ actions!(
         TaskCancel,
         TaskRetry,
         TaskClear,
+        ReviewRecovery,
+        CopyRecovery,
         OpenBatch,
         OpenTools,
         UndoBatch,
@@ -76,6 +79,8 @@ actions!(
         FocusSearch,
         FindFiles,
         FocusFiles,
+        TabForward,
+        TabBackward,
         PreviousFile,
         NextFile,
         ExtendPrevious,
@@ -102,6 +107,12 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
+        KeyBinding::new("tab", TabForward, Some("Anova")),
+        KeyBinding::new("shift-tab", TabBackward, Some("Anova")),
+        KeyBinding::new("tab", TabForward, Some("OperationPrompt")),
+        KeyBinding::new("shift-tab", TabBackward, Some("OperationPrompt")),
+        KeyBinding::new("tab", TabForward, Some("ConflictPrompt")),
+        KeyBinding::new("shift-tab", TabBackward, Some("ConflictPrompt")),
         #[cfg(windows)]
         KeyBinding::new("ctrl-alt-t", OpenTools, Some("FileList")),
         KeyBinding::new("ctrl-alt-r", OpenBatch, Some("FileList")),
@@ -123,6 +134,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("alt-x", TaskCancel, Some("Anova")),
         KeyBinding::new("alt-r", TaskRetry, Some("Anova")),
         KeyBinding::new("alt-shift-c", TaskClear, Some("Anova")),
+        KeyBinding::new("alt-shift-r", ReviewRecovery, Some("Anova")),
+        KeyBinding::new("alt-shift-d", CopyRecovery, Some("Anova")),
         KeyBinding::new("ctrl-tab", NextTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
@@ -179,6 +192,8 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
+#[cfg(windows)]
+pub use anova_fs::frame_trace;
 pub use anova_fs::storage;
 pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) -> Entity<Root> {
     let shell = cx.new(|cx| Shell::new(store, window, cx));
@@ -187,6 +202,7 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
 
 type Editors = [Entity<InputState>; 2];
 struct Shell {
+    accessibility: Option<anova_fs::accessibility::Bridge>,
     #[cfg(windows)]
     tools: tools::Tools,
     batch: batch::Editor,
@@ -262,6 +278,10 @@ impl Render for Shell {
                 .into_any_element();
         }
         self.check_search();
+        if !self.tools.active && !self.batch.active() {
+            self.sync_archive(window, cx);
+        }
+        self.publish_accessibility(window, cx);
         self.writes.zones.clear();
         #[cfg(windows)]
         if self.tools.active {
@@ -270,7 +290,6 @@ impl Render for Shell {
         if self.batch.active() {
             return self.batch_view(cx);
         }
-        self.sync_archive(window, cx);
         if self.archive.active() {
             return self.archive_dialog(Tokens::new(self.theme), cx);
         }
@@ -282,8 +301,23 @@ impl Render for Shell {
         self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);
         let dual = self.workspace.current().panes.len() == 2;
+        let populated = !self.view.entries.is_empty();
+        let loading = self.enumerating;
         div()
             .id("anova")
+            .capture_key_down(cx.listener(Self::browse_keys))
+            .on_action(cx.listener(|s, _: &TabForward, w, cx| s.tab_focus(false, w, cx)))
+            .on_action(cx.listener(|s, _: &TabBackward, w, cx| s.tab_focus(true, w, cx)))
+            .when(frame_trace::enabled(), |root| {
+                root.child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |_, _, _, _| frame_trace::paint(populated, loading),
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
             .on_drag_move(
                 cx.listener(|s, event: &gpui::DragMoveEvent<commands::Drag>, w, cx| {
                     if !event.bounds.contains(&event.event.position) {
@@ -359,6 +393,10 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &TaskRetry, w, cx| s.task_control("Retry", w, cx)))
             .on_action(
                 cx.listener(|s, _: &TaskClear, w, cx| s.task_control("Clear history", w, cx)),
+            )
+            .on_action(cx.listener(|s, _: &ReviewRecovery, w, cx| s.task_control("Review", w, cx)))
+            .on_action(
+                cx.listener(|s, _: &CopyRecovery, w, cx| s.task_control("Copy details", w, cx)),
             )
             .on_action(cx.listener(|s, _: &SkipConflict, w, cx| s.command("Skip", w, cx)))
             .on_action(cx.listener(|s, _: &KeepConflict, w, cx| s.command("Keep both", w, cx)))

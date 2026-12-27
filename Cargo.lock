@@ -87,8 +87,12 @@ dependencies = [
 name = "anova-app"
 version = "0.1.0"
 dependencies = [
+ "anova-fs",
  "anova-ui",
+ "crc32fast",
+ "embed-resource",
  "gpui",
+ "rusqlite",
  "tracing",
  "tracing-subscriber",
 ]

@@ -14,6 +14,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[path = "index_workflows/mixed.rs"]
+mod mixed;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Index {
@@ -21,6 +24,7 @@ struct Index {
     provider: Provider,
     events: async_channel::Receiver<Event>,
 }
+#[track_caller]
 fn until(mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
@@ -53,6 +57,7 @@ impl Index {
             events,
         }
     }
+    #[track_caller]
     fn wait(&self, mut check: impl FnMut(Event) -> bool) {
         until(|| {
             while let Ok(e) = self.events.try_recv() {
@@ -67,6 +72,7 @@ impl Index {
             false
         });
     }
+    #[track_caller]
     fn ready(&self, n: usize) {
         self.wait(|e|matches!(e,Event::State(s) if s.roots.len()==n && s.roots.iter().all(|r|r.state=="ready")))
     }
@@ -83,6 +89,7 @@ impl Index {
         self.provider.run(&q, &mut hits)?;
         Ok(hits.0)
     }
+    #[track_caller]
     fn expect(&self, root: &Path, term: &str, expected: &[&Path]) -> Vec<FileEntry> {
         let mut hits = vec![];
         until(|| {
@@ -115,6 +122,33 @@ impl Index {
         });
     }
 }
+#[test]
+fn event_stream_ends_after_writer_lease_release() -> TestResult {
+    use std::os::windows::fs::OpenOptionsExt;
+    let fixture = tempfile::tempdir()?;
+    let db = fixture.path().join("profile/files.db");
+    let root = fixture.path().join("watched");
+    fs::create_dir(&root)?;
+    for attempt in 0..12 {
+        let index = Index::new(&db);
+        if attempt == 0 {
+            index.service.submit(Action::Add(root.clone()))?;
+        }
+        index.ready(1);
+        // Receive disconnection directly, without a grace period or retry.
+        drop(index.service);
+        while index.events.recv_blocking().is_ok() {}
+        let lease = fs::File::options()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(db.with_extension("lock"))?;
+        drop(lease);
+    }
+    fixture.close()?;
+    Ok(())
+}
+
 #[test]
 fn watch_case_rename_attributes_offline_changes_and_multiple_roots() -> TestResult {
     let fixture = tempfile::tempdir()?;

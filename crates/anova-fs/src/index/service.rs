@@ -105,12 +105,14 @@ impl Drop for Service {
 }
 struct Worker {
     control: Arc<Control>,
-    out: async_channel::Sender<Event>,
     path: PathBuf,
     store: Option<Store>,
     watches: HashMap<i64, Subtree>,
     health: Instant,
     retry: Instant,
+    // Rust drops fields in declaration order. Event-stream closure signals
+    // that the database lease and watch handles are available for reuse.
+    out: async_channel::Sender<Event>,
 }
 impl Worker {
     fn emit(&self, mut e: Event) {

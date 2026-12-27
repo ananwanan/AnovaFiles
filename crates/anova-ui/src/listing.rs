@@ -3,7 +3,8 @@ use std::sync::Arc;
 use anova_core::{FileEntry, LoadState, Location, Navigation, SortColumn};
 use chrono::{DateTime, Local, Utc};
 use gpui::{
-    Context, Div, ElementId, ScrollStrategy, Stateful, Window, div, prelude::*, px, uniform_list,
+    Context, Div, ElementId, Focusable, ScrollStrategy, Stateful, Window, div, prelude::*, px,
+    uniform_list,
 };
 
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
@@ -33,7 +34,9 @@ impl crate::Pane {
         cx: &mut Context<Shell>,
     ) -> impl IntoElement + use<> {
         let id = self.id;
-        let compact = shell.preview.open() || shell.workspace.current().panes.len() == 2;
+        let compact = shell.preview.open()
+            || shell.workspace.current().panes.len() == 2
+            || window.viewport_size().width < px(900.);
         let cols = self.columns();
         let count = self.view.entries.len().div_ceil(cols);
         let scale = window.scale_factor();
@@ -361,9 +364,8 @@ impl crate::Pane {
             Some(&self.artwork),
             icon,
         );
-        let label = div()
-            .truncate()
-            .child(entry.name.to_string_lossy().into_owned());
+        let display_name = entry.name.to_string_lossy().into_owned();
+        let label = div().min_w_0().truncate().child(display_name.clone());
         let cell = if grid {
             div()
                 .flex()
@@ -401,6 +403,9 @@ impl crate::Pane {
         };
         cell.id(ElementId::Path(Arc::from(entry.id.0.as_path())))
             .cursor_pointer()
+            .tooltip(move |w, cx| {
+                gpui_component::tooltip::Tooltip::new(display_name.clone()).build(w, cx)
+            })
             .on_drag(
                 crate::commands::Drag(if selected {
                     self.selection.snapshot()
@@ -434,6 +439,9 @@ impl crate::Pane {
                 }),
             )
             .when(selected, |row| row.bg(t.selection))
+            .when(self.selection.cursor.as_ref() == Some(&entry), |row| {
+                row.border_color(t.focus)
+            })
             .when(!selected, |row| row.hover(|style| style.bg(t.hover)))
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -452,6 +460,76 @@ impl crate::Pane {
     }
 }
 impl Shell {
+    pub(crate) fn browse_keys(
+        &mut self,
+        e: &gpui::KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &e.keystroke;
+        let mods = key.modifiers;
+        if mods.control || mods.alt || mods.platform || self.tab_menu.is_some() {
+            return;
+        }
+        if self.modal() {
+            self.prompt_key(&key.key, mods.shift, w, cx);
+            return;
+        }
+        if key.key == "tab" {
+            self.tab_focus(mods.shift, w, cx);
+        } else if self.files_focus.is_focused(w) {
+            let page = (((f32::from(w.viewport_size().height) - 310.)
+                / f32::from(self.row_height()))
+            .max(1.) as isize)
+                * self.columns() as isize;
+            let step = match key.key.as_str() {
+                "home" => isize::MIN,
+                "end" => isize::MAX,
+                "pageup" => -page,
+                "pagedown" => page,
+                "left" if self.options.grid => -1,
+                "right" if self.options.grid => 1,
+                _ => return,
+            };
+            self.move_selection(step, mods.shift, cx);
+            cx.stop_propagation();
+            w.prevent_default();
+        }
+    }
+
+    pub(crate) fn tab_focus(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.modal() {
+            self.prompt_key("tab", reverse, w, cx);
+            return;
+        }
+        let mut stops = vec![
+            self.files_focus.clone(),
+            self.address.read(cx).focus_handle(cx),
+        ];
+        if self.workspace.current().panes.len() == 1 {
+            stops.push(self.search.read(cx).focus_handle(cx));
+        }
+        if self.find.owner == Some(self.id) {
+            stops.extend(
+                self.find
+                    .fields
+                    .iter()
+                    .map(|field| field.read(cx).focus_handle(cx)),
+            );
+        }
+        if self.preview.open() {
+            stops.push(self.preview.focus.clone());
+        }
+        let Some(i) = stops.iter().position(|f| f.is_focused(w)) else {
+            return;
+        };
+        let step = if reverse { stops.len() - 1 } else { 1 };
+        stops[(i + step) % stops.len()].focus(w);
+        cx.stop_propagation();
+        w.prevent_default();
+        cx.notify();
+    }
+
     fn select(&mut self, index: usize, extend: bool, toggle: bool) {
         let Some(entry) = self.view.entries.get(index).cloned() else {
             return;
@@ -464,11 +542,15 @@ impl Shell {
                 .and_then(|entry| self.view.index(entry))
                 .unwrap_or(index);
             let pane = self.workspace.focused_mut();
-            pane.selection.range(
-                &pane.view.entries[anchor.min(index)..=anchor.max(index)],
-                entry,
-                toggle,
-            );
+            if !toggle && !pane.enumerating {
+                pane.selection.select_range(&pane.view, anchor, index);
+            } else {
+                pane.selection.range(
+                    &pane.view.entries[anchor.min(index)..=anchor.max(index)],
+                    entry,
+                    toggle,
+                );
+            }
         } else {
             self.selection.select(entry, toggle);
         }
@@ -483,9 +565,14 @@ impl Shell {
             .cursor
             .as_ref()
             .and_then(|entry| self.view.index(entry))
-            .map_or(if step < 0 { last } else { 0 }, |index| {
-                index.saturating_add_signed(step).min(last)
-            });
+            .map_or(
+                if step == isize::MAX || (step < 0 && step != isize::MIN) {
+                    last
+                } else {
+                    0
+                },
+                |index| index.saturating_add_signed(step).min(last),
+            );
         self.select(index, extend, false);
         self.scroll
             .scroll_to_item(index / self.columns(), ScrollStrategy::Center);

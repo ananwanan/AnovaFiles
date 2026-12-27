@@ -28,7 +28,14 @@ impl Task<'_> {
                 password,
             } => {
                 let paths = self.prepare(&sources)?;
-                let r = create::pack(self, paths, &destination, &options, password.as_deref());
+                let r = create::pack(
+                    self,
+                    paths,
+                    &checked_entries(&sources),
+                    &destination,
+                    &options,
+                    password.as_deref(),
+                );
                 ("Create archive", destination, r)
             }
             ArchiveJob::Test {
@@ -171,23 +178,38 @@ fn plan(
     Ok(plan)
 }
 
-fn unique() -> io::Result<String> {
-    Ok(format!(
-        ".anova-{}-{:x}.tmp",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_nanos()
-    ))
+// Snapshot conflicts before decoding. A later "Replace all" decision can
+// only apply to those objects, never to new arrivals during a long job.
+pub(super) enum Target {
+    Volume,
+    File(Option<FileStamp>),
 }
+
+impl Target {
+    pub(super) fn inspect(parent: &File, name: &str) -> io::Result<Self> {
+        let expected = match relative(parent, name, Mode::Inspect) {
+            Ok(f) => {
+                native::exact_name(&f, name)?;
+                let stamp = native::stamp(&f)?;
+                if stamp.directory {
+                    return Err(invalid("Cannot replace directory"));
+                }
+                Some(stamp)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        Ok(Self::File(expected))
+    }
+}
+
 pub(super) struct Stage {
     name: String,
     file: Option<File>,
 }
 impl Stage {
     pub(super) fn new(parent: &File) -> io::Result<Self> {
-        let name = unique()?;
+        let name = mutation::temporary_name()?;
         let file = relative(parent, &name, Mode::Stage)?;
         Ok(Self {
             name,
@@ -214,7 +236,7 @@ impl Stage {
         parent: &File,
         target: &Path,
         source: &Path,
-        split: bool,
+        expected: Target,
     ) -> io::Result<()> {
         task.check()?;
         let stage = self.file()?;
@@ -226,78 +248,55 @@ impl Stage {
             other => Some(other?),
         };
         let mut replace = None;
-        if let Some(handle) = inspected {
-            if split {
+        match (expected, inspected) {
+            (Target::File(None) | Target::Volume, None) => {}
+            (Target::Volume, Some(_)) => {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     "Volume already exists",
                 ));
             }
-            native::exact_name(&handle, name)?;
-            let old = native::stamp(&handle)?;
-            if old.directory {
-                return Err(invalid("Cannot replace directory"));
-            }
-            let describe = |file: &File| -> io::Result<_> {
-                let meta = file.metadata()?;
-                Ok(ConflictItem {
-                    directory: false,
-                    size: meta.len(),
-                    modified: meta.modified()?,
-                })
-            };
-            match task.resolve(
-                source.to_owned(),
-                dest.clone(),
-                [describe(stage)?, describe(&handle)?],
-            )? {
-                ConflictResolution::KeepBoth => {
-                    dest = alternate(target)?;
-                }
-                ConflictResolution::Skip => {
-                    task.result.progress.skipped += 1;
-                    task.result.skipped_paths.push(dest);
-                    return Ok(());
-                }
-                ConflictResolution::Replace => {
-                    let existing = relative(parent, name, Mode::VerifiedMove)?;
-                    if native::stamp(&existing)? != old {
-                        return Err(invalid("Destination changed"));
+            (Target::File(Some(old)), Some(handle)) if native::stamp(&handle)? == old => {
+                native::exact_name(&handle, name)?;
+                let describe = |file: &File| -> io::Result<_> {
+                    let meta = file.metadata()?;
+                    Ok(ConflictItem {
+                        directory: false,
+                        size: meta.len(),
+                        modified: meta.modified()?,
+                    })
+                };
+                match task.resolve(
+                    source.to_owned(),
+                    dest.clone(),
+                    [describe(stage)?, describe(&handle)?],
+                )? {
+                    ConflictResolution::KeepBoth => {
+                        dest = alternate(target)?;
                     }
-                    // Windows can rename a read-only file but then refuse
-                    // to discard its backup. Refuse before either rename.
-                    if existing.metadata()?.permissions().readonly() {
-                        return Err(io::Error::new(
-                            io::ErrorKind::PermissionDenied,
-                            "Cannot replace a read-only destination",
-                        ));
+                    ConflictResolution::Skip => {
+                        task.result.progress.skipped += 1;
+                        task.result.skipped_paths.push(dest);
+                        return Ok(());
                     }
-                    replace = Some(existing);
+                    ConflictResolution::Replace => {
+                        let existing = relative(parent, name, Mode::VerifiedMove)?;
+                        if native::stamp(&existing)? != old {
+                            return Err(invalid("Destination changed"));
+                        }
+                        replace = Some(existing);
+                    }
+                    ConflictResolution::Cancel => return Err(io::ErrorKind::Interrupted.into()),
                 }
-                ConflictResolution::Cancel => return Err(io::ErrorKind::Interrupted.into()),
             }
+            _ => return Err(invalid("Destination changed during archive preparation")),
         }
         task.check()?;
         let name = leaf(&dest)?;
         if let Some(old) = replace {
-            let backup = unique()?;
-            let recovery = target.with_file_name(&backup);
-            native::publish(&old, parent, &backup)?;
-            if let Err(e) = native::publish(stage, parent, name) {
-                if let Err(restore) = native::publish(&old, parent, name) {
-                    task.result
-                        .errors
-                        .push(context("Restore archive backup", &recovery, restore));
-                    task.result.effects.push(recovery);
-                }
-                return Err(e);
-            }
-            if let Err(e) = native::discard(&old) {
-                task.result
-                    .errors
-                    .push(context("Retained archive backup", &recovery, e));
-                task.result.effects.push(recovery);
-            }
+            task.publish_replacement(parent, target, &old, || {
+                native::publish(stage, parent, name)
+            })?;
         } else {
             native::publish(stage, parent, name)?;
         }
@@ -371,8 +370,10 @@ impl OutputTree {
                 .push(Directory::open(&p.handle, p.path.join(name))?);
         }
         let mut by_ordinal = vec![None; input.details.len()];
-        for (id, (_, _, ordinal)) in plan.files.iter().enumerate() {
+        let mut targets = Vec::with_capacity(plan.files.len());
+        for (id, (parent, name, ordinal)) in plan.files.iter().enumerate() {
             task.check()?;
+            targets.push(Target::inspect(&self.dirs[*parent].handle, name)?);
             by_ordinal[*ordinal] = Some(id);
             self.stages.push(Stage::new(&self.dirs[0].handle)?);
         }
@@ -392,10 +393,12 @@ impl OutputTree {
             stage.file()?.sync_all()?;
         }
         guard()?;
-        for (stage, (id, name, _)) in self.stages.iter_mut().zip(&plan.files) {
+        for ((stage, (id, name, _)), expected) in
+            self.stages.iter_mut().zip(&plan.files).zip(targets)
+        {
             let parent = &self.dirs[*id];
             let path = parent.path.join(name);
-            stage.publish(task, &parent.handle, &path, source, false)?;
+            stage.publish(task, &parent.handle, &path, source, expected)?;
             task.result.progress.items += 1;
             task.publish(false);
         }

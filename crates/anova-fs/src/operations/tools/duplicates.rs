@@ -90,7 +90,7 @@ impl Job {
                 }
                 let result = (|| {
                     let digest = self
-                        .hash(&r, [true, false, false, false, false, false])?
+                        .hash(&r, [true, false, false, false, false, false], true)?
                         .remove(0)
                         .1;
                     r.digest = digest.clone();
@@ -208,12 +208,16 @@ impl Job {
         }
         check_stamp(&a, keep)?;
         check_stamp(&b, target)?;
+        native::require_unnamed(&a)?;
+        native::require_unnamed(&b)?;
         self.check()?;
         if execute {
             let root = target_chain
                 .last()
                 .ok_or_else(|| invalid("Missing target parent"))?;
-            staged_recycle(root, target, b, |path| crate::windows::shell(path, true))
+            staged_recycle(root, target, b, &self.recovery, &keep.path, |path| {
+                crate::windows::shell(path, true)
+            })
         } else {
             Ok(())
         }
@@ -311,6 +315,8 @@ pub(super) fn staged_recycle(
     root: &File,
     row: &Row,
     file: File,
+    recovery: &crate::Recovery,
+    keeper: &Path,
     recycle: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -321,18 +327,21 @@ pub(super) fn staged_recycle(
         .and_then(|n| n.to_str())
         .ok_or_else(|| invalid("Invalid name"))?;
     let parent = row.path.parent().ok_or_else(|| invalid("Missing parent"))?;
-    let dir = tempfile::Builder::new()
-        .prefix(".anova-recycle-")
-        .rand_bytes(16)
-        .tempdir_in(parent)?
-        .keep();
+    let id = windows_core::GUID::new()?.to_u128();
+    let leaf = format!(".anova-recycle-{id:032x}");
+    let dir = parent.join(&leaf);
     let path = dir.join(name);
+    if path.as_os_str().encode_wide().count() >= 260 {
+        return Err(invalid("Staged path exceeds Shell limit"));
+    }
+    let stage = &native::relative(root, &leaf, Mode::Folder)?;
     let result = (|| {
-        if path.as_os_str().encode_wide().count() >= 260 {
-            return Err(invalid("Staged path exceeds Shell limit"));
-        }
-        let chain = native::tool_parents(&dir)?;
-        let stage = chain.last().ok_or_else(|| invalid("Missing stage"))?;
+        let ticket = recovery.begin(
+            crate::RecoveryAction::RecycleDuplicate,
+            Some(keeper),
+            Some(&row.path),
+            Some(&path),
+        )?;
         native::publish(&file, stage, name)?;
         drop(file);
         let attempt = (|| {
@@ -345,6 +354,7 @@ pub(super) fn staged_recycle(
             {
                 return Err(invalid("Staged object changed"));
             }
+            native::require_unnamed(&held)?;
             recycle(&path)
         })();
         if let Err(error) = attempt {
@@ -356,6 +366,7 @@ pub(super) fn staged_recycle(
                 native::publish(&retry, root, name)
             })();
             if let Err(reason) = restore {
+                ticket.retain();
                 return Err(io::Error::other(format!(
                     "{error}. Restore failed: {reason}. Check {} and the Recycle Bin",
                     path.display()
@@ -365,7 +376,7 @@ pub(super) fn staged_recycle(
         }
         Ok(())
     })();
-    let cleanup = fs::remove_dir(&dir);
+    let cleanup = native::discard(stage);
     result?;
     cleanup.map_err(|e| io::Error::other(format!("Recycled, inspect {}: {e}", dir.display())))
 }

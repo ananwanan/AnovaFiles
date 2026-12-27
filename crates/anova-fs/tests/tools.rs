@@ -38,6 +38,47 @@ fn round_trip() {
     );
 }
 #[test]
+fn named_streams_exclude_duplicates_and_block_live_approval() -> std::io::Result<()> {
+    use anova_core::tools::ResultState;
+    let root = tempfile::tempdir()?;
+    let p = root.path();
+    for name in ["first", "second", "third"] {
+        fs::write(p.join(name), b"same")?;
+    }
+    fs::write(p.join("third:notes"), b"different")?;
+    let job = Job::default();
+    let rows = job.duplicates(vec![p.into()])?;
+    assert_eq!(rows.len(), 3);
+    let skipped = rows.iter().find(|r| r.path == p.join("third")).unwrap();
+    assert_eq!(skipped.state, ResultState::Skipped);
+    assert!(skipped.detail.contains("named data streams"));
+    assert_eq!(skipped.group, 0);
+    let mut pair = rows
+        .into_iter()
+        .filter(|r| r.group != 0)
+        .collect::<Vec<_>>();
+    assert_eq!(pair.len(), 2);
+    job.review_one(&pair, 0)?;
+    // Capture the new stamp too. Even matching main bytes, IDs and
+    // metadata cannot authorize recycling a file with extra streams.
+    let path = pair[0].path.clone();
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":late");
+    fs::write(&stream, b"unique")?;
+    let updated = job.scan(vec![path])?;
+    pair[0].info = updated[0].info;
+    for i in [0, 1] {
+        let e = job.review_one(&pair, i).unwrap_err();
+        assert!(e.to_string().contains("named data streams"), "{e}");
+    }
+    pair[0].marked = true;
+    assert!(job.recycle_marked(&pair, false).is_err());
+    assert_eq!(fs::read(&stream)?, b"unique");
+    assert_eq!(fs::read(p.join("third:notes"))?, b"different");
+    root.close()
+}
+
+#[test]
 fn independent_copies() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path();

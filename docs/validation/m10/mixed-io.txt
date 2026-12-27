@@ -1,0 +1,70 @@
+M10.6  Five-minute mixed I/O companion
+2026-12-27   Windows 11 Pro x64   rustc 1.100.0 x86_64-pc-windows-msvc
+Local NTFS, disposable test-owned files. PowerShell 7 from repository root.
+./docs/validation/m10/mixed_io.ps1 -Seconds 300 -Seed 2701226
+
+One release process shuffles five worker actions each cycle with xorshift32.
+It reuses three input files, sleeps 90 ms after each action, verifies a
+97-entry folder and anchor bytes after every cycle and requires a final
+SQLite integrity_check of ok. Per-action convergence waits are capped at
+30 seconds. The process watchdog allows 90 seconds for finalization. Sample
+ceilings are 512 MiB private memory, 1,024 handles and 64 threads.
+
+0  Pause the scan, force 194 long-name renames, require a dirty scan,
+   reconcile and check the SQLite and recursive queries.
+1  Rename the root offline. Require unavailable state and a failed query.
+   Restore the same NTFS directory and require the expected result.
+2  Build 7z, read ZIP, 7z and RAR5 catalogs, extract and verify member
+   bytes, cancel the suspended rebuild, then rebuild successfully.
+3  Check a 128 MiB SHA-256 digest, two 1 MiB duplicates and a 130 MiB
+   logical total concurrently with recursive and indexed searches.
+4  Stop the service, add a file offline, reopen immediately, reconcile,
+   delete it and verify the live watch removed the index hit.
+
+The first 300-second attempt at eb3f8b9 failed after 21.04 s with Win32
+sharing violation 32 on immediate reopen. In 0df54a6, the event stream
+now closes after releasing the writer lease and watches. A separate
+12-iteration reopen regression also passes. The earlier short smoke
+revealed Windows can split a notification burst at its first record.
+The burst now starts with a rename that requires reconciliation.
+
+The rename volume exceeds 64 KiB. The OS can coalesce or split events,
+so the run cannot prove a specific zero-byte completion. The zero-byte,
+rename and malformed-record parser cases passed separately with
+cargo test --locked -p anova-fs --lib overflow_and_rename_require_reconciliation
+The offline action models a removable root becoming unavailable on fixed
+NTFS. Physical removal, UI response and longer durations are outside this
+companion. Other builds and experiments ran concurrently. Memory and
+handle counts are one-second process samples. Peaks between samples can be higher.
+
+Console output after the fix
+
+revision=443fc14aba3f9b134156de4ba3b87a2f98879147961654effd34855b567b056a seed=2701226 requested_s=300 binary_sha256=D13B6B90230858E3F6E980AE141BF748FBC26695195D205689AA3CBCDC3E2789
+sample=1 private=2191360 working=12263424 handles=131 threads=5
+sample=60 private=3293184 working=15077376 handles=140 threads=4
+sample=120 private=2994176 working=14852096 handles=139 threads=3
+sample=180 private=3526656 working=15011840 handles=141 threads=3
+sample=240 private=4362240 working=15781888 handles=163 threads=4
+running 1 test
+first cycle action=1
+first cycle action=4
+first cycle action=2
+first cycle action=0
+first cycle action=3
+elapsed=32.55s cycles=11 rng_state=2204885899
+test mixed::mixed_io has been running for over 60 seconds
+elapsed=71.20s cycles=13 rng_state=608926949
+elapsed=92.84s cycles=14 rng_state=3440537834
+elapsed=121.50s cycles=21 rng_state=2617029579
+elapsed=150.33s cycles=29 rng_state=3419797137
+elapsed=184.38s cycles=31 rng_state=3439773210
+elapsed=214.81s cycles=42 rng_state=359552609
+elapsed=243.74s cycles=54 rng_state=2719898126
+elapsed=270.11s cycles=67 rng_state=1485183190
+elapsed=301.50s cycles=71 rng_state=2387046792
+PASS 71 mixed cycles, database integrity and cleanup
+test mixed::mixed_io ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 302.08s
+samples=280 peak_private=4579328 peak_working=15835136 peak_handles=167 peak_threads=6
+PASS private fixture cleanup

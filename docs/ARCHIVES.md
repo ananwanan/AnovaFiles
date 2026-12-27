@@ -85,12 +85,17 @@ write path retains its [M8 limits](milestones/M8-REPORT.md), including
 encrypted ZIP, descriptors, extra fields and split ZIP are outside that
 extraction subset. TAR and editing inside an archive are unavailable.
 
-Advanced extraction stages bytes in exclusive files, checks streams and
-flushes before publication. Creation verifies decoded content against
-pinned source handles. A replacement moves the rechecked existing file
-to a backup and attempts to restore it on failure. No-clobber renames
-publish individual files. On error inspect Tasks and preserve any reported
-backups or .anova-*.tmp files. Do not delete residue based on a name
+Advanced extraction snapshots each output's presence, identity and
+timestamps before decoding. It stages bytes in exclusive files, checks
+streams and flushes before publication. A new or changed conflict target
+stops the job, even with Replace all enabled. Recheck the destination
+before retrying. Creation verifies decoded content against pinned source
+handles. Before replacing a file the desktop worker records the backup
+path, moves the verified old file by handle and publishes exclusively.
+If another writer takes the final name, restoration cannot overwrite it.
+On error inspect Tasks and preserve any reported backups or .anova-*.tmp
+files. See the [recovery guide](RECOVERY.md) and the [ZIP, 7z and RAR
+junction tests](validation/m10/safety.md). Do not delete residue based on a name
 alone. There is no multi-file transaction or crash cleanup guarantee.
 Use trusted inputs. The app does not propagate Internet zone information.
 

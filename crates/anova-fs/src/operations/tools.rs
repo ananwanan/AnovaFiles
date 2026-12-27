@@ -101,6 +101,7 @@ fn elapsed(start: std::time::Instant) -> u64 {
 }
 #[derive(Default, Clone)]
 pub struct Job {
+    pub recovery: crate::Recovery,
     pub metrics: Arc<Measurements>,
     pub cancel: Arc<AtomicBool>,
     pub progress: Option<async_channel::Sender<(String, Vec<Row>)>>,
@@ -356,15 +357,38 @@ mod safety_tests {
             let parent = native::tool_parents(root.path())?;
             let file = open(&path, Mode::VerifiedMove)?;
             let mut recovery = PathBuf::new();
-            let result = staged_recycle(parent.last().unwrap(), &rows[0], file, |stage| {
-                recovery = stage.to_owned();
-                if competitor {
-                    fs::write(&path, b"external")?
-                }
-                Err(invalid("Injected failure"))
-            });
+            let profile = tempfile::tempdir()?;
+            let (service, updates) = crate::Recovery::isolated(profile.path());
+            let keeper = root.path().join("keeper");
+            fs::write(&keeper, b"original")?;
+            let result = staged_recycle(
+                parent.last().unwrap(),
+                &rows[0],
+                file,
+                &service,
+                &keeper,
+                |stage| {
+                    recovery = stage.to_owned();
+                    let swapped = root.path().join("swapped");
+                    assert!(fs::rename(stage.parent().unwrap(), swapped).is_err());
+                    if competitor {
+                        fs::write(&path, b"external")?
+                    }
+                    Err(invalid("Injected failure"))
+                },
+            );
             assert!(result.is_err());
+            assert_eq!(fs::read(&keeper)?, b"original");
+            let review = updates.try_recv().unwrap();
+            assert_eq!(review.pending, usize::from(competitor));
             if competitor {
+                assert!(
+                    review
+                        .first
+                        .unwrap()
+                        .details
+                        .contains(recovery.to_str().unwrap())
+                );
                 assert_eq!(fs::read(&path)?, b"external");
                 assert_eq!(fs::read(recovery)?, b"original")
             } else {
@@ -374,13 +398,40 @@ mod safety_tests {
         Ok(())
     }
     #[test]
+    #[ignore = "Sends one disposable duplicate to the real Windows Recycle Bin"]
+    fn shell_recycle_pinned_duplicate() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let keeper = root.path().join("keeper");
+        let duplicate = root.path().join("anova-test-duplicate");
+        let payload = vec![73; 300_000];
+        fs::write(&keeper, &payload)?;
+        fs::copy(&keeper, &duplicate)?;
+        let profile = tempfile::tempdir()?;
+        let (service, updates) = crate::Recovery::isolated(profile.path());
+        let job = Job {
+            recovery: service,
+            ..Default::default()
+        };
+        let rows = job.duplicates(vec![root.path().into()])?;
+        let index = rows.iter().position(|row| row.path == duplicate).unwrap();
+        job.recycle_one(&rows, index)?;
+        assert_eq!(updates.try_recv().unwrap().pending, 0);
+        assert_eq!(fs::read(keeper)?, payload);
+        assert!(!duplicate.try_exists()?);
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        root.close()
+    }
+    #[test]
     fn confirmed_export_is_identity_bound() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let file = root.path().join("data");
         let report = root.path().join("out.json");
         fs::write(&file, b"input")?;
         fs::write(&report, b"previous")?;
+        let profile = tempfile::tempdir()?;
+        let (service, updates) = crate::Recovery::isolated(profile.path());
         let job = Job {
+            recovery: service,
             argument: report.to_str().unwrap().to_owned(),
             ..Default::default()
         };
@@ -389,7 +440,12 @@ mod safety_tests {
         fs::write(&report, b"another")?;
         assert!(job.export_checked(&rows, old).is_err());
         assert_eq!(fs::read(&report)?, b"another");
+        assert!(job.export(&rows).is_err());
+        assert_eq!(fs::read(&report)?, b"another");
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
         job.export_checked(&rows, job.existing_output()?)?;
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        assert_eq!(updates.try_recv().unwrap().pending, 0);
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&fs::read(report)?)?[0]["logical"],
             5

@@ -1,0 +1,90 @@
+M10 Windows 11 desktop trials. Build 5be9005, reader 120 DPI, Release x64.
+SHA256 E226B5D9DF237D9F64BF00B7D1E92F54AA6D033549EC8E3CCEB478A7EF5616ED
+Actual system-output review with Windows Narrator in Chinese. No settings change.
+Initial bare list announced no items. With virtual rows, mouse selection spoke Bravo.
+Down spoke Charlie.txt and 3 of 3. Home spoke Alpha.txt and 1 of 3.
+An independent client saw child ListItem nodes, name and Selected state.
+Closing the reader fixture checked all three sentinel files and private cleanup.
+
+./docs/validation/m10/matrix.ps1
+Restored DPI 120
+96-dark startup HWND ms 3516.4
+PASS focus, containment, recovery, 3 sizes {'private': 256221184, 'working': 170168320, 'peak': 170168320, 'cpu': 3.844, 'threads': 61, 'handles': 1029, 'gdi': 234, 'user': 69}
+96-light startup HWND ms 1484.7
+PASS focus, containment, recovery, 3 sizes {'private': 255303680, 'working': 165834752, 'peak': 165855232, 'cpu': 3.719, 'threads': 61, 'handles': 1002, 'gdi': 233, 'user': 68}
+120-dark startup HWND ms 6418.8
+PASS focus, containment, recovery, 3 sizes {'private': 268034048, 'working': 154058752, 'peak': 154058752, 'cpu': 4.156, 'threads': 60, 'handles': 1030, 'gdi': 145, 'user': 74}
+120-light startup HWND ms 3539.2
+PASS focus, containment, recovery, 3 sizes {'private': 262660096, 'working': 149622784, 'peak': 149622784, 'cpu': 4.203, 'threads': 59, 'handles': 1000, 'gdi': 144, 'user': 73}
+144-dark startup HWND ms 12068.4
+PASS focus, containment, recovery, 3 sizes {'private': 158425088, 'working': 168558592, 'peak': 168558592, 'cpu': 5.031, 'threads': 63, 'handles': 1046, 'gdi': 243, 'user': 91}
+144-light startup HWND ms 8828.8
+PASS focus, containment, recovery, 3 sizes {'private': 285839360, 'working': 165875712, 'peak': 165933056, 'cpu': 4.469, 'threads': 57, 'handles': 996, 'gdi': 242, 'user': 73}
+192-dark startup HWND ms 7753.7
+PASS focus, containment, recovery, 3 sizes {'private': 175202304, 'working': 179404800, 'peak': 179462144, 'cpu': 4.578, 'threads': 60, 'handles': 1029, 'gdi': 243, 'user': 73}
+192-light startup HWND ms 998.2
+PASS focus, containment, recovery, 3 sizes {'private': 313843712, 'working': 177291264, 'peak': 177311744, 'cpu': 4.062, 'threads': 61, 'handles': 1003, 'gdi': 242, 'user': 71}
+Restored DPI 120
+
+python -X utf8 -B -u docs/validation/m10/desktop.py --cycles 12 --archive <encrypted-headers-fixture>
+120-dark startup HWND ms 542.6
+PASS focus, containment, recovery, 3 sizes {'private': 264605696, 'working': 149671936, 'peak': 149671936, 'cpu': 3.156, 'threads': 59, 'handles': 1000, 'gdi': 144, 'user': 73}
+lifecycle seed 102027 rounds 12
+cycle 1 ['tools', 'password', 'theme', 'tabs', 'batch', 'split'] {'private': 210448384, 'working': 151052288, 'peak': 151134208, 'cpu': 6.281, 'threads': 58, 'handles': 1000, 'gdi': 144, 'user': 74}
+cycle 2 ['split', 'tools', 'theme', 'password', 'batch', 'tabs'] {'private': 210333696, 'working': 151007232, 'peak': 154202112, 'cpu': 9.062, 'threads': 57, 'handles': 999, 'gdi': 144, 'user': 74}
+cycle 3 ['theme', 'split', 'password', 'tabs', 'batch', 'tools'] {'private': 209276928, 'working': 149864448, 'peak': 154202112, 'cpu': 12.141, 'threads': 57, 'handles': 1003, 'gdi': 144, 'user': 75}
+cycle 4 ['theme', 'tools', 'password', 'tabs', 'split', 'batch'] {'private': 209711104, 'working': 149807104, 'peak': 154202112, 'cpu': 14.875, 'threads': 57, 'handles': 1001, 'gdi': 144, 'user': 75}
+cycle 5 ['tabs', 'theme', 'password', 'batch', 'tools', 'split'] {'private': 214806528, 'working': 154824704, 'peak': 154857472, 'cpu': 17.781, 'threads': 54, 'handles': 999, 'gdi': 144, 'user': 75}
+cycle 6 ['tools', 'password', 'split', 'tabs', 'batch', 'theme'] {'private': 210460672, 'working': 150638592, 'peak': 154918912, 'cpu': 20.797, 'threads': 54, 'handles': 999, 'gdi': 144, 'user': 75}
+cycle 7 ['theme', 'split', 'batch', 'password', 'tools', 'tabs'] {'private': 212680704, 'working': 152686592, 'peak': 154918912, 'cpu': 23.812, 'threads': 54, 'handles': 999, 'gdi': 144, 'user': 75}
+cycle 8 ['batch', 'password', 'theme', 'split', 'tabs', 'tools'] {'private': 211509248, 'working': 151576576, 'peak': 154918912, 'cpu': 27.297, 'threads': 54, 'handles': 999, 'gdi': 144, 'user': 75}
+cycle 9 ['password', 'tabs', 'split', 'tools', 'theme', 'batch'] {'private': 211935232, 'working': 152461312, 'peak': 154918912, 'cpu': 30.328, 'threads': 54, 'handles': 1001, 'gdi': 144, 'user': 76}
+cycle 10 ['theme', 'split', 'batch', 'tools', 'password', 'tabs'] {'private': 212520960, 'working': 153042944, 'peak': 157016064, 'cpu': 33.469, 'threads': 54, 'handles': 1001, 'gdi': 144, 'user': 76}
+cycle 11 ['split', 'batch', 'tabs', 'tools', 'password', 'theme'] {'private': 212021248, 'working': 152440832, 'peak': 157016064, 'cpu': 36.312, 'threads': 53, 'handles': 997, 'gdi': 144, 'user': 76}
+cycle 12 ['tabs', 'password', 'theme', 'split', 'tools', 'batch'] {'private': 213057536, 'working': 153182208, 'peak': 157016064, 'cpu': 39.25, 'threads': 50, 'handles': 987, 'gdi': 144, 'user': 76}
+PASS session, theme, contents, password cancellation and close
+
+PNG SHA-256, private local captures in target/m10-desktop. No screenshots in Git.
+59769AD51C2319F1BD7EDEE652069D1388BC79ABBF540D49EB5009BC84F9C6CE  120-dark-batch.png
+454EA505F21C2D806CC8889A0F23C95D3FFFB51FE33A4AA10B45FEBD81DF3853  120-dark-compact.png
+A02FBA525EAB8B8C569FEFB9B410ED9BBCB0BCBF6633D7767262A17D08631998  120-dark-maximized.png
+07C61AE896ACB82E9B99FA8856ADA06244E45E853A0B293CB6B2716231618715  120-dark-modal.png
+A0576D69933964EE60EC4312EB4076CF91A0A7F65309C0195AE2E22A63077270  120-dark-normal.png
+AFEC4ABF9E23E359E45FA4264971BB41964AB380E7B3DF69A87A3C0FC8C5A011  120-dark-recovery.png
+2BF0F69363CA3E90E75107EE6E61D5F93122EF1D09F9AB0EBCD6D03F15993143  120-dark-tools.png
+3BBEC707B26FC73C0B86CA0F183CA72AB8FCE6E482706A9E3C9A7A808540887D  120-dark-unlock.png
+0CCD7295A3B608E4810FF8DDDD5C8F2D773D51BE5F29E099F52E6D6133250B52  120-light-compact.png
+34D61708458FB4E9B13CC6A8EDEA6A93DEF89F1B7C8216C8239D8CAD12D09704  120-light-maximized.png
+CCDEE31EF195BD887D3000565AEFF444F9C747ECD5933CB490A50ACA53AFADE7  120-light-modal.png
+0E685026FF651D17D4C9A01BD61ECED5574E807147C90496B2F21DE91AEFA222  120-light-normal.png
+6E82BD6D0B9A92E4AAEA4667E7EB6E6F768AFAB9D591FFBB7FD0CBE5318FBCD3  120-light-recovery.png
+1C562EFDD838164553EED8ED999F96BA06A311C7C5F41B8EF1DFA927689E78E9  144-dark-compact.png
+FE7752F79480AAB63EB0F2AA3BEFC3BA39F5A9C534877BF8D198797A3E3FD161  144-dark-maximized.png
+2D7D8468AE3FEF8A65D6CA941DE90B7FB091033186EE70C1285E6989D435CD9A  144-dark-modal.png
+FBAB922BDDE4173E714CC7488CF4D4EFF316D4EFE5B89AB5EF09DB9289D0974A  144-dark-normal.png
+C72E0C46646F50A3C16B308DCDB8D61C0A5EF556FA01463AADE8326092304D2B  144-dark-recovery.png
+B94C6058B861D1CD3AFF3C96CA260FA045D234A3AF635CA376B183C6CADD3C6A  144-light-compact.png
+755F837C2C3FE907F445BDA1A2A2A573D19899DBDFF0D92F0389F8FFC935A020  144-light-maximized.png
+6385C54BFBF465AACB2B965A1B2BF88161AA46EDB3AB90DAE122AA98A065E3F4  144-light-modal.png
+DEA3C680ED61CFE8A66BA16A30E9AB5FCE0E2506BA3A09217784D268B429DB3E  144-light-normal.png
+FAAA8A59573E9CA34F6E7A4C5D0523E102D01CE080B957990E3D43B9F25C57AE  144-light-recovery.png
+13F1D234E6A9851BB44EF59D5C2F106ADEF41EEDB76F958270E2910D188C0119  192-dark-compact.png
+141F197F794393CA0C3D99781B22AE4EFB809A4D6846B0A41D276C2059685BC5  192-dark-maximized.png
+DC1B490897A4D2D974A70BE7B90298BEEE11B23ADFF46EA801516AA247BC5494  192-dark-modal.png
+52D78D05E010609F472F9C7D9544A663D2551053F38AD2DEB8936FEA9C224149  192-dark-normal.png
+B85D9BFD23A92FF17F5F0226C4FABC652F03394A1D7CDA2DB185B71AF99112B5  192-dark-recovery.png
+98F9134F7717D165A5797A73584306E0FA50BA7CBF31FE843E3A7BF212D03833  192-light-compact.png
+E6B198461BC2BE3FDF6BDA9BE076D08FFB74132059FC0FDD781FE7889282B6FF  192-light-maximized.png
+6189BE2151FD978AF78B76C7E9D459254805997B9A7B9F1C3638132D715EFDB2  192-light-modal.png
+4FECCF7177629E16595A74BE97F6C4A4DF44F8AB73047C03A6D8025A1D83CABB  192-light-normal.png
+0EF7FC513F1D8B57AC43D62E098F6437EDAB7939D1384D5243C719FC40978038  192-light-recovery.png
+65AFE564A49317B422DBEF7A2D7900A7822CE7BAF5625E55936EB177B1B49D13  96-dark-compact.png
+7B9B781A293A8B4E0833120AB47A0F5E24098E3006D34BEE94D623957EC7BB14  96-dark-maximized.png
+5D48434CE2A89F04D8C44777E467A1C5826DE02ABA922522CEC15B393761C36B  96-dark-modal.png
+EBBA7EF8062BE5C6221A208BEF371A044A19FCA26C06D883A3A3A882F0B55DBB  96-dark-normal.png
+DAE0324A0752238E4791944DA637A0F8FC9027A96CD8D2D1FD27B387F83791AC  96-dark-recovery.png
+FB8A4FCCDFAFC3C42FCCCB9779E6C25443FF8E765E65C763082745BC79DADDEF  96-light-compact.png
+B32612ABD33F5727A794CC6D02B20011E3ADF410EB45817BA2CAE728D7C30D30  96-light-maximized.png
+7906F90692A49C530F136115AB1BF5CC50DB52D2DA36DBD213BC6F6BFEE66EE8  96-light-modal.png
+F57093BEC5552770C6A81EA547EF8803F92C331C3E32EA2AD11B1E0DBD2ECDF2  96-light-normal.png
+C6F8C682954DAC3477F0170A206223A7EF72A5945C21E3BAF9CB96ACF9AD4345  96-light-recovery.png

@@ -1,0 +1,75 @@
+synthetic n=100000 base=5500928 with_fts=13828096 fts_build_ms=779.468
+SELECT count(*) FROM names WHERE instr(value,?)>0 [17.949, 29.806, 32.708]
+SELECT count(*) FROM tri WHERE tri MATCH ? [0.253, 0.495, 0.603]
+SELECT parent,native,attributes,bytes,modified,volume,object FROM entries WHERE root=? AND scan_id=? AND folded=? -> SEARCH entries USING INDEX by_name (root=? AND scan_id=? AND folded=?)
+SELECT parent,native,attributes,bytes,modified,volume,object FROM entries WHERE root=? AND scan_id=? AND folded GLOB ? -> SEARCH entries USING INDEX by_name (root=? AND scan_id=? AND folded>? AND folded<?)
+SELECT parent,native,attributes,bytes,modified,volume,object FROM grams CROSS JOIN entries ON entries.id=grams.rowid WHERE root=? AND scan_id=? AND grams MATCH ? -> SCAN grams VIRTUAL TABLE INDEX 0:M1
+SELECT parent,native,attributes,bytes,modified,volume,object FROM entries WHERE root=? AND scan_id=? AND extension=? -> SEARCH entries USING INDEX by_extension (root=? AND scan_id=? AND extension=?)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 3.85s
+100 ms process sampling {'working_set': 15310848, 'private': 6356992, 'threads': 4, 'handles': 160} wall_s 4.126
+real NTFS 100 files + 1 folders · sqlite 3.55.0
+initial_ms 57.785 files_per_second 1730.5 db_bytes 90112
+exact=true n=25 p50/p95/p99 ms index [2.890, 7.134, 7.433] first [2.723, 6.933, 6.982] recursive [0.654, 1.087, 1.232] first [0.551, 0.958, 0.966]
+exact=false n=25 p50/p95/p99 ms index [3.511, 8.372, 10.973] first [3.311, 8.175, 10.789] recursive [0.723, 2.490, 4.669] first [0.622, 2.383, 4.579]
+incremental_apply_ms 8.766
+incremental_apply_plus_substring_ms 12.259
+rebuild_ms 9.749
+cancel_ms 1.160
+reopen_ms 13.154
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 2.64s
+100 ms process sampling {'working_set': 12439552, 'private': 2822144, 'threads': 9, 'handles': 162} wall_s 2.751
+real NTFS 1000 files + 1 folders · sqlite 3.55.0
+initial_ms 66.427 files_per_second 15054.2 db_bytes 397312
+exact=true n=25 p50/p95/p99 ms index [3.039, 4.936, 5.980] first [2.869, 4.772, 5.819] recursive [2.157, 2.505, 2.561] first [1.211, 1.976, 2.074]
+exact=false n=25 p50/p95/p99 ms index [3.720, 5.817, 6.271] first [3.526, 5.405, 5.635] recursive [1.979, 2.697, 3.155] first [1.277, 1.729, 1.790]
+incremental_apply_ms 14.213
+incremental_apply_plus_substring_ms 17.441
+rebuild_ms 77.580
+cancel_ms 0.905
+reopen_ms 32.988
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 3.37s
+100 ms process sampling {'working_set': 13516800, 'private': 3878912, 'threads': 6, 'handles': 162} wall_s 3.526
+real NTFS 10000 files + 10 folders · sqlite 3.55.0
+initial_ms 1023.155 files_per_second 9773.7 db_bytes 3211264
+exact=true n=25 p50/p95/p99 ms index [3.409, 11.014, 12.711] first [3.258, 10.812, 12.410] recursive [28.884, 38.710, 41.676] first [13.009, 31.466, 36.074]
+exact=false n=25 p50/p95/p99 ms index [4.502, 8.455, 10.147] first [4.091, 7.149, 9.850] recursive [22.142, 35.443, 44.075] first [10.131, 21.186, 23.424]
+incremental_apply_ms 8.700
+incremental_apply_plus_substring_ms 12.042
+rebuild_ms 1240.536
+cancel_ms 1.135
+reopen_ms 19.306
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 33.68s
+100 ms process sampling {'working_set': 20652032, 'private': 10842112, 'threads': 12, 'handles': 162} wall_s 33.728
+real NTFS 100000 files + 100 folders · sqlite 3.55.0
+initial_ms 8192.176 files_per_second 12206.8 db_bytes 31928320
+exact=true n=25 p50/p95/p99 ms index [2.598, 3.624, 3.757] first [2.459, 3.414, 3.588] recursive [177.043, 193.556, 198.937] first [84.802, 170.692, 181.013]
+exact=false n=25 p50/p95/p99 ms index [4.588, 18.576, 27.962] first [4.286, 18.079, 27.609] recursive [214.894, 285.600, 353.098] first [97.301, 191.648, 217.428]
+incremental_apply_ms 4.199
+incremental_apply_plus_substring_ms 9.144
+rebuild_ms 6878.757
+cancel_ms 1.125
+reopen_ms 7.981
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 151.66s
+100 ms process sampling {'working_set': 32780288, 'private': 22908928, 'threads': 12, 'handles': 162} wall_s 151.841
+real NTFS 500000 files + 500 folders · sqlite 3.55.0
+initial_ms 43176.523 files_per_second 11580.4 db_bytes 160182272
+exact=true n=25 p50/p95/p99 ms index [4.233, 38.856, 42.392] first [4.085, 38.702, 42.230] recursive [1538.541, 8689.660, 10412.626] first [743.461, 6264.665, 10209.846]
+exact=false n=25 p50/p95/p99 ms index [4.176, 6.010, 6.016] first [3.860, 5.613, 5.690] recursive [896.109, 1261.956, 1672.897] first [453.208, 890.736, 909.187]
+incremental_apply_ms 3.979
+incremental_apply_plus_substring_ms 7.543
+rebuild_ms 45333.544
+cancel_ms 0.804
+reopen_ms 6.299
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 549.46s
+100 ms process sampling {'working_set': 34025472, 'private': 24064000, 'threads': 13, 'handles': 164} wall_s 549.565
+real NTFS 1000000 files + 1000 folders · sqlite 3.55.0
+initial_ms 288436.784 files_per_second 3467.0 db_bytes 320708608
+exact=true n=25 p50/p95/p99 ms index [15.584, 32.380, 52.985] first [15.410, 32.182, 52.811] recursive [9532.246, 16908.127, 24567.325] first [5481.758, 16466.571, 21321.704]
+exact=false n=25 p50/p95/p99 ms index [3.517, 7.453, 9.957] first [3.105, 6.767, 8.462] recursive [1378.787, 2576.618, 3706.851] first [942.840, 1549.812, 1562.984]
+incremental_apply_ms 6.751
+incremental_apply_plus_substring_ms 9.881
+rebuild_ms 154276.483
+cancel_ms 1.248
+reopen_ms 4.011
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 1609.45s
+100 ms process sampling {'working_set': 34054144, 'private': 24043520, 'threads': 12, 'handles': 165} wall_s 1609.613

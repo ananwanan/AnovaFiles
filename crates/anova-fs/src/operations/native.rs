@@ -32,10 +32,16 @@ pub(super) enum Mode {
     RecycleRead,
     Stage,
     Folder,
+    NewDirectory,
+    NewFile,
 }
 pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> {
     let file = open_leaf(root, name, &mode)?;
-    if !matches!(mode, Mode::Stage | Mode::Folder) && file.metadata()?.file_attributes() & 1024 != 0
+    // FILE_CREATE fails for any prior entry, including a reparse point.
+    if !matches!(
+        mode,
+        Mode::Stage | Mode::Folder | Mode::NewDirectory | Mode::NewFile
+    ) && file.metadata()?.file_attributes() & 1024 != 0
     {
         return Err(invalid("Reparse point refused"));
     }
@@ -64,10 +70,13 @@ fn open_leaf(root: &File, name: &str, mode: &Mode) -> io::Result<File> {
         // Traverse and read attributes. Deny deletion while descendants are in use.
         Mode::Parent => (0xa0, 3, FILE_OPEN, FILE_DIRECTORY_FILE),
         Mode::Source => (0x80000000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        // New items do not need the deletion rights of rollback stages.
+        Mode::NewFile => (0x40000000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
+        Mode::NewDirectory => (0xa0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Folder => (0x100a0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Inspect => (0x80, 7, FILE_OPEN, 0),
         Mode::VerifiedMove => (0x80010000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
-        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, 0),
         Mode::Rename => (0x10080, 1, FILE_OPEN, 0),
         Mode::Stage => (0xc0010000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
     };
@@ -238,6 +247,100 @@ macro_rules! file_info {
         }
         data
     }};
+}
+// Copy and byte equality operate on the unnamed data stream only. Query
+// the already checked handle so a path swap cannot hide additional data.
+pub(super) fn require_unnamed(file: &File) -> io::Result<()> {
+    use ::windows::Win32::System::SystemServices::FILE_NAMED_STREAMS;
+    use windows_sys::Win32::{
+        Foundation::{
+            STATUS_BUFFER_OVERFLOW, STATUS_BUFFER_TOO_SMALL, STATUS_INVALID_INFO_CLASS,
+            STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED,
+        },
+        Storage::FileSystem::GetVolumeInformationByHandleW,
+    };
+    let unsupported = || {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Skipped item with named data streams. Use a stream-aware transfer instead",
+        )
+    };
+    // One default stream fits. A larger list cannot be copied safely.
+    #[repr(align(8))]
+    struct Buffer([u16; 32]);
+    let mut buffer = Buffer([0; 32]);
+    let mut ios = IO_STATUS_BLOCK::default();
+    // SAFETY: The handle is synchronous and remains live through the query.
+    // Both output buffers are aligned, initialized and sized in bytes.
+    let code = unsafe {
+        NtQueryInformationFile(
+            file.as_raw_handle(),
+            &mut ios,
+            buffer.0.as_mut_ptr().cast(),
+            size_of_val(&buffer.0) as u32,
+            FileStreamInformation,
+        )
+    };
+    match code {
+        STATUS_BUFFER_OVERFLOW | STATUS_BUFFER_TOO_SMALL => return Err(unsupported()),
+        STATUS_INVALID_PARAMETER
+        | STATUS_NOT_IMPLEMENTED
+        | STATUS_NOT_SUPPORTED
+        | STATUS_INVALID_INFO_CLASS => {
+            // An unsupported query is conclusive only on a volume that
+            // explicitly reports no support for named streams.
+            let mut flags = 0;
+            // SAFETY: Only the filesystem flags output is requested.
+            if unsafe {
+                GetVolumeInformationByHandleW(
+                    file.as_raw_handle(),
+                    ptr::null_mut(),
+                    0,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut flags,
+                    ptr::null_mut(),
+                    0,
+                )
+            } != 0
+                && flags & FILE_NAMED_STREAMS == 0
+            {
+                return Ok(());
+            }
+        }
+        _ => {}
+    }
+    status(code)?;
+    if ios.Information == 0 && file.metadata()?.is_dir() {
+        return Ok(());
+    }
+    const NAME: usize = std::mem::offset_of!(FILE_STREAM_INFORMATION, StreamName);
+    if ios.Information < NAME || ios.Information > size_of_val(&buffer.0) {
+        return Err(invalid("Incomplete stream information"));
+    }
+    // SAFETY: The aligned 64-byte buffer contains the fixed header.
+    // Read the variable-length name from the backing array below.
+    let header = unsafe { &*buffer.0.as_ptr().cast::<FILE_STREAM_INFORMATION>() };
+    let length = header.StreamNameLength as usize;
+    if header.NextEntryOffset != 0
+        || (length != 0
+            && (length != 14
+                || NAME + length > ios.Information
+                || !buffer.0[NAME / 2..(NAME + length) / 2]
+                    .iter()
+                    .copied()
+                    .eq("::$DATA".encode_utf16())))
+    {
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
+pub(super) fn change_time(file: &File) -> io::Result<i64> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx,
+    };
+    Ok(file_info!(file, FileBasicInfo, FILE_BASIC_INFO).ChangeTime)
 }
 pub(super) fn stamp(file: &File) -> io::Result<FileStamp> {
     attributes(file, None).map(|(stamp, _)| stamp)

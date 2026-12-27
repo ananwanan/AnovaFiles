@@ -10,21 +10,21 @@ fn ms(t: Duration) -> f64 {
 #[ignore = "Creates up to one million real files on the temporary volume"]
 fn real_scale() -> Result<()> {
     let n = std::env::var("ANOVA_INDEX_FILES")?.parse::<usize>()?;
-    assert!([10000, 100000, 1000000].contains(&n));
+    assert!([100, 1000, 10000, 100000, 500000, 1000000].contains(&n));
     let mut f = Fixture::new()?;
     println!(
         "real NTFS {n} files + {} folders · sqlite {}",
-        n / 1000,
+        n.div_ceil(1000),
         rusqlite::version()
     );
     std::thread::scope(|scope| {
         for lane in 0..8 {
             let root = &f.root;
             scope.spawn(move || {
-                for i in (lane..n / 1000).step_by(8) {
+                for i in (lane..n.div_ceil(1000)).step_by(8) {
                     let dir = root.join(format!("d{i:04}"));
                     fs::create_dir(&dir).unwrap();
-                    for k in i * 1000..i * 1000 + 1000 {
+                    for k in i * 1000..n.min(i * 1000 + 1000) {
                         File::create_new(dir.join(format!("invoice-{k:07}.csv"))).unwrap();
                     }
                 }
@@ -91,9 +91,10 @@ fn real_scale() -> Result<()> {
     let start = Instant::now();
     f.scan()?;
     println!("rebuild_ms {:.3}", ms(start.elapsed()));
+    let cancel_after = 1024.min(n as u64 / 2);
     let mut cancelled_at = None;
     let result = f.store.scan(&f.current()?, false, |n, _| {
-        if n > 1024 {
+        if n > cancel_after {
             cancelled_at = Some(Instant::now());
             false
         } else {
