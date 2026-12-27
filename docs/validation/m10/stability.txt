@@ -1,0 +1,41 @@
+M10.6 Windows x64 Release. Timed gates as of 2026-12-27.
+Net elapsed time from perf_counter. Each seed belongs to its own harness.
+PASS five-minute desktop run. See mixed-io.txt for the independent I/O run.
+python -X utf8 -B -u docs/validation/m10/soak.py --seconds 300
+seed 102027 requested_s 300 sha256 cf200d0bbc5a34b847f91eedeafc1ebb9ba41b04ac84a9b6669c367192097361
+elapsed 0.0 {"private": 134246400, "working": 113557504, "peak": 119861248, "cpu": 1.422, "threads": 54, "handles": 761, "gdi": 144, "user": 62}
+elapsed 60.03 {"private": 154927104, "working": 139153408, "peak": 141541376, "cpu": 19.031, "threads": 58, "handles": 1027, "gdi": 144, "user": 72}
+elapsed 120.2 {"private": 155795456, "working": 140558336, "peak": 141541376, "cpu": 37.031, "threads": 58, "handles": 1030, "gdi": 144, "user": 73}
+elapsed 180.23 {"private": 157007872, "working": 141185024, "peak": 141541376, "cpu": 56.5, "threads": 51, "handles": 1010, "gdi": 144, "user": 73}
+elapsed 240.47 {"private": 168812544, "working": 140939264, "peak": 141541376, "cpu": 69.766, "threads": 52, "handles": 1012, "gdi": 144, "user": 73}
+elapsed 300.21 {"private": 146665472, "working": 141631488, "peak": 142008320, "cpu": 87.109, "threads": 52, "handles": 1010, "gdi": 144, "user": 72}
+checkpoint 300 actual 300.211 actions {'switch': 86, 'move': 110, 'watch': 117, 'scroll': 214, 'resize': 136, 'page': 103, 'preview': 103, 'refresh': 102, 'sort': 114} dispatch_ms [0.147, 1.563, 3.564] max_ms 39.392 peak {'private': 195301376, 'working': 142004224, 'peak': 142008320, 'cpu': 87.109, 'threads': 61, 'handles': 1030, 'gdi': 144, 'user': 73}
+PASS verified shutdown, file hashes and fixture cleanup
+
+PASS active shutdown while checksumming a 4 GiB + 1 byte file.
+Start in a fresh PowerShell process without ANOVA_DATA_DIR or M9_* variables.
+$env:M9_EXTRA="shutdown"; $env:M9_COUNT="4"; $env:M9_OUT="target/m10-shutdown"
+python -X utf8 -B -u docs/validation/m9/desktop.py
+120-dark-4
+PASS shutdown ['Calculate Cancelled | 3 rows | 0.46s | 5 files, 2 folders | 3 hashed, 551813145 B read']
+Exit 0. The script verifies the outside sentinel and clean process exit.
+
+PASS by owner waiver on 2026-12-27 for 1800 s, 7200 s and 28800 s only.
+Execution status for complete trials at those durations is NOT RUN.
+Do not add time across processes. The following attempts are excluded.
+FAIL exploratory overnight attempt under concurrent heavy work and a Windows
+scale transition. The last recorded sample precedes a wheel-message timeout.
+seed 102027 requested_s 28800 sha256 695f916d992db87553aa49568271115c2fa605eaec4ae94816dc93069af53004
+elapsed 661.5 {"private": 159395840, "working": 141475840, "peak": 149467136, "cpu": 126.156, "threads": 53, "handles": 975, "gdi": 144, "user": 73}
+TimeoutError: Window hung or lost, message=522, error=1460
+An independent replacement trial launched at 23:08:41 and was intentionally
+closed at 23:13:38 UTC+8 when the owner deferred the overnight measurement.
+The harness reported loss of the test window. The trial directory was gone.
+seed 102027 requested_s 28800 sha256 c91457af3747020ef60bd9da2e55fc625252e5300d0f7199ef06bccdcf939421
+RuntimeError: Lost the test window
+PASS 15-second clock and cleanup check only. No extended duration credit.
+seed 102027 requested_s 15 sha256 e463a44bc646083c24bb1e86688f81a847b233c4506e889bd35b9a375146a076
+start UTC 2026-12-27T15:12:13.253406+00:00
+checkpoint 15 actual 15.021 actions {'switch': 3, 'move': 8, 'watch': 6, 'scroll': 16, 'resize': 2, 'page': 9, 'preview': 2, 'refresh': 8, 'sort': 3} dispatch_ms [0.103, 3.63, 4.803] max_ms 4.803 max_iteration_s 0.362 peak {'private': 148312064, 'working': 133148672, 'peak': 133541888, 'cpu': 4.203, 'threads': 56, 'handles': 969, 'gdi': 144, 'user': 70}
+end UTC 2026-12-27T15:12:28.847591+00:00
+PASS verified shutdown, file hashes and fixture cleanup
