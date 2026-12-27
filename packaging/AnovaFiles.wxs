@@ -1,0 +1,34 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="AnovaFiles" Manufacturer="AnovaFiles contributors"
+           UpgradeCode="93F907A1-5978-4E2A-B6FE-BA43F815ED42"
+           Version="$(Version)" Language="1033" Scope="perUser" InstallerVersion="500">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of AnovaFiles is already installed."/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="AnovaFiles.ico" SourceFile="assets\AnovaFiles.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="AnovaFiles.ico"/>
+    <StandardDirectory Id="ProgramMenuFolder"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="AppFolder" Name="AnovaFiles">
+          <Component Id="Application" Guid="5566ABF2-CED3-42B2-A705-8421E0C55DC6">
+            <File Id="AppExe" Source="$(Payload)\AnovaFiles.exe"/>
+            <File Source="$(Payload)\LICENSE"/>
+            <File Source="$(Payload)\README.txt"/>
+            <File Source="$(Payload)\THIRD-PARTY-NOTICES.txt"/>
+            <File Source="$(Payload)\unrar-rs.txt"/>
+            <File Source="$(Payload)\COPYRIGHT-library.html"/>
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="AnovaFiles"
+                      Target="[#AppExe]" WorkingDirectory="AppFolder" Icon="AnovaFiles.ico"/>
+            <RegistryValue Root="HKCU" Key="Software\AnovaFiles\Installer"
+                           Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes"/>
+            <RemoveFolder Id="ApplicationDirectory" On="uninstall"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Complete" Title="AnovaFiles" Level="1">
+      <ComponentRef Id="Application"/>
+    </Feature>
+  </Package>
+</Wix>
