@@ -32,10 +32,16 @@ pub(super) enum Mode {
     RecycleRead,
     Stage,
     Folder,
+    NewDirectory,
+    NewFile,
 }
 pub(super) fn relative(root: &File, name: &str, mode: Mode) -> io::Result<File> {
     let file = open_leaf(root, name, &mode)?;
-    if !matches!(mode, Mode::Stage | Mode::Folder) && file.metadata()?.file_attributes() & 1024 != 0
+    // FILE_CREATE fails for any prior entry, including a reparse point.
+    if !matches!(
+        mode,
+        Mode::Stage | Mode::Folder | Mode::NewDirectory | Mode::NewFile
+    ) && file.metadata()?.file_attributes() & 1024 != 0
     {
         return Err(invalid("Reparse point refused"));
     }
@@ -64,10 +70,13 @@ fn open_leaf(root: &File, name: &str, mode: &Mode) -> io::Result<File> {
         // Traverse and read attributes. Deny deletion while descendants are in use.
         Mode::Parent => (0xa0, 3, FILE_OPEN, FILE_DIRECTORY_FILE),
         Mode::Source => (0x80000000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        // New items do not need the deletion rights of rollback stages.
+        Mode::NewFile => (0x40000000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
+        Mode::NewDirectory => (0xa0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Folder => (0x100a0, 3, FILE_CREATE, FILE_DIRECTORY_FILE),
         Mode::Inspect => (0x80, 7, FILE_OPEN, 0),
         Mode::VerifiedMove => (0x80010000, 1, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
-        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
+        Mode::RecycleRead => (0x80000000, 5, FILE_OPEN, 0),
         Mode::Rename => (0x10080, 1, FILE_OPEN, 0),
         Mode::Stage => (0xc0010000, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE),
     };
@@ -238,6 +247,12 @@ macro_rules! file_info {
         }
         data
     }};
+}
+pub(super) fn change_time(file: &File) -> io::Result<i64> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx,
+    };
+    Ok(file_info!(file, FileBasicInfo, FILE_BASIC_INFO).ChangeTime)
 }
 pub(super) fn stamp(file: &File) -> io::Result<FileStamp> {
     attributes(file, None).map(|(stamp, _)| stamp)

@@ -13,6 +13,7 @@ fn fixture(parent: &Path, pairs: &[(&str, &str)]) -> BatchPlan {
         parent.to_path_buf(),
         build_explicit(rows, || false).unwrap(),
         &|| false,
+        &HashMap::new(),
     )
     .unwrap()
 }
@@ -179,7 +180,7 @@ fn alias_and_late_competitor_are_rejected() {
     let p = tmp.path();
     let batch = fixture(p, &[("a", "x"), ("b", "y")]);
     let alias = build_explicit(vec![(p.join("A"), "alias".into())], || false).unwrap();
-    assert!(snapshot(p.into(), alias, &|| false).is_err());
+    assert!(snapshot(p.into(), alias, &|| false, &HashMap::new()).is_err());
     let (tx, _rx) = async_channel::bounded(1);
     let mut task = Task::isolated(&tx);
     task.run_batch(&batch, |step, i, _| {

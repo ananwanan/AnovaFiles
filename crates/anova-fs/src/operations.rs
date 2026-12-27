@@ -1,10 +1,15 @@
 pub mod batch;
+mod mutation;
 mod native;
-pub(crate) use native::local;
 mod zip_job;
+
 use super::{tasks::Task, windows};
 use anova_core::*;
+use mutation::Parent;
+use native::Mode;
+pub(crate) use native::local;
 use std::{
+    collections::HashMap,
     fs::{self, File},
     io::{self, Read, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
@@ -91,6 +96,11 @@ fn protect(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+struct Destination<'a> {
+    path: &'a Path,
+    parent_id: (u32, u64),
+}
+
 struct Removal {
     src: PathBuf,
     source: Stamp,
@@ -113,22 +123,40 @@ struct Stamp {
     dir: bool,
     len: u64,
     modified: SystemTime,
+    changed: i64,
+}
+impl Stamp {
+    fn from_file(file: &File) -> io::Result<Self> {
+        let m = file.metadata()?;
+        if m.file_attributes() & 1024 != 0 || !(m.is_file() || m.is_dir()) {
+            return Err(invalid("Links and reparse points are unsupported"));
+        }
+        Ok(Self {
+            id: windows::handle_identity(file)?,
+            dir: m.is_dir(),
+            len: m.len(),
+            modified: m.modified()?,
+            changed: native::change_time(file)?,
+        })
+    }
 }
 fn stamp(p: &Path) -> io::Result<Stamp> {
-    let m = fs::symlink_metadata(p)?;
-    if m.file_attributes() & 1024 != 0 || !(m.is_file() || m.is_dir()) {
-        return Err(invalid("Links and reparse points are unsupported"));
-    }
-    Ok(Stamp {
-        id: windows::identity(p)?,
-        dir: m.is_dir(),
-        len: m.len(),
-        modified: m.modified()?,
-    })
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    };
+    // Read identity and metadata from the same non-following handle.
+    let file = File::options()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(p)?;
+    Stamp::from_file(&file)
 }
 /// Revalidate a selected search result on a worker before using its path.
 pub fn check_hit(entry: &FileEntry) -> io::Result<()> {
-    let current = stamp(&entry.id.0)?;
+    validate_hit(entry, &stamp(&entry.id.0)?)
+}
+
+fn validate_hit(entry: &FileEntry, current: &Stamp) -> io::Result<()> {
     if entry.identity.is_some_and(|id| id != current.id)
         || entry.kind.is_directory() != current.dir
         || entry.size.is_some_and(|n| n != current.len)
@@ -137,6 +165,18 @@ pub fn check_hit(entry: &FileEntry) -> io::Result<()> {
         return Err(invalid("Search result changed. Search again"));
     }
     Ok(())
+}
+// Selection preparation can precede an arbitrarily long conflict wait.
+// Keep the actual entries for a second validation at each mutation.
+fn checked_entries(snapshot: &SelectionSnapshot) -> HashMap<&Path, &FileEntry> {
+    if snapshot.requires_validation() {
+        snapshot
+            .entries()
+            .map(|e| (e.id.0.as_path(), e.as_ref()))
+            .collect()
+    } else {
+        HashMap::new()
+    }
 }
 fn existing(p: &Path) -> io::Result<Option<Stamp>> {
     match stamp(p) {
@@ -207,15 +247,20 @@ impl Task<'_> {
                         .parent
                         .join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
                     guard(&dest)?;
-                    let original = Stamp {
-                        id: expected.identity,
-                        len: expected.len,
-                        modified: expected.modified,
-                        dir: false,
-                    };
-                    unchanged(p, &original)?;
+                    let original = stamp(p)?;
+                    if original.dir
+                        || original.id != expected.identity
+                        || original.len != expected.len
+                        || original.modified != expected.modified
+                    {
+                        return Err(invalid("Retry source changed"));
+                    }
                     self.result.progress.size = Some(original.len);
-                    self.transfer(p, &dest, false, 0, &mut vec![], Some(&original))
+                    let target = Destination {
+                        path: &dest,
+                        parent_id: windows::identity(&expected.parent)?,
+                    };
+                    self.transfer(p, target, false, 0, &mut vec![], Some(&original))
                 })();
                 if self.result.progress.skipped > 0 {
                     self.result.skipped_paths.push(p.clone())
@@ -233,6 +278,8 @@ impl Task<'_> {
                         windows::clipboard::publish(owner, &board, self.version)
                             .map_err(|e| OperationError::new("Copy to clipboard", None, e))?;
                 }
+                self.checked_clipboard = (self.owner.is_some() && snapshot.requires_validation())
+                    .then_some((self.result.clipboard_version, snapshot));
                 self.result.progress.items = board.paths.len();
                 self.result.clipboard = Some(board);
                 return Ok(());
@@ -244,21 +291,13 @@ impl Task<'_> {
             } => {
                 let path = parent.join(&name);
                 name_ok(&name)
-                    .and_then(|_| guard(&path))
-                    .and_then(|_| {
-                        if directory {
-                            fs::create_dir(&path)
-                        } else {
-                            File::create_new(&path).map(drop)
-                        }
-                    })
+                    .and_then(|_| Parent::pin(&path)?.create(&path, directory).map(drop))
                     .map_err(|e| context("Create", &path, e))?;
                 self.result.effects.push(path.clone());
                 self.result.select = Some(path)
             }
             RenameHit(hit, name) => {
-                check_hit(&hit).map_err(|e| context("Validate rename", &hit.id.0, e))?;
-                return self.execute(Rename(hit.id.0.clone(), name));
+                self.rename_item(&hit.id.0, name, Some(&hit))?;
             }
             OpenHit(hit) => {
                 check_hit(&hit).map_err(|e| context("Validate open", &hit.id.0, e))?;
@@ -275,28 +314,21 @@ impl Task<'_> {
                 windows::clipboard::publish_paths(owner, snapshot, self.version)
                     .map_err(|e| OperationError::new("Copy paths", None, e))?;
             }
-            Rename(src, name) => {
-                name_ok(&name).map_err(|e| context("Rename", &src, e))?;
-                let dest = src.with_file_name(&name);
-                protect(&src)
-                    .and_then(|_| stamp(&src))
-                    .and_then(|_| windows::rename(&src, &dest, false))
-                    .map_err(|e| context("Rename", &src, e))?;
-                self.result.effects.extend([src, dest.clone()]);
-                self.result.select = Some(dest)
-            }
+            Rename(src, name) => self.rename_item(&src, name, None)?,
             Open(path) => guard(&path)
                 .and_then(|_| stamp(&path))
                 .and_then(|_| windows::shell(&path, false))
                 .map_err(|e| context("Open", &path, e))?,
             Delete(snapshot, mode) => {
                 let paths = self.prepare(&snapshot)?;
+                let hits = checked_entries(&snapshot);
                 self.result.progress.total = paths.len();
                 for p in paths {
                     if self.check().is_err() {
                         break;
                     }
-                    let r = protect(&p).and_then(|_| self.erase(&p, mode));
+                    let r = protect(&p)
+                        .and_then(|_| self.erase(&p, mode, hits.get(p.as_path()).copied()));
                     self.record(&p, "Delete", r);
                 }
                 return Ok(());
@@ -306,7 +338,7 @@ impl Task<'_> {
                     mode,
                     paths: Arc::new(self.prepare(&snapshot)?),
                 };
-                let outcome = self.execute(Paste(board, parent));
+                let outcome = self.paste(board, parent, checked_entries(&snapshot));
                 self.result.clipboard = None;
                 return outcome;
             }
@@ -321,7 +353,17 @@ impl Task<'_> {
                 let (board, version) = windows::clipboard::read(owner, version)
                     .map_err(|e| OperationError::new("Read clipboard", None, e))?;
                 let count = board.paths.len();
-                self.execute(Paste(board, parent))?;
+                let selected = self
+                    .checked_clipboard
+                    .take()
+                    .filter(|(sequence, _)| *sequence == version);
+                let hits = selected
+                    .as_ref()
+                    .map(|(_, selection)| checked_entries(selection))
+                    .unwrap_or_default();
+                let outcome = self.paste(board, parent, hits);
+                self.checked_clipboard = selected;
+                outcome?;
                 if let Some(left) = &self.result.clipboard
                     && left.mode == ClipboardMode::Cut
                     && left.paths.len() < count
@@ -330,99 +372,149 @@ impl Task<'_> {
                         windows::clipboard::publish(owner, left, Some(version)).map_err(|e| {
                             OperationError::new("Update clipboard after move", None, e)
                         })?;
+                    self.checked_clipboard = self
+                        .checked_clipboard
+                        .take()
+                        .filter(|_| !left.paths.is_empty())
+                        .map(|(_, selection)| (self.result.clipboard_version, selection));
                 }
                 return Ok(());
             }
-            Paste(board, parent) => {
-                let moving = board.mode == ClipboardMode::Cut;
-                self.result.progress.total = board.paths.len();
-                let mut moved = vec![];
-                if !moving && board.paths.len() > 1 && board.paths.len() <= 4096 {
-                    let mut sum = Some(0u64);
-                    for path in board.paths.iter() {
-                        if self.check().is_err() {
-                            return Ok(());
-                        }
-                        sum = sum.and_then(|n| {
-                            guard(path).ok()?;
-                            let s = stamp(path).ok()?;
-                            if s.dir { None } else { n.checked_add(s.len) }
-                        });
-                        if sum.is_none() {
-                            break;
-                        }
-                    }
-                    self.result.progress.size = sum;
-                }
-                for p in board.paths.iter() {
-                    if self.check().is_err() {
-                        break;
-                    }
-                    let skipped = self.result.progress.skipped;
-                    let mut retry = None;
-                    let before = self.result.effects.len();
-                    let r = (if moving { protect(p) } else { guard(p) }).and_then(|_| {
-                        let dest =
-                            parent.join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
-                        let s = stamp(p)?;
-                        if !moving && !s.dir {
-                            retry = Some(RetryCopy {
-                                source: p.clone(),
-                                parent: parent.clone(),
-                                identity: s.id,
-                                len: s.len,
-                                modified: s.modified,
-                            });
-                        }
-                        guard(&dest)?;
-                        if s.dir {
-                            for a in fs::canonicalize(&parent)?.ancestors() {
-                                if windows::identity(a)? == s.id {
-                                    return Err(invalid("Destination inside source"));
-                                }
-                            }
-                        } else if board.paths.len() == 1 {
-                            self.result.progress.size = Some(s.len)
-                        }
-                        if s.dir {
-                            let bytes = self.measure_tree(p, 0, &mut 0)?;
-                            if board.paths.len() == 1 {
-                                self.result.progress.size = bytes;
-                            }
-                        }
-                        let mut removals = Vec::new();
-                        self.transfer(p, &dest, moving, 0, &mut removals, Some(&s))?;
-                        if moving && self.result.progress.skipped == skipped {
-                            self.finish_move(removals)?
-                        }
-                        Ok(())
-                    });
-                    if self.result.progress.skipped > skipped {
-                        self.result.progress.skipped = skipped + usize::from(r.is_ok());
-                        if r.is_ok() {
-                            self.result.skipped_paths.push(p.clone());
-                        }
-                    }
-                    if r.is_err()
-                        && !self.cancelled()
-                        && before == self.result.effects.len()
-                        && self.result.retries.len() < 32
-                        && let Some(spec) = retry
-                    {
-                        self.result.retries.push(spec)
-                    }
-                    if moving && r.is_ok() && skipped == self.result.progress.skipped {
-                        moved.push(p.clone())
-                    }
-                    self.record(p, if moving { "Move" } else { "Copy" }, r)
-                }
-                if moving {
-                    self.result.clipboard = Some(board.remaining(&moved))
-                }
-                return Ok(());
-            }
+            Paste(board, parent) => return self.paste(board, parent, HashMap::new()),
         }
         self.result.progress.items = 1;
+        Ok(())
+    }
+
+    fn rename_item(
+        &mut self,
+        src: &Path,
+        name: String,
+        hit: Option<&FileEntry>,
+    ) -> Result<(), OperationError> {
+        let dest = src.with_file_name(&name);
+        let work = || {
+            name_ok(&name)?;
+            protect(src)?;
+            let expected = stamp(src)?;
+            if let Some(entry) = hit {
+                validate_hit(entry, &expected)?;
+            }
+            self.check()?;
+            mutation::rename(src, &dest, &expected, &Parent::pin(&dest)?)
+        };
+        work().map_err(|e| context("Rename", src, e))?;
+        self.result.effects.extend([src.into(), dest.clone()]);
+        self.result.select = Some(dest);
+        Ok(())
+    }
+
+    fn paste(
+        &mut self,
+        board: ClipboardState,
+        parent: PathBuf,
+        hits: HashMap<&Path, &FileEntry>,
+    ) -> Result<(), OperationError> {
+        if let Some(path) = board.paths.first() {
+            self.record_source(path)
+                .map_err(|e| context("Record transfer source", path, e))?;
+        }
+        let moving = board.mode == ClipboardMode::Cut;
+        self.result.progress.total = board.paths.len();
+        let parent_id = windows::identity(&parent)
+            .map_err(|e| context("Check transfer destination", &parent, e))?;
+        let mut moved = vec![];
+        if !moving && board.paths.len() > 1 && board.paths.len() <= 4096 {
+            let mut sum = Some(0u64);
+            for path in board.paths.iter() {
+                if self.check().is_err() {
+                    return Ok(());
+                }
+                sum = sum.and_then(|n| {
+                    guard(path).ok()?;
+                    let s = stamp(path).ok()?;
+                    if s.dir { None } else { n.checked_add(s.len) }
+                });
+                if sum.is_none() {
+                    break;
+                }
+            }
+            self.result.progress.size = sum;
+        }
+        for p in board.paths.iter() {
+            if self.check().is_err() {
+                break;
+            }
+            let skipped = self.result.progress.skipped;
+            let mut retry = None;
+            let before = self.result.effects.len();
+            let r = (if moving { protect(p) } else { guard(p) }).and_then(|_| {
+                let dest = parent.join(p.file_name().ok_or_else(|| invalid("Missing name"))?);
+                let s = stamp(p)?;
+                if !hits.is_empty() {
+                    let hit = hits
+                        .get(p.as_path())
+                        .ok_or_else(|| invalid("Search selection changed"))?;
+                    validate_hit(hit, &s)?;
+                }
+                if !moving && !s.dir {
+                    retry = Some(RetryCopy {
+                        source: p.clone(),
+                        parent: parent.clone(),
+                        identity: s.id,
+                        len: s.len,
+                        modified: s.modified,
+                    });
+                }
+                guard(&dest)?;
+                if s.dir {
+                    for a in fs::canonicalize(&parent)?.ancestors() {
+                        if windows::identity(a)? == s.id {
+                            return Err(invalid("Destination inside source"));
+                        }
+                    }
+                } else if board.paths.len() == 1 {
+                    self.result.progress.size = Some(s.len)
+                }
+                if s.dir {
+                    let bytes = self.measure_tree(p, 0, &mut 0)?;
+                    if board.paths.len() == 1 {
+                        self.result.progress.size = bytes;
+                    }
+                }
+                let mut removals = Vec::new();
+                let target = Destination {
+                    path: &dest,
+                    parent_id,
+                };
+                self.transfer(p, target, moving, 0, &mut removals, Some(&s))?;
+                if moving && self.result.progress.skipped == skipped {
+                    self.finish_move(removals)?
+                }
+                Ok(())
+            });
+            if self.result.progress.skipped > skipped {
+                self.result.progress.skipped = skipped + usize::from(r.is_ok());
+                if r.is_ok() {
+                    self.result.skipped_paths.push(p.clone());
+                }
+            }
+            if r.is_err()
+                && !self.cancelled()
+                && before == self.result.effects.len()
+                && self.result.retries.len() < 32
+                && let Some(spec) = retry
+            {
+                self.result.retries.push(spec)
+            }
+            if moving && r.is_ok() && skipped == self.result.progress.skipped {
+                moved.push(p.clone())
+            }
+            self.record(p, if moving { "Move" } else { "Copy" }, r)
+        }
+        if moving {
+            self.result.clipboard = Some(board.remaining(&moved))
+        }
         Ok(())
     }
     fn record(&mut self, path: &Path, action: &'static str, r: io::Result<()>) {
@@ -497,34 +589,30 @@ impl Task<'_> {
         list.push((p.to_owned(), s));
         Ok(())
     }
-    fn erase(&mut self, p: &Path, mode: DeleteMode) -> io::Result<()> {
+    fn erase(&mut self, p: &Path, mode: DeleteMode, hit: Option<&FileEntry>) -> io::Result<()> {
         let mut list = vec![];
         self.walk(p, 0, &mut list)?;
+        let (_, root) = list
+            .last()
+            .ok_or_else(|| invalid("Missing deletion target"))?;
+        if let Some(entry) = hit {
+            validate_hit(entry, root)?;
+        }
         self.check()?;
         for (path, _) in &list {
             self.check()?;
             writable(path)?
         }
         if mode == DeleteMode::Recycle {
-            if let Some((_, s)) = list.last() {
-                unchanged(p, s)?
-            }
+            let parent = Parent::pin(p)?;
+            let _verified = parent.checked(p, Mode::RecycleRead, root, false)?;
+            self.check()?;
             windows::shell(p, true)?;
             self.result.effects.push(p.to_owned())
         } else {
             for (item, s) in list {
                 self.check()?;
-                guard(&item)?;
-                if s.dir {
-                    if stamp(&item)?.id != s.id {
-                        return Err(invalid("Directory replaced"));
-                    }
-                    fs::remove_dir(&item)?
-                } else {
-                    unchanged(&item, &s)?;
-                    writable(&item)?;
-                    fs::remove_file(&item)?
-                }
+                mutation::discard(&item, &s)?;
                 self.result.effects.push(item)
             }
         }
@@ -543,19 +631,7 @@ impl Task<'_> {
         }
         for item in removals {
             self.check()?;
-            guard(&item.src)?;
-            guard(&item.dest)?;
-            unchanged(&item.dest, &item.copied)?;
-            if item.source.dir {
-                if stamp(&item.src)?.id != item.source.id {
-                    return Err(invalid("Source directory changed"));
-                }
-                fs::remove_dir(&item.src)?;
-            } else {
-                unchanged(&item.src, &item.source)?;
-                writable(&item.src)?;
-                fs::remove_file(&item.src)?;
-            }
+            self.remove_after_copy(&item)?;
             self.result.effects.push(item.src);
         }
         Ok(())
@@ -563,7 +639,7 @@ impl Task<'_> {
     fn transfer(
         &mut self,
         src: &Path,
-        target: &Path,
+        destination: Destination<'_>,
         moving: bool,
         depth: usize,
         removals: &mut Vec<Removal>,
@@ -573,6 +649,7 @@ impl Task<'_> {
         if depth > 256 {
             return Err(invalid("Directory nesting limit"));
         }
+        let target = destination.path;
         guard(src)?;
         guard(target)?;
         let s = stamp(src)?;
@@ -611,10 +688,16 @@ impl Task<'_> {
                 ConflictResolution::Cancel => return Err(invalid("Cancelled")),
             }
         }
+        // The folder may have been swapped while a conflict dialog was
+        // open. Pin and match it *after* the decision, through publication.
+        let to = Parent::pin(&dest)?;
+        if windows::handle_identity(to.root()?)? != destination.parent_id {
+            return Err(invalid("Transfer destination replaced"));
+        }
         if moving && depth == 0 && old.is_none() {
             self.check()?;
             unchanged(src, &s)?;
-            match windows::rename(src, &dest, false) {
+            match mutation::rename(src, &dest, &s, &to) {
                 Ok(()) => {
                     self.result.effects.extend([src.into(), dest]);
                     if depth == 0 {
@@ -626,12 +709,23 @@ impl Task<'_> {
                 Err(e) => return Err(e),
             }
         }
-        if s.dir {
-            if old.is_none() {
-                fs::create_dir(&dest)?;
-                self.result.effects.push(dest.clone())
+        let published_id = if s.dir {
+            let from = Parent::pin(src)?;
+            let _source = from.checked(src, Mode::Parent, &s, false)?;
+            let folder = if let Some(previous) = &old {
+                to.checked(&dest, Mode::Parent, previous, false)?
+            } else {
+                let handle = to.create(&dest, true)?;
+                self.result.effects.push(dest.clone());
+                handle
+            };
+            // At depth > 0 the caller already pins both parents. Retain
+            // only the new pair of directory handles across recursion.
+            if depth > 0 {
+                drop(from);
+                drop(to);
             }
-            let id = stamp(&dest)?.id;
+            let id = windows::handle_identity(&folder)?;
             for child in fs::read_dir(src)? {
                 let child = child?;
                 if stamp(&dest)?.id != id || stamp(src)?.id != s.id {
@@ -639,13 +733,17 @@ impl Task<'_> {
                 }
                 self.transfer(
                     &child.path(),
-                    &dest.join(child.file_name()),
+                    Destination {
+                        path: &dest.join(child.file_name()),
+                        parent_id: id,
+                    },
                     moving,
                     depth + 1,
                     removals,
                     None,
                 )?;
             }
+            id
         } else {
             if moving {
                 writable(src)?
@@ -653,12 +751,12 @@ impl Task<'_> {
             if old.is_some() {
                 writable(&dest)?
             }
-            self.copy_file(src, &dest, &s, old.as_ref())?;
-        }
+            self.copy_file(src, &dest, &s, old.as_ref(), &to)?
+        };
         if moving {
             let copied = stamp(&dest)?;
-            if !s.dir && copied.len != s.len {
-                return Err(invalid("Destination size changed"));
+            if copied.id != published_id || (!s.dir && copied.len != s.len) {
+                return Err(invalid("Destination changed after publication"));
             }
             if removals.len() >= 1_000_000 {
                 return Err(invalid("Move limit exceeded"));
@@ -679,27 +777,15 @@ impl Task<'_> {
         dest: &Path,
         s: &Stamp,
         old: Option<&Stamp>,
-    ) -> io::Result<()> {
-        let mut input = File::options().read(true).share_mode(1).open(src)?;
-        unchanged(src, s)?;
-        let temp = dest.with_file_name(format!(
-            ".anova-{}-{}.tmp",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        let mut output = File::options()
-            .write(true)
-            .create_new(true)
-            .share_mode(0)
-            .open(&temp)?;
-        let staged = windows::handle_identity(&output);
+        to: &Parent,
+    ) -> io::Result<(u32, u64)> {
+        let from = Parent::pin(src)?;
+        let mut input = from.checked(src, Mode::Source, s, false)?;
+        let root = to.root()?;
+        let name = mutation::name(dest)?;
+        let temp = mutation::temporary_name()?;
+        let mut output = native::relative(root, &temp, Mode::Stage)?;
         let result = (|| {
-            if let Err(error) = &staged {
-                return Err(io::Error::other(error.to_string()));
-            }
             let mut buf = vec![0u8; 1024 * 1024];
             loop {
                 self.check()?;
@@ -723,33 +809,29 @@ impl Task<'_> {
             if output.metadata()?.len() != s.len {
                 return Err(io::Error::other("Length mismatch"));
             }
-            drop(output);
-            guard(dest)?;
-            if Some(&stamp(&temp)?.id) != staged.as_ref().ok() {
-                return Err(invalid("Staging file changed"));
-            }
             self.check()?;
-            unchanged(src, s)?;
-            if let Some(previous) = old {
-                unchanged(dest, previous)?
+            if Stamp::from_file(&input)? != *s {
+                return Err(invalid("Source changed while copying"));
             }
-            windows::rename(&temp, dest, old.is_some())?;
+            let staged = windows::handle_identity(&output)?;
+            let commit = || native::publish(&output, root, name);
+            if let Some(previous) = old {
+                let file = to.checked(dest, Mode::VerifiedMove, previous, false)?;
+                self.publish_replacement(root, dest, &file, commit)?;
+            } else {
+                commit()?;
+            }
             self.result.effects.push(dest.into());
-            Ok(())
+            Ok(staged)
         })();
         if result.is_err()
-            && let Err(e) = (|| {
-                guard(&temp)?;
-                if Some(&stamp(&temp)?.id) != staged.as_ref().ok() {
-                    return Err(invalid("Staging identity lost"));
-                }
-                fs::remove_file(&temp)
-            })()
+            && let Err(e) = native::discard(&output)
         {
-            self.result.effects.push(temp.clone());
+            let path = dest.with_file_name(temp);
             self.result
                 .errors
-                .push(context("Remove staging file", &temp, e))
+                .push(context("Remove staging file", &path, e));
+            self.result.effects.push(path);
         }
         result
     }

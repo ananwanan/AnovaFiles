@@ -231,6 +231,85 @@ fn external_change_and_close() {
     }
 }
 #[test]
+fn replacing_the_container_during_conflict_does_not_retarget_later_copies() -> std::io::Result<()> {
+    let root = tempdir()?;
+    let original = root.path().join("destination");
+    let old = root.path().join("old");
+    let a = root.path().join("a");
+    let b = root.path().join("b");
+    fs::write(&a, "first")?;
+    fs::write(&b, "second")?;
+    fs::create_dir(&original)?;
+    fs::write(original.join("a"), "existing")?;
+    let (mut lane, events) = Operations::spawn()?;
+    lane.submit(paste(&[&a, &b], &original, false))?;
+    let result = loop {
+        match events.recv_blocking().unwrap().1 {
+            Message::Progress(_) => {}
+            Message::Conflict(c) => {
+                fs::rename(&original, &old)?;
+                fs::create_dir(&original)?;
+                fs::write(original.join("sentinel"), "untouched")?;
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: Replace,
+                        all: true,
+                    })
+                    .unwrap();
+            }
+            Message::Finished(r) => break r,
+        }
+    };
+    assert_eq!(result.state, TaskState::Failed);
+    assert_eq!(result.progress.failed, 2);
+    assert!(result.effects.is_empty());
+    assert_eq!(fs::read(old.join("a"))?, b"existing");
+    assert_eq!(fs::read(original.join("sentinel"))?, b"untouched");
+    assert_eq!(fs::read_dir(original)?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn restoring_old_length_and_write_time_cannot_mask_an_external_edit() -> std::io::Result<()> {
+    let root = tempdir()?;
+    let file = root.path().join("item");
+    let folder = root.path().join("out");
+    let target = folder.join("item");
+    fs::write(&file, "source")?;
+    fs::create_dir(&folder)?;
+    fs::write(&target, "before")?;
+    let original = fs::metadata(&target)?.modified()?;
+    let (mut lane, events) = Operations::spawn()?;
+    lane.submit(paste(&[&file], &folder, false))?;
+    let result = loop {
+        match events.recv_blocking().unwrap().1 {
+            Message::Progress(_) => {}
+            Message::Conflict(c) => {
+                std::thread::sleep(Duration::from_millis(20));
+                fs::write(&target, "edited")?;
+                fs::File::options()
+                    .write(true)
+                    .open(&target)?
+                    .set_modified(original)?;
+                assert_eq!(fs::metadata(&target)?.modified()?, original);
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: Replace,
+                        all: false,
+                    })
+                    .unwrap();
+            }
+            Message::Finished(r) => break r,
+        }
+    };
+    assert_eq!(result.state, TaskState::Failed);
+    assert!(result.effects.is_empty());
+    assert_eq!(fs::read(target)?, b"edited");
+    assert_eq!(fs::read(file)?, b"source");
+    Ok(())
+}
+
+#[test]
 fn locked_and_readonly() {
     let root = tempdir().unwrap();
     let a = root.path().join("file");
@@ -327,7 +406,12 @@ fn recycle() {
     let a = root.path().join("anova-recycle-test.txt");
     fs::write(&a, b"disposable").unwrap();
     ok(Delete(selected(&[&a]), DeleteMode::Recycle));
-    assert!(!a.exists())
+    assert!(!a.exists());
+    let folder = root.path().join("anova-recycle-folder");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("disposable"), "fixture").unwrap();
+    ok(Delete(selected(&[&folder]), DeleteMode::Recycle));
+    assert!(!folder.exists());
 }
 #[test]
 #[ignore = "requires ANOVA_SECOND_VOLUME on another drive"]
@@ -903,6 +987,51 @@ fn checked_search_snapshot_rejects_changed_renamed_and_deleted_hits() {
     fs::remove_file(&path).unwrap();
     fail(Delete(snapshot, DeleteMode::PermanentConfirmed));
     assert_eq!(fs::read(other).unwrap(), b"old");
+}
+
+#[test]
+fn checked_move_revalidates_later_hits_after_an_earlier_conflict()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = tempdir()?;
+    let destination = tempdir()?;
+    fs::write(source.path().join("a"), "source")?;
+    let later = source.path().join("b");
+    fs::write(&later, "later")?;
+    let existing = destination.path().join("a");
+    fs::write(&existing, "destination")?;
+    let mut selection = SelectionState::default();
+    for entry in anova_fs::LocalFilesystem.open(&Location(source.path().into()))? {
+        selection.select(Arc::new(entry?), true);
+    }
+    let (mut lane, events) = Operations::spawn()?;
+    lane.submit(Transfer(
+        selection.snapshot().checked(true),
+        ClipboardMode::Cut,
+        destination.path().into(),
+    ))?;
+    let result = loop {
+        match events.recv_blocking()?.1 {
+            Message::Progress(_) => {}
+            Message::Conflict(c) => {
+                fs::rename(&later, source.path().join("saved"))?;
+                fs::write(&later, "replacement")?;
+                c.reply
+                    .send_blocking(ConflictPolicy {
+                        resolution: Skip,
+                        all: false,
+                    })
+                    .unwrap();
+            }
+            Message::Finished(r) => break r,
+        }
+    };
+    assert_eq!(result.progress.skipped, 1);
+    assert_eq!(result.progress.failed, 1);
+    assert!(result.effects.is_empty());
+    assert_eq!(fs::read(&later)?, b"replacement");
+    assert_eq!(fs::read(&existing)?, b"destination");
+    assert!(!destination.path().join("b").try_exists()?);
+    Ok(())
 }
 
 #[test]
