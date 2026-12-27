@@ -179,7 +179,22 @@ impl Flush {
         }
     }
 }
+static PORTABLE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Set before starting any workers. Never fall back to the installed profile
+/// when a portable executable cannot resolve its own location.
+pub fn use_portable_profile() -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let folder = exe.parent().filter(|p| p.is_absolute()).ok_or_else(invalid)?;
+    PORTABLE
+        .set(folder.join("Data"))
+        .map_err(|_| io::Error::other("Portable profile already set"))
+}
+
 pub(crate) fn data_directory() -> Option<PathBuf> {
+    if let Some(path) = PORTABLE.get() {
+        return Some(path.clone());
+    }
     if let Some(path) = std::env::var_os("ANOVA_DATA_DIR") {
         return Some(PathBuf::from(path)).filter(|p| p.is_absolute());
     }

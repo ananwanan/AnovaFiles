@@ -1,4 +1,6 @@
-# Assets
+# Windows icon
 
-M0 uses text glyphs rendered by the system font for toolbar, location, and file
-icons. No separate image assets ship with the application.
+The application and MSI share the same blue folder mark. The resource has
+nine sizes from 16 through 256 pixels. To regenerate it on Windows, run
+`pwsh -File packaging/icon.ps1` from the repository root. The toolbar
+continues to use native text glyphs.
