@@ -173,6 +173,24 @@ def check(light):
                 u.SendMessageW(hwnd, msg, flags, point)
             popup('right mouse background')
             dismiss()
+
+            # GPUI reads keyboard state, not just MK_SHIFT in the mouse message.
+            # In split details view the first row is below the compact header.
+            first_row = (rect.right * 3 // 4) | (round(265 * dpi / 96) << 16)
+            second_row = (rect.right * 3 // 4) | (round(301 * dpi / 96) << 16)
+            for target, location in [('background', point), ('folder', first_row),
+                                     ('file', second_row)]:
+                assert u.GetForegroundWindow() == hwnd
+                u.keybd_event(16, 0, 0, 0)
+                try:
+                    wait(lambda: u.GetAsyncKeyState(16) & 0x8000, 'Shift down')
+                    time.sleep(.08)
+                    for msg, flags in [(0x204, 6), (0x205, 4)]:
+                        u.SendMessageW(hwnd, msg, flags, location)
+                    popup('right Shift+right-click ' + target)
+                finally:
+                    u.keybd_event(16, 0, 2, 0)
+                dismiss()
             keys(17, 65)
             keys(16, 121)
             popup('right mixed')

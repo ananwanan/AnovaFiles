@@ -3,10 +3,11 @@
 Right-click a file, a selection, or the unoccupied part of a physical file
 pane. Shift+F10 and the Context Menu key open the same native menu when the
 list has focus. Arrow keys, Enter and Escape belong to Windows during menu
-tracking. Use Shift+right-click for AnovaFiles commands. Shell handlers are
-arbitrary **in-process** code. A handler can hang, crash the app, access the
-selection or run its own operations without an AnovaFiles confirmation. A
-dedicated thread does not isolate native faults.
+tracking. Shift+right-click follows the same route as right-click for both
+items and the folder background. Use the toolbar for AnovaFiles commands.
+Shell handlers are arbitrary **in-process** code. A handler can hang, crash
+the app, access the selection or run its own operations without an
+AnovaFiles confirmation. A dedicated thread does not isolate native faults.
 
 ## Ownership and dispatch
 

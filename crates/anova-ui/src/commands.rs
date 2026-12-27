@@ -560,7 +560,7 @@ impl Shell {
         })
         .detach();
     }
-    pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.writes.prompt_choice = None;
         let size = window.viewport_size();
         self.writes.prompt = Some(Prompt::Menu(Point {

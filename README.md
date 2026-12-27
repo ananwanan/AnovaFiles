@@ -29,7 +29,7 @@ write or removes a file. See [recovery](docs/RECOVERY.md) for remedies.
 
 Select siblings in one local folder. Press **F2** with multiple items or
 **Ctrl+Alt+R** with one or more. Single-item F2 still opens quick rename.
-The toolbar and Shift+right-click app menu also offer **Batch Rename**.
+The toolbar also offers **Batch Rename**.
 Ctrl+Shift+R still reopens a closed tab. Archive members, mixed folders,
 links, reparse points and case-sensitive directories are unsupported.
 
@@ -277,8 +277,8 @@ diagnostics use tracing 0.1.44 and tracing-subscriber 0.3.23.
 
 ## Working with files
 
-Focus the list with **F6**. Use the toolbar or **Shift+right-click** for app
-commands. Right-click or press **Shift+F10** for the [classic Shell menu](docs/SHELL-INTEGRATION.md).
+Focus the list with **F6**. Use the toolbar for app commands. Right-click
+with or without Shift, or press **Shift+F10**, for the [Windows Shell menu](docs/SHELL-INTEGRATION.md).
 Shell extensions run inside the process and may hang, crash or invoke their
 own operations. Use app commands for AnovaFiles confirmations and conflicts.
 
@@ -317,7 +317,7 @@ See [LICENSE](LICENSE).
 
 ## Advanced tools on Windows
 
-Choose **Tools** in the toolbar or Shift+right-click menu, or press
+Choose **Tools** in the toolbar or press
 **Ctrl+Alt+T** in a local file list. The active pane supplies the paths.
 Hidden and System start off. Tools skip reparse points, including junctions.
 Archive members and network shares cannot be used as local inputs.

@@ -196,11 +196,7 @@ impl crate::Pane {
                             }
                             s.files_focus.focus(w);
                             s.selection.clear();
-                            if event.modifiers.shift {
-                                s.menu(event.position, w, cx);
-                            } else {
-                                s.native_menu(event.position, w, cx);
-                            }
+                            s.native_menu(event.position, w, cx);
                             cx.notify();
                         }),
                     )
@@ -430,11 +426,7 @@ impl crate::Pane {
                     if !this.selection.contains(&right) {
                         this.selection.select(right.clone(), false)
                     }
-                    if event.modifiers.shift {
-                        this.menu(event.position, window, cx)
-                    } else {
-                        this.native_menu(event.position, window, cx)
-                    };
+                    this.native_menu(event.position, window, cx);
                     cx.notify();
                 }),
             )
