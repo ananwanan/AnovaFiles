@@ -47,11 +47,7 @@ fn large_views() {
                     times[3].push(start.elapsed().as_secs_f64() * 1000.);
                     assert_eq!(selection.count(), len);
                     let start = Instant::now();
-                    selection.range(
-                        &view.entries[..len / 2],
-                        view.entries[len / 2 - 1].clone(),
-                        false,
-                    );
+                    selection.select_range(&view, 0, len / 2 - 1);
                     times[4].push(start.elapsed().as_secs_f64() * 1000.);
                     assert_eq!(selection.count(), len / 2);
                 }
