@@ -1,0 +1,59 @@
+M10.7   Windows x64 package validation
+2026-12-27   Reproduce with ../../PACKAGING.md
+
+Hosted candidate 443fc14aba3f9b134156de4ba3b87a2f98879147961654effd34855b567b056a
+https://github.com/ananwanan/AnovaFiles/actions/runs/52120854135
+
+PASS Windows package job 161165139819
+     Built both editions with WiX 4.0.4 and collected 302 license texts
+     for 466 runtime crates. The import audit accepted only Windows DLLs.
+     The portable and installed diagnostics below gave identical results.
+     Clean install, major upgrade, uninstall, settings retention, absence
+     of installer registration and private scratch cleanup all passed.
+     Independently matched the SHA-256 values from artifact 17980784837.
+
+AnovaFiles-0.1.0-windows-x64.msi             9,216,000 bytes
+779ff08bee15f4843d67a5bc3bd84941cf52a7ccb17dac5adf14568155235e74
+AnovaFiles-0.1.0-windows-x64-portable.zip   12,602,629 bytes
+ce76eaafcf8dd79320f973291549cf95b9d20059f6d05fd2b26b24a71e1369f2
+
+PASS Clean Windows Server 2025 container job 161169871400
+     mcr.microsoft.com/windows/server
+     sha256:a393204e7ff674dfdd6de98bceec3ae9954bb3191c072924f5a1ea6ff1bc94ae
+     Only the verification bundle was copied in. Process isolation,
+     ContainerUser, networking disabled, no development tools installed.
+     Verified both package hashes. Started the actual portable executable
+     with --check-runtime and a PATH limited to System32 and Windows.
+     PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+     PASS private test cleanup
+
+PASS Downloaded portable ZIP inventory and resource readback
+     AnovaFiles.exe, COPYRIGHT-library.html, LICENSE, README.txt,
+     THIRD-PARTY-NOTICES.txt and unrar-rs.txt. Windows x64 GUI subsystem,
+     AnovaFiles 0.1.0.0, AnovaFiles file manager, AnovaFiles contributors.
+     Read RT_GROUP_ICON and the nine RT_ICON frames for sizes 16, 20, 24,
+     32, 40, 48, 64, 128 and 256. Embedded manifest retains Common Controls,
+     PerMonitorV2, asInvoker and longPathAware.
+
+Windows 11 Pro x64 build 26300, Windows SDK 10.0.28000.0, Rust 1.100.0
+
+PASS cargo test --locked -p anova-fs --lib windows::media::libraries -- --include-ignored
+     Both tests passed, covering six available media exports, a missing
+     library and a missing export. The two missing cases returned errors.
+     dumpbin listed mfplat and mfreadwrite as delayed dependencies.
+
+PASS Local preflight with Windows PowerShell 5.1 and -Install -Gui.
+     The first custom-path prototype left copies behind after removal.
+     The current installer uses a fixed private directory. Retest at the
+     default location passed. During concurrent workloads uninstall took
+     11m20s. Windows Installer event 1034 reported status 0 at 22:17:32
+     UTC+8. An independent check found zero related products, no shortcut,
+     no installation directory and no HKCU installer key. The verifier
+     refused a concurrent installation. Only hash-matched payload copies
+     were removed from the earlier diagnostic directories.
+
+NOT RUN Optional signing with a real certificate. No signing credentials
+     supplied. A malformed thumbprint was rejected before invoking SignTool.
+NOT RUN GUI on a pristine Windows 11 machine. No clean desktop runner was
+     registered. The server trial exercised actual packaged process startup
+     without graphics. The desktop trials used the local development host.

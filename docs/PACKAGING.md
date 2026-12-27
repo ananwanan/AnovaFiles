@@ -93,6 +93,9 @@ is read-only. It does not verify all members or authenticate archives.
 
 ## Acceptance
 
+The [validation record](validation/m10/package.txt) distinguishes the
+clean Windows Server runtime check from interactive Windows 11 trials.
+
 On a disposable, unlocked x64 Windows 11 desktop with no previous AnovaFiles
 installation, supply the actual distribution directory from the build.
 The verifier needs only Windows PowerShell 5.1 and the files in the
