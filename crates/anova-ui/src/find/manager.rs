@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use anova_core::{TaskId, TaskState};
 use anova_fs::index::{self, Action, Event, Service, Snapshot};
 use gpui::px;
@@ -22,7 +23,7 @@ impl Manager {
     pub fn start(w: &mut Window, cx: &mut Context<Shell>) -> (Self, SearchLane) {
         let mut manager = Manager::default();
         let spawn = index::location()
-            .ok_or_else(|| io::Error::other("No local data directory"))
+            .ok_or_else(|| io::Error::other(tr("No local data directory")))
             .and_then(Service::spawn);
         let lane = match spawn {
             Ok((service, provider, events)) => {
@@ -48,9 +49,14 @@ impl Manager {
         (manager, lane)
     }
     fn progress(&self) -> String {
-        format!(
+        ui_format!(
             "{} · {} files · {} folders",
-            if self.paused { "Paused" } else { "Indexing" },
+            "{} · {} 个文件 · {} 个文件夹",
+            if self.paused {
+                tr("Paused")
+            } else {
+                tr("Indexing")
+            },
             self.files,
             self.dirs
         )
@@ -64,10 +70,13 @@ impl Shell {
                 m.snapshot = snapshot;
                 for pane in &mut self.workspace.tabs[self.workspace.active].panes {
                     if let Some(r) = &mut pane.results
-                        && r.status.contains("SQLite")
-                        && !r.status.contains("Stale")
+                        && std::mem::take(&mut r.indexed)
                     {
-                        r.status = format!("Stale · rerun search · {}", r.status)
+                        r.status = ui_format!(
+                            "Stale · rerun search · {}",
+                            "结果可能已过期，请重新搜索 · {}",
+                            r.status
+                        )
                     }
                 }
             }
@@ -80,7 +89,12 @@ impl Shell {
                 if let Some(worker) = &mut self.writes.worker {
                     match worker.begin_tool("Index") {
                         Ok(id) => m.task = Some(id),
-                        Err(e) => m.snapshot.message = format!("Task history unavailable · {e}"),
+                        Err(e) => {
+                            m.snapshot.message = ui_format!(
+                                "Task history unavailable · {e}",
+                                "任务历史记录不可用 · {e}"
+                            )
+                        }
                     }
                 }
             }
@@ -161,7 +175,7 @@ impl Shell {
             "Add folder" => match path {
                 Some(p) => Action::Add(p),
                 None => {
-                    m.snapshot.message = "Choose a folder or enter an absolute root".into();
+                    m.snapshot.message = tr("Choose a folder or enter an absolute root").into();
                     return;
                 }
             },
@@ -185,7 +199,7 @@ impl Shell {
             _ => return,
         };
         m.snapshot.message = match service.submit(action) {
-            Ok(()) => "Pending…".into(),
+            Ok(()) => tr("Pending…").into(),
             Err(e) => e.to_string(),
         }
     }
@@ -249,13 +263,12 @@ impl Shell {
             .child(
                 row()
                     .child(div().flex_1().truncate().child(
-                        "Saves paths, names and metadata locally. Add the Root field or current folder.",
+                        tr("Saves paths, names and metadata locally. Add the Root field or current folder."),
                     ))
                     .child(self.index_control("Add folder", 0, t, cx))
                     .child(self.index_control("Clear index", 0, t, cx)),
             )
-            .child(div().truncate().text_color(t.muted).child(format!(
-                "Indexed roots · {}   |   {:.2} MiB   |   {}",
+            .child(div().truncate().text_color(t.muted).child(ui_format!("Indexed roots · {}   |   {:.2} MiB   |   {}", "索引根目录 · {} 个   |   {:.2} MiB   |   {}",
                 snap.roots.len(),
                 snap.bytes as f64 / 1048576.,
                 snap.path.display()
@@ -266,20 +279,22 @@ impl Shell {
                 div()
                     .truncate()
                     .text_color(t.error)
-                    .child(snap.message.clone()),
+                    .child(tr(&snap.message).to_owned()),
             )
         }
         if let Some((action, id)) = m.confirm {
+            let action = tr(action);
             let target = snap
                 .roots
                 .iter()
                 .find(|r| r.id == id)
                 .map(|r| r.path.display().to_string())
-                .unwrap_or_else(|| "all folders".into());
+                .unwrap_or_else(|| tr("all folders").into());
             panel = panel.child(
                 row()
-                    .child(div().flex_1().truncate().child(format!(
-                        "{action} · {target}? Files on disk stay unchanged."
+                    .child(div().flex_1().truncate().child(ui_format!(
+                        "{action} · {target}? Files on disk stay unchanged.",
+                        "确定要{action}（{target}）吗？磁盘上的文件将保持不变。"
                     )))
                     .child(self.index_control("Confirm", id, t, cx))
                     .child(self.index_control("Dismiss", id, t, cx)),
@@ -295,7 +310,7 @@ impl Shell {
                         .format("%Y-%m-%d %H:%M:%S")
                         .to_string()
                 })
-                .unwrap_or_else(|| "never".into());
+                .unwrap_or_else(|| tr("never").into());
             let mut controls = row().child(
                 div()
                     .flex_1()
@@ -319,16 +334,19 @@ impl Shell {
                 div()
                     .id(("root", r.id as u64))
                     .child(controls)
-                    .child(div().truncate().text_color(t.muted).child(format!(
+                    .child(div().truncate().text_color(t.muted).child(ui_format!(
                         "{} · {} files · {} folders · Last sync {synced}",
-                        r.state, r.files, r.dirs
+                        "{} · {} 个文件 · {} 个文件夹 · 上次同步 {synced}",
+                        tr(&r.state),
+                        r.files,
+                        r.dirs
                     )))
                     .when(!r.diagnostic.is_empty(), |d| {
                         d.child(
                             div()
                                 .truncate()
                                 .text_color(t.error)
-                                .child(r.diagnostic.clone()),
+                                .child(tr(&r.diagnostic).to_owned()),
                         )
                     }),
             );

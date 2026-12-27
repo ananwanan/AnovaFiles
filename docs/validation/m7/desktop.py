@@ -36,7 +36,9 @@ with tempfile.TemporaryDirectory(prefix="anova-m7-") as temp:
     session.parent.mkdir()
     pane = dict(paths=[list(map(ord,str(folder)))],cursor=0,column=0,descending=False,hidden=False,query="")
     session.write_text(json.dumps(dict(version=1,light=False,active=0,tabs=[dict(side=0,ratio=.5,panes=[pane])])))
-    app = subprocess.Popen(["target/release/anova-app.exe"],env=dict(os.environ,LOCALAPPDATA=temp))
+    app = subprocess.Popen(["target/release/anova-app.exe"],
+                           env=dict(os.environ, LOCALAPPDATA=temp,
+                                    ANOVA_DATA_DIR=str(session.parent), ANOVA_LANG="en"))
     proc = psutil.Process(app.pid)
     samples = []
     def sample():

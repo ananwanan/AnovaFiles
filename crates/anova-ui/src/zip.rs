@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod dialog;
 mod view;
 use crate::{Shell, Tokens, chrome::button};
@@ -26,6 +27,7 @@ pub struct Browser {
     path: PathBuf,
     generation: Arc<()>,
     snapshot: Option<Arc<Snapshot>>,
+    loading: bool,
     message: String,
     history: Vec<usize>,
     at: usize,
@@ -70,30 +72,39 @@ impl Browser {
         self.message = match error {
             ProbeError::PasswordRequired => {
                 self.prompt = Some(Prompt::Unlock);
-                "This archive requires a password.".into()
+                tr("This archive requires a password.").into()
             }
             ProbeError::WrongPassword => {
                 self.prompt = Some(Prompt::Unlock);
-                "Check the password or encrypted data. Try again.".into()
+                tr("Check the password or encrypted data. Try again.").into()
             }
             ProbeError::MissingVolume(part) => {
                 self.prompt = Some(Prompt::Volume);
-                format!("Missing part · {}", part.display())
+                ui_format!("Missing part · {}", "缺少分卷 · {}", part.display())
             }
-            ProbeError::Cancelled => "Cancelled".into(),
+            ProbeError::Cancelled => tr("Cancelled").into(),
             ProbeError::SourceChanged => {
-                "Archive or search result changed. Reopen from the folder.".into()
+                tr("Archive or search result changed. Reopen from the folder.").into()
             }
             ProbeError::Invalid(_) if submitted_password => {
                 self.prompt = Some(Prompt::Unlock);
-                "Could not unlock. Check the password and archive integrity.".into()
+                tr("Could not unlock. Check the password and archive integrity.").into()
             }
-            ProbeError::Invalid(reason) => format!("Invalid or damaged archive · {reason}"),
-            ProbeError::Truncated => "Archive truncated or a volume is missing.".into(),
-            ProbeError::Unsupported(reason) => format!("Unsupported archive feature · {reason}"),
-            ProbeError::Limit(reason) => format!("Archive exceeds limits · {reason}"),
+            ProbeError::Invalid(reason) => ui_format!(
+                "Invalid or damaged archive · {reason}",
+                "压缩包无效或已损坏 · {reason}"
+            ),
+            ProbeError::Truncated => tr("Archive truncated or a volume is missing.").into(),
+            ProbeError::Unsupported(reason) => ui_format!(
+                "Unsupported archive feature · {reason}",
+                "不支持此压缩包功能 · {reason}"
+            ),
+            ProbeError::Limit(reason) => ui_format!(
+                "Archive exceeds limits · {reason}",
+                "压缩包超出限制 · {reason}"
+            ),
             ProbeError::Read(e) | ProbeError::SourceUnavailable(e) => {
-                format!("Cannot read archive · {e}")
+                ui_format!("Cannot read archive · {e}", "无法读取压缩包 · {e}")
             }
         };
         if self.prompt.is_none() && self.active {
@@ -106,7 +117,7 @@ impl Browser {
             Some(Format::SevenZip) => "7z",
             Some(Format::Rar4) => "RAR4",
             Some(Format::Rar5) => "RAR5",
-            None => "Archive",
+            None => tr("Archive"),
         }
     }
     fn clear_filter(&mut self) {
@@ -285,9 +296,12 @@ impl Shell {
                     .update(cx, |s, cx| {
                         if owner.ptr_eq(&Arc::downgrade(&s.zip.generation))
                             && s.zip.snapshot.is_none()
-                            && s.zip.message.starts_with("Reading")
+                            && s.zip.loading
                         {
-                            s.zip.message = format!("Reading archive · indexing {done} of {total}");
+                            s.zip.message = ui_format!(
+                                "Reading archive · indexing {done} of {total}",
+                                "正在读取压缩包 · 已索引 {done}/{total}"
+                            );
                             cx.notify();
                         }
                     })
@@ -303,7 +317,8 @@ impl Shell {
             path: path.clone(),
             hit: hit.clone(),
             generation,
-            message: "Reading archive directory…".into(),
+            loading: true,
+            message: tr("Reading archive directory…").into(),
             history: vec![0],
             grid: self.options.grid,
             ..Default::default()
@@ -373,6 +388,7 @@ impl Shell {
                                 .find(|p| weak.ptr_eq(&Arc::downgrade(&p.zip.generation)))
                             {
                                 let z = &mut p.zip;
+                                z.loading = false;
                                 match result {
                                     Ok(data) => {
                                         z.snapshot = Some(data);

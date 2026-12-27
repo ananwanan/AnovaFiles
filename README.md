@@ -25,6 +25,16 @@ and any recorded stage before dismissing a notice. **Alt+Shift+R** requests
 acknowledgement and a second press confirms it. Dismissal never replays a
 write or removes a file. See [recovery](docs/RECOVERY.md) for remedies.
 
+## Interface language
+
+AnovaFiles starts in Simplified Chinese on Windows systems with Chinese
+as the user's display language. Other display languages default to English.
+To override this choice for a launch, set `$env:ANOVA_LANG='zh-CN'` or
+`$env:ANOVA_LANG='en'` in PowerShell before starting the app. Remove the
+override with `Remove-Item Env:ANOVA_LANG`. Windows Shell menus, extension
+commands and system diagnostics follow their providers' language settings.
+Some technical details from workers remain in English.
+
 ## Batch Rename
 
 Select siblings in one local folder. Press **F2** with multiple items or

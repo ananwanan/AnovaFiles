@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use anova_core::{FileEntry, LoadState, Location, Navigation, SortColumn};
@@ -71,7 +72,7 @@ impl crate::Pane {
                     .to_string_lossy()
                     .into_owned()
             })
-            .unwrap_or_else(|| "Local Files".into());
+            .unwrap_or_else(|| tr("Local Files").into());
         div()
             .id(("file-browser", id.0 as usize))
             .on_drop(cx.listener(move |s, drag: &crate::commands::Drag, w, cx| {
@@ -158,7 +159,7 @@ impl crate::Pane {
                             .text_size(Tokens::HEADING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(if self.results.is_some() {
-                                "Search results".into()
+                                tr("Search results").into()
                             } else {
                                 heading
                             }),
@@ -213,7 +214,7 @@ impl crate::Pane {
                         table.child(
                             columns(
                                 compact,
-                                self.results.as_ref().map(|_| "Location".to_string()),
+                                self.results.as_ref().map(|_| tr("Location").to_string()),
                                 self.sort_button(SortColumn::Name, "name", "Name", t, cx),
                                 self.sort_button(
                                     SortColumn::Modified,
@@ -241,7 +242,7 @@ impl crate::Pane {
                                 .items_center()
                                 .justify_center()
                                 .text_color(t.muted)
-                                .child(self.empty_message()),
+                                .child(tr(self.empty_message())),
                         )
                     })
                     .when(count > 0, |table| {
@@ -393,7 +394,7 @@ impl crate::Pane {
                     .child(div().text_color(t.accent).child(visual))
                     .child(label),
                 date,
-                entry.kind.label(),
+                tr(entry.kind.label()),
                 size,
             )
         };
@@ -593,13 +594,16 @@ impl Shell {
 
     pub(crate) fn status(&self, t: Tokens) -> impl IntoElement {
         let state = match &self.load {
-            LoadState::Loading => Some(("Loading directory…".into(), false)),
+            LoadState::Loading => Some((tr("Loading directory…").into(), false)),
             LoadState::Partial { count, detail } => Some((
-                format!("{count} entries could not be read · {detail}"),
+                ui_format!(
+                    "{count} entries could not be read · {detail}",
+                    "无法读取 {count} 个项目 · {detail}"
+                ),
                 true,
             )),
             LoadState::Failed(error) => Some((error.clone(), true)),
-            _ if self.projecting => Some(("Updating view…".into(), false)),
+            _ if self.projecting => Some((tr("Updating view…").into(), false)),
             _ => self.places_notice.clone().map(|text| (text, true)),
         };
         let state = self
@@ -608,9 +612,9 @@ impl Shell {
             .map(|text| (text, true))
             .or(state);
         let sizes = if self.view.sized_files == 0 && self.view.files > 0 {
-            "Size unavailable".into()
+            tr("Size unavailable").into()
         } else if self.view.sized_files < self.view.files {
-            format!("{} known", format_size(self.view.bytes))
+            ui_format!("{} known", "已知大小 {}", format_size(self.view.bytes))
         } else {
             format_size(self.view.bytes)
         };
@@ -626,12 +630,17 @@ impl Shell {
             .border_color(t.border)
             .text_size(Tokens::SMALL)
             .text_color(t.muted)
-            .child(format!(
+            .child(ui_format!(
                 "{} items · {} files",
+                "{} 个项目 · {} 个文件",
                 self.view.entries.len(),
                 self.view.files
             ))
-            .child(format!("{} selected", self.selection.count()))
+            .child(ui_format!(
+                "{} selected",
+                "已选择 {} 项",
+                self.selection.count()
+            ))
             .child(sizes)
             .child(
                 div()

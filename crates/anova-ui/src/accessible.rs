@@ -1,4 +1,4 @@
-use crate::Shell;
+use crate::{Shell, i18n::tr};
 use anova_fs::accessibility::{Bridge, FILES_ID, Region, Role};
 use gpui::{Context, Focusable, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -33,37 +33,44 @@ impl Shell {
             });
         };
         if let Some((name, hint)) = self.dialog_description() {
-            let status = self
-                .writes
-                .prompt_choice
-                .map_or_else(|| hint.to_owned(), |label| format!("{label}. {hint}"));
-            region(10, Role::Dialog, name, status, true);
+            let hint = tr(hint);
+            let status = self.writes.prompt_choice.map_or_else(
+                || hint.to_owned(),
+                |label| ui_format!("{}. {hint}", "{}。{hint}", tr(label)),
+            );
+            region(10, Role::Dialog, tr(name), status, true);
         } else if let Some((name, hint)) = self.archive.description() {
-            region(11, Role::Dialog, name, hint, true);
+            region(11, Role::Dialog, tr(name), hint, true);
         } else if self.tools.active {
             region(
                 12,
                 Role::Group,
-                "File tools",
-                "Tab to move through commands. Escape to return.".into(),
+                tr("File tools"),
+                tr("Tab to move through commands. Escape to return.").into(),
                 true,
             );
         } else if self.batch.active() {
             region(
                 13,
                 Role::Group,
-                "Batch rename",
-                "Control+Enter to apply. Escape to cancel.".into(),
+                tr("Batch rename"),
+                tr("Control+Enter to apply. Escape to cancel.").into(),
                 true,
             );
         } else if self.zip.active {
-            region(14, Role::List, "Archive contents", self.zip.title(), true);
+            region(
+                14,
+                Role::List,
+                tr("Archive contents"),
+                self.zip.title(),
+                true,
+            );
         } else {
             let tab = self.workspace.current();
             region(
                 1,
                 Role::Edit,
-                "Address",
+                tr("Address"),
                 self.address.read(cx).value().to_string(),
                 self.address.read(cx).focus_handle(cx).is_focused(w),
             );
@@ -71,7 +78,7 @@ impl Shell {
                 region(
                     2,
                     Role::Edit,
-                    "Filter",
+                    tr("Filter"),
                     self.search.read(cx).value().to_string(),
                     self.search.read(cx).focus_handle(cx).is_focused(w),
                 );
@@ -95,7 +102,7 @@ impl Shell {
                     region(
                         20 + i as i32,
                         Role::Edit,
-                        label,
+                        tr(label),
                         field.read(cx).value().to_string(),
                         field.read(cx).focus_handle(cx).is_focused(w),
                     );
@@ -110,19 +117,20 @@ impl Shell {
                 .and_then(|i| self.view.entries.get(i))
                 .map(|e| e.name.to_string_lossy())
                 .unwrap_or_default();
-            let status = format!(
+            let status = ui_format!(
                 "{} items, {} selected. {}",
+                "{} 个项目，已选中 {} 项。{}",
                 self.view.entries.len(),
                 self.selection.count(),
                 if self.enumerating {
-                    "Loading"
+                    tr("Loading")
                 } else if self.projecting {
-                    "Updating"
+                    tr("Updating")
                 } else {
                     ""
                 }
             );
-            let title = if self.results.is_some() {
+            let title = tr(if self.results.is_some() {
                 "Search results"
             } else if tab.panes.len() == 1 {
                 "Files"
@@ -130,11 +138,11 @@ impl Shell {
                 "Left files"
             } else {
                 "Right files"
-            };
+            });
             let name = if selected.is_empty() {
                 title.to_owned()
             } else {
-                format!("{title}, {selected}")
+                ui_format!("{title}, {selected}", "{title}，{selected}")
             };
             let files_focused = self.files_focus.is_focused(w);
             region(
@@ -166,7 +174,7 @@ impl Shell {
                         selected,
                     },
                     &row.name.to_string_lossy(),
-                    if selected { "Selected" } else { "Not selected" }.into(),
+                    tr(if selected { "Selected" } else { "Not selected" }).into(),
                     files_focused && cursor == Some(i),
                 );
             }
@@ -174,11 +182,11 @@ impl Shell {
                 region(
                     4,
                     Role::Document,
-                    if self.preview.quick {
+                    tr(if self.preview.quick {
                         "Quick Look"
                     } else {
                         "Preview"
-                    },
+                    }),
                     selected.to_string(),
                     self.preview.focus.is_focused(w),
                 );
@@ -187,7 +195,7 @@ impl Shell {
                 region(
                     5,
                     Role::Status,
-                    "Tasks and recovery",
+                    tr("Tasks and recovery"),
                     self.task_description(),
                     false,
                 );

@@ -8,6 +8,21 @@ Native GPU-rendered desktop UI; responsive interactions even under slow I/O; loc
 
 Use a compact Zed-inspired design, dark and light themes, restrained borders and semantic design tokens. The shell consists of a title bar, tab strip, navigation controls (back, forward, up, refresh), editable breadcrumb/address field, search field, command toolbar, sidebar (Home, pinned folders, drives, network), central browser and status bar. Details view includes Name, Modified, Type, Size. Future layouts: icon grid with thumbnails and optional preview panel. Support resize, DPI, keyboard focus, accessible names, meaningful empty/loading/error states and localized strings. Do not simulate real capabilities in production.
 
+### Interface language
+
+At startup the Windows adapter reports whether the user's display language
+is Chinese. The UI selects Simplified Chinese or English once per process,
+honors the optional ANOVA_LANG override and sets the GPUI component locale.
+The UI catalog translates labels at display time. Command dispatch, session
+data, native paths, template tokens and clipboard data retain their original
+values. Archive progress uses a loading flag and search invalidation tracks
+indexed results separately from translated status text.
+
+The same catalog supplies button hints, recovery actions and UI Automation
+names. Recovery details in the clipboard and the journal retain the worker's
+original text. On screen only the fixed label before each path is translated.
+The Shell and its extensions control their own menu text.
+
 ## Workspace boundaries
 
 The executable opens the native window and composes the GPUI shell. The UI

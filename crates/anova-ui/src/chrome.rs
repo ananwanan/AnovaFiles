@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use anova_core::Navigation;
 use gpui::{Context, Div, Stateful, div, prelude::*, px};
 use gpui_component::{Sizable, input::Input, scroll::ScrollableElement};
@@ -144,7 +145,7 @@ impl Shell {
                         None,
                         icon,
                     )))
-                    .child(bookmark.label.clone())
+                    .child(tr(&bookmark.label).to_owned())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.navigate(Navigation::Open(location.clone()), cx);
                         this.files_focus.focus(window);
@@ -234,8 +235,8 @@ pub(crate) fn button(id: &'static str, label: &'static str, t: Tokens) -> Statef
         .cursor_pointer()
         .hover(|style| style.bg(t.hover))
         .active(|style| style.bg(t.selection).text_color(t.accent))
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint).build(w, cx))
-        .child(label)
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tr(hint)).build(w, cx))
+        .child(tr(label))
 }
 
 fn disabled(label: &'static str, t: Tokens) -> Div {
@@ -246,7 +247,7 @@ fn disabled(label: &'static str, t: Tokens) -> Div {
         .px(Tokens::GAP)
         .text_color(t.disabled)
         .cursor_not_allowed()
-        .child(label)
+        .child(tr(label))
 }
 
 fn section_label(label: &'static str, t: Tokens) -> Div {
@@ -255,5 +256,5 @@ fn section_label(label: &'static str, t: Tokens) -> Div {
         .mb(px(6.0))
         .text_size(Tokens::SMALL)
         .text_color(t.muted)
-        .child(label)
+        .child(tr(label))
 }

@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{Shell, Tokens, chrome::button};
 use anova_core::*;
 use anova_fs::{Cancel, Conflict, Message, Operations, TaskEvent};
@@ -62,7 +63,7 @@ pub struct Writes {
 }
 impl Writes {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Name")));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
                 && matches!(this.writes.prompt, Some(Prompt::Name(..)))
@@ -98,7 +99,10 @@ impl Writes {
                                     Ok((board, dest)) =>
                                         s.submit("Drop", FileOperation::Paste(board, dest), cx),
                                     Err(e) => {
-                                        s.writes.notice = format!("Rejected file drop: {e}");
+                                        s.writes.notice = ui_format!(
+                                            "Rejected file drop: {e}",
+                                            "无法接收拖放的文件：{e}"
+                                        );
                                         cx.notify()
                                     }
                                 })),
@@ -109,7 +113,12 @@ impl Writes {
                         }
                     })
                     .detach(),
-                Err(e) => notice = format!("Drop unavailable: {e}. Use Paste."),
+                Err(e) => {
+                    notice = ui_format!(
+                        "Drop unavailable: {e}. Use Paste.",
+                        "无法拖放：{e}。请使用粘贴。"
+                    )
+                }
             }
         }
         let worker = match Operations::with_owner(owner) {
@@ -207,7 +216,7 @@ fn progress(p: &TaskProgress, running: bool) -> String {
     let eta = p
         .eta()
         .filter(|_| running)
-        .map(|v| format!(" | ETA {v:.0}s"))
+        .map(|v| ui_format!(" | ETA {v:.0}s", " | 预计剩余 {v:.0} 秒"))
         .unwrap_or_default();
     let name = p
         .current
@@ -216,12 +225,13 @@ fn progress(p: &TaskProgress, running: bool) -> String {
         .unwrap_or_default()
         .to_string_lossy();
     let recovery = if p.restored > 0 {
-        format!(" | {} restored", p.restored)
+        ui_format!(" | {} restored", " | 已恢复 {} 项", p.restored)
     } else {
         String::new()
     };
-    format!(
+    ui_format!(
         "{}/{} | {} OK | {} skipped | {} failed{recovery} | {percent}{rate}{eta} | {:.1}s {name}",
+        "{}/{} | 成功 {} 项 | 跳过 {} 项 | 失败 {} 项{recovery} | {percent}{rate}{eta} | {:.1} 秒 {name}",
         p.items,
         p.total,
         p.succeeded(),
@@ -237,13 +247,13 @@ impl Shell {
         }
         #[cfg(windows)]
         if self.cancel_index_on_close() {
-            self.writes.notice = "Cancelling index. Close again after completion.".into();
+            self.writes.notice = tr("Cancelling index. Close again after completion.").into();
             cx.notify();
             return false;
         }
         #[cfg(windows)]
         if self.tools.stop_for_close() {
-            self.writes.notice = "Cancelling tools. Close again after completion.".into();
+            self.writes.notice = tr("Cancelling tools. Close again after completion.").into();
             cx.notify();
             return false;
         }
@@ -256,7 +266,7 @@ impl Shell {
         for (_, _, token, _) in &self.writes.pending {
             token.request()
         }
-        self.writes.notice = "Cancelling tasks. Close again after completion.".into();
+        self.writes.notice = tr("Cancelling tasks. Close again after completion.").into();
         cx.notify();
         false
     }
@@ -284,8 +294,9 @@ impl Shell {
 
     pub(super) fn task_description(&self) -> String {
         let w = &self.writes;
-        format!(
+        ui_format!(
             "{} pending, {} recovery records. {}",
+            "{} 项待处理，{} 条恢复记录。{}",
             w.pending.len(),
             w.recovery.pending,
             w.notice
@@ -306,17 +317,17 @@ impl Shell {
             .writes
             .worker
             .as_mut()
-            .ok_or_else(|| std::io::Error::other("Worker unavailable"))
+            .ok_or_else(|| std::io::Error::other(tr("Worker unavailable")))
             .and_then(|w| w.submit(op))
         {
             Ok((id, cancel)) => {
                 if self.writes.pending.is_empty() {
-                    self.writes.notice = "Pending".into()
+                    self.writes.notice = tr("Pending").into()
                 }
                 let pane = self.id;
                 self.writes.pending.push_back((id, label, cancel, pane))
             }
-            Err(e) => self.writes.notice = e.to_string(),
+            Err(e) => self.writes.notice = tr(&e.to_string()).to_owned(),
         }
         cx.notify()
     }
@@ -335,9 +346,9 @@ impl Shell {
             Message::Progress(p) => {
                 self.writes.snapshots.insert(id, p.clone());
                 self.writes.notice = if p.total == 0 {
-                    "Running…".into()
+                    tr("Running…").into()
                 } else {
-                    format!("Running · {}", progress(&p, true))
+                    ui_format!("Running · {}", "正在运行 · {}", progress(&p, true))
                 }
             }
             Message::Conflict(c) => {
@@ -347,7 +358,7 @@ impl Shell {
                 }
                 self.writes.prompt = None;
                 self.writes.prompt_choice = None;
-                self.writes.notice = "Waiting for a conflict decision".into();
+                self.writes.notice = tr("Waiting for a conflict decision").into();
                 self.writes.conflict_id = Some(id);
                 self.writes.conflict = Some(c);
                 self.writes.all = false;
@@ -367,14 +378,18 @@ impl Shell {
                 if self.writes.selected == Some(id) {
                     self.writes.selected = None;
                 }
+                let title = tr(label);
                 for e in r.errors.iter().take(8) {
-                    self.writes
-                        .details
-                        .push_front(format!("#{} {label} | {e}", id.0))
+                    self.writes.details.push_front(format!(
+                        "#{} {title} | {}",
+                        id.0,
+                        crate::i18n::file_error(e)
+                    ))
                 }
                 for path in r.skipped_paths.iter().take(4) {
-                    self.writes.details.push_front(format!(
+                    self.writes.details.push_front(ui_format!(
                         "#{} Skipped | {}",
+                        "#{} 已跳过 | {}",
                         id.0,
                         path.display()
                     ))
@@ -387,15 +402,19 @@ impl Shell {
                     self.files_focus.focus(window)
                 }
                 self.writes.notice = format!(
-                    "{label} · {:?} · {}",
-                    r.state,
+                    "{title} · {} · {}",
+                    tr(&format!("{:?}", r.state)),
                     r.errors
                         .first()
-                        .map(|e| format!(
-                            "{} errors · {} changes · {e}",
-                            r.errors.len(),
-                            r.effects.len()
-                        ))
+                        .map(|e| {
+                            let e = crate::i18n::file_error(e);
+                            ui_format!(
+                                "{} errors · {} changes · {e}",
+                                "{} 个错误 · {} 项更改 · {e}",
+                                r.errors.len(),
+                                r.effects.len()
+                            )
+                        })
                         .unwrap_or_else(|| progress(&r.progress, false))
                 );
                 if label == "Test archive" {
@@ -406,12 +425,11 @@ impl Shell {
                         .filter(|e| e.source.kind() == std::io::ErrorKind::Unsupported)
                         .count();
                     let status = if r.state == TaskState::Completed {
-                        "Complete"
+                        tr("Complete")
                     } else {
-                        "Incomplete"
+                        tr("Incomplete")
                     };
-                    self.writes.details.push_front(format!(
-                        "#{} {status} · {} verified · {} failed · {} unsupported · {} skipped · {} unchecked",
+                    self.writes.details.push_front(ui_format!("#{} {status} · {} verified · {} failed · {} unsupported · {} skipped · {} unchecked", "#{} {status} · 已验证 {} 项 · 失败 {} 项 · 不支持 {} 项 · 跳过 {} 项 · 未检查 {} 项",
                         id.0, p.succeeded(), p.failed.saturating_sub(unsupported), unsupported,
                         p.skipped, p.total.saturating_sub(p.items)
                     ));
@@ -530,7 +548,8 @@ impl Shell {
                             (p.id, p.generation) == origin && !p.zip.active && p.pending.is_none()
                         }) {
                             if matches!(result, Ok(Ok(MenuOutcome::Changed))) {
-                                this.writes.notice = "Selection changed. Command cancelled.".into();
+                                this.writes.notice =
+                                    tr("Selection changed. Command cancelled.").into();
                             }
                             this.open(side, Navigation::Refresh, cx);
                         }
@@ -543,7 +562,7 @@ impl Shell {
                         Ok(Ok(MenuOutcome::Dismissed)) => {}
                         Ok(Ok(MenuOutcome::ConfirmRecycle)) => {
                             if this.pending.is_some() || this.source.is_none() {
-                                this.writes.notice = "Wait for the folder to load".into();
+                                this.writes.notice = tr("Wait for the folder to load").into();
                                 cx.notify();
                                 return;
                             }
@@ -664,12 +683,12 @@ impl Shell {
             #[cfg(windows)]
             "Tools" if self.pending.is_none() && self.history.current().is_some_and(|p|matches!(p.0.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_))))=>self.tool(label,window,cx),
             #[cfg(windows)]
-            "Tools" => self.writes.notice="Wait for a local drive folder to load".into(),
+            "Tools" => self.writes.notice=tr("Wait for a local drive folder to load").into(),
             "Batch Rename" if self.selection.count() == 0 => {
-                self.writes.notice = "Select files or folders first".into()
+                self.writes.notice = tr("Select files or folders first").into()
             }
             "Batch Rename" if self.pending.is_some() || self.source.is_none() => {
-                self.writes.notice = "Wait for the folder to load".into()
+                self.writes.notice = tr("Wait for the folder to load").into()
             }
             "Batch Rename" => self.batch.open(
                 self.selection.snapshot().checked(self.results.is_some()),
@@ -683,12 +702,12 @@ impl Shell {
                     .iter()
                     .any(|j| matches!(j.1, "Batch Rename" | "Undo batch"))
                 {
-                    self.writes.notice = "Wait for the current rename to finish".into();
+                    self.writes.notice = tr("Wait for the current rename to finish").into();
                 } else if let Some(plan) = self.batch.undo.clone() {
                     self.writes.center = true;
                     self.submit(label, FileOperation::BatchRename(plan), cx)
                 } else {
-                    self.writes.notice = "No batch rename to undo in this session".into();
+                    self.writes.notice = tr("No batch rename to undo in this session").into();
                 }
             }
             "Tasks" => {
@@ -706,7 +725,7 @@ impl Shell {
             "Cancel task" => {
                 if let Some((_, _, c, _)) = self.writes.pending.front() {
                     c.request();
-                    self.writes.notice = "Cancelling…".into()
+                    self.writes.notice = tr("Cancelling…").into()
                 }
             }
             "Cancel" => {}
@@ -730,7 +749,7 @@ impl Shell {
                     .take(257)
                     .any(|entry| entry.kind.is_directory())
                 {
-                    self.writes.notice = "ZIP operations require regular files".into();
+                    self.writes.notice = tr("ZIP operations require regular files").into();
                 } else if self.pending.is_some()
                     || self.results.is_some()
                     || self.source.is_none()
@@ -739,7 +758,7 @@ impl Shell {
                     || (label == "Extract ZIP" && self.selection.count() != 1)
                 {
                     self.writes.notice =
-                        "Select one ZIP to extract or 1-256 files to pack in a loaded folder"
+                        tr("Select one ZIP to extract or 1-256 files to pack in a loaded folder")
                             .into();
                 } else {
                     let snap = self.selection.snapshot();
@@ -758,7 +777,7 @@ impl Shell {
                 if self.pending.is_some()
                     || (self.source.is_none() && self.selection.count() > 0) =>
             {
-                self.writes.notice = "Wait for the folder to load".into()
+                self.writes.notice = tr("Wait for the folder to load").into()
             }
             "Paste" => {
                 if self
@@ -767,7 +786,7 @@ impl Shell {
                     .iter()
                     .any(|j| matches!(j.1, "Cut" | "Copy" | "Paste"))
                 {
-                    self.writes.notice = "Wait for clipboard task".into()
+                    self.writes.notice = tr("Wait for clipboard task").into()
                 } else if let Some(l) = self.history.current() {
                     self.submit(
                         label,
@@ -775,7 +794,7 @@ impl Shell {
                         cx,
                     )
                 } else {
-                    self.writes.notice = "Clipboard empty".into()
+                    self.writes.notice = tr("Clipboard empty").into()
                 }
             }
             "New" | "Rename" => {
@@ -783,7 +802,7 @@ impl Shell {
                 let mut name = String::new();
                 if label == "Rename" {
                     let Some(entry) = self.selection.single() else {
-                        self.writes.notice = "Select one item".into();
+                        self.writes.notice = tr("Select one item").into();
                         cx.notify();
                         return;
                     };
@@ -799,7 +818,7 @@ impl Shell {
                     input.focus(window, cx)
                 })
             }
-            _ if self.selection.count() == 0 => self.writes.notice = "Select files first".into(),
+            _ if self.selection.count() == 0 => self.writes.notice = tr("Select files first").into(),
             "Copy across" | "Move across" => {
                 let tab = self.workspace.current();
                 if let Some(other) = tab.panes.get(1 - tab.side)
@@ -825,7 +844,7 @@ impl Shell {
                         cx,
                     )
                 } else {
-                    self.writes.notice = "Choose two different, accessible folders first".into()
+                    self.writes.notice = tr("Choose two different, accessible folders first").into()
                 }
             }
             "Copy" | "Cut" => self.submit(
@@ -939,7 +958,7 @@ impl Shell {
                 "{}\n{}",
                 record.details, record.guidance
             )));
-            w.notice = "Copied recovery details".into();
+            w.notice = tr("Copied recovery details").into();
         } else if w.saving_review {
             return;
         } else if w.reviewing != Some(id) {
@@ -956,8 +975,10 @@ impl Shell {
                 let _ = shell.update(cx, |s, cx| {
                     s.writes.saving_review = false;
                     s.writes.notice = match result {
-                        Ok(()) => "Marked reviewed. No data files changed.".into(),
-                        Err(error) => format!("Review was not saved. {error}"),
+                        Ok(()) => tr("Marked reviewed. No data files changed.").into(),
+                        Err(error) => {
+                            ui_format!("Review was not saved. {error}", "未能保存检查状态。{error}")
+                        }
                     };
                     cx.notify();
                 });
@@ -981,7 +1002,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(Tokens::GAP)
-            .child("Tasks | Ctrl+J");
+            .child(tr("Tasks | Ctrl+J"));
         let mut list = div()
             .id("task-history")
             .overflow_y_scroll()
@@ -1010,9 +1031,11 @@ impl Shell {
                                 .flex_1()
                                 .truncate()
                                 .text_color(t.accent)
-                                .child(format!(
+                                .child(ui_format!(
                                     "Recovery • {} to review • {}",
-                                    w.recovery.pending, record.title
+                                    "恢复 • 待检查 {} 条 • {}",
+                                    w.recovery.pending,
+                                    tr(record.title)
                                 )),
                         )
                         .child(command_button("Copy details", t, cx))
@@ -1028,22 +1051,18 @@ impl Shell {
                             ))
                         }),
                 )
-                .child(if confirming {
+                .child(tr(if confirming {
                     "Dismiss this record only after checking the files. No data files will change."
                 } else {
                     record.guidance
-                });
+                }));
             for line in record.details.lines().skip(1) {
-                card = card.child(
-                    div()
-                        .truncate()
-                        .child(line.chars().take(180).collect::<String>()),
-                );
+                card = card.child(div().truncate().child(crate::i18n::recovery_line(line)));
             }
             list = list.child(card.child(
-                div().text_color(t.muted).text_size(Tokens::SMALL).child(
+                div().text_color(t.muted).text_size(Tokens::SMALL).child(tr(
                     "Alt+Shift+D copies details • Alt+Shift+R reviews • Ctrl+J closes Tasks",
-                ),
+                )),
             ));
         }
         #[cfg(windows)]
@@ -1094,8 +1113,9 @@ impl Shell {
                 && !self.zip.active
             {
                 head = head.child(command_button("Retry", t, cx)).child(
-                    div().flex_1().truncate().child(format!(
+                    div().flex_1().truncate().child(ui_format!(
                         "Copy {} -> {}",
+                        "复制 {} → {}",
                         spec.source.display(),
                         spec.parent.display()
                     )),
@@ -1109,9 +1129,10 @@ impl Shell {
                 .map(|p| progress(p, token.state() == TaskState::Running))
                 .unwrap_or_default();
             list = list.child(div().when(index == i, |d| d.bg(t.hover)).child(format!(
-                "#{} {label} | {:?} | {detail}",
+                "#{} {} | {} | {detail}",
                 id.0,
-                token.state()
+                tr(label),
+                tr(&format!("{:?}", token.state()))
             )))
         }
         for detail in &w.details {
@@ -1120,12 +1141,12 @@ impl Shell {
         if let Some(worker) = &w.worker {
             let (history, failed) = worker.history();
             list = list.child(if failed {
-                "History unavailable | clear to reset"
+                tr("History unavailable | clear to reset")
             } else {
-                "Recent tasks"
+                tr("Recent tasks")
             });
             for row in history {
-                list = list.child(div().child(row))
+                list = list.child(div().child(crate::i18n::history(&row)))
             }
         }
         Some(
@@ -1139,8 +1160,9 @@ impl Shell {
     pub fn task_panel(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let active = self.writes.pending.front();
         let notice = match active {
-            Some((id, _, token, _)) if token.state() == TaskState::Paused => format!(
+            Some((id, _, token, _)) if token.state() == TaskState::Paused => ui_format!(
                 "Paused | {}",
+                "已暂停 | {}",
                 self.writes
                     .snapshots
                     .get(id)
@@ -1148,7 +1170,7 @@ impl Shell {
                     .unwrap_or_default()
             ),
             Some((_, _, token, _)) if token.state() == TaskState::Cancelling => {
-                "Cancelling...".into()
+                tr("Cancelling...").into()
             }
             _ => self.writes.notice.clone(),
         };
@@ -1161,12 +1183,14 @@ impl Shell {
             .child(command_button("Tasks", t, cx))
             .when(
                 self.writes.recovery.first.is_some() || self.writes.recovery.error.is_some(),
-                |d| d.child(div().text_color(t.error).child("Recovery • Ctrl+J")),
+                |d| d.child(div().text_color(t.error).child(tr("Recovery • Ctrl+J"))),
             )
             .map(|d| d.h(Tokens::TOOL).flex_shrink_0())
             .when_some(active, |d, (id, label, _, _)| {
-                d.child(format!(
+                let label = tr(label);
+                d.child(ui_format!(
                     "#{} {label} · {} queued",
+                    "#{} {label} · 排队中 {} 项",
                     id.0,
                     self.writes.pending.len() - 1
                 ))
@@ -1264,23 +1288,24 @@ impl Shell {
             let describe = |item: &ConflictItem| {
                 let time: chrono::DateTime<chrono::Local> = item.modified.into();
                 let kind = if item.directory {
-                    "Folder".to_string()
+                    tr("Folder").to_string()
                 } else {
-                    format!("File · {} B", item.size)
+                    ui_format!("File · {} B", "文件 · {} B", item.size)
                 };
                 format!("{kind} · {}", time.format("%Y-%m-%d %H:%M:%S"))
             };
             card = card
-                .child(format!(
+                .child(ui_format!(
                     "Task #{} | Destination already exists",
+                    "任务 #{} | 目标已存在",
                     self.writes.conflict_id.map_or(0, |v| v.0)
                 ))
-                .child(format!("From  {}", c.source.display()))
+                .child(ui_format!("From  {}", "来源  {}", c.source.display()))
                 .child(describe(&c.details[0]))
-                .child(format!("To  {}", c.target.display()))
+                .child(ui_format!("To  {}", "目标  {}", c.target.display()))
                 .child(describe(&c.details[1]))
                 .when(c.details.iter().all(|i| i.directory), |d| {
-                    d.child("Replace merges these folders.")
+                    d.child(tr("Replace merges these folders."))
                 })
                 .child(command_button(
                     if self.writes.all {
@@ -1305,7 +1330,11 @@ impl Shell {
                 }
                 Prompt::Name(path, _) => {
                     card = card
-                        .child(if path.is_some() { "Rename" } else { "New item" })
+                        .child(if path.is_some() {
+                            tr("Rename")
+                        } else {
+                            tr("New item")
+                        })
                         .child(Input::new(&self.writes.input));
                     buttons = if path.is_some() {
                         &["Save", "Cancel"]
@@ -1317,11 +1346,15 @@ impl Shell {
                     let permanent = *mode == DeleteMode::PermanentConfirmed;
                     let noun = if *count == 1 { "item" } else { "items" };
                     let message = if permanent {
-                        format!(
-                            "Permanently delete {count} selected {noun} and all contents? This cannot be undone."
+                        ui_format!(
+                            "Permanently delete {count} selected {noun} and all contents? This cannot be undone.",
+                            "确定永久删除所选的 {count} 个项目及其全部内容吗？此操作无法撤销。"
                         )
                     } else {
-                        format!("Move {count} selected {noun} to the Recycle Bin?")
+                        ui_format!(
+                            "Move {count} selected {noun} to the Recycle Bin?",
+                            "确定将所选的 {count} 个项目移至回收站吗？"
+                        )
                     };
                     card = card.child(message);
                     buttons = if permanent {
@@ -1364,7 +1397,7 @@ impl gpui::Render for DragLabel {
             .bg(gpui::rgb(0x204265))
             .text_color(gpui::white())
             .p_2()
-            .child("Copy · Shift to move")
+            .child(tr("Copy · Shift to move"))
     }
 }
 impl Shell {
@@ -1452,7 +1485,7 @@ impl Shell {
                 shell.update(cx, |this, cx| {
                     this.writes.native_busy = false;
                     if !success {
-                        this.writes.notice = "Shell drag failed".into()
+                        this.writes.notice = tr("Shell drag failed").into()
                     }
                     cx.notify()
                 })

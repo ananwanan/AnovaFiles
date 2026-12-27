@@ -36,6 +36,9 @@ loading state, editable field values and contextual instructions. Edit, List,
 Document, Pane, Group and StatusBar roles distinguish navigation, results,
 preview, prompts, tools and task summaries. A modal replaces the background
 regions. The archive prompt does not publish a password.
+Region names, selection states and instructions follow the
+[interface language](../README.md#interface-language). Automation IDs,
+file names, paths and editable values stay the same across languages.
 
 Providers answer tree and focus queries using the snapshot. The bridge raises
 a focus event for a changed focused region on the foreground window when
@@ -60,6 +63,20 @@ keys. It verifies file contents and saves client-area PNGs for normal,
 maximized, compact, prompt and recovery layouts in `target/m10-desktop`.
 See [acceptance](milestones/M10-REPORT.md) for tested combinations and
 the distinct Narrator trial.
+
+For a single-scale check, run the following with the Release binary on
+an unlocked desktop. Each command uses a temporary profile. The menu test
+opens native popups on a background, folder and file in both languages and
+themes. It checks the selected rows after Escape without invoking a verb.
+The desktop trials check focus, modal actions, search, split panes and
+recovery acknowledgement. Optional lifecycle rounds use English toolbar
+coordinates.
+
+```powershell
+python -X utf8 -B -u docs/validation/m9.7/desktop.py --languages
+python -X utf8 -B -u docs/validation/m10/desktop.py --language en --out target/m10-en
+python -X utf8 -B -u docs/validation/m10/desktop.py --language zh-CN --out target/m10-zh
+```
 
 For the attended reader test run `python -B docs/validation/m10/reader.py`.
 Use Windows Narrator with the test window. Click Bravo.txt, move Down, then

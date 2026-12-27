@@ -46,7 +46,7 @@ def profile(folder, second=None):
 @contextmanager
 def launch(data):
     proc = subprocess.Popen(["target/release/anova-app.exe"],
-                            env=dict(os.environ, ANOVA_DATA_DIR=str(data)),
+                            env=dict(os.environ, ANOVA_DATA_DIR=str(data), ANOVA_LANG="en"),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def mine(hwnd):

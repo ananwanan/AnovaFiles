@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{Pane, Shell, Tokens, chrome::button};
 use anova_core::*;
 use gpui::{Context, MouseButton, Window, div, prelude::*, px};
@@ -155,7 +156,7 @@ impl Shell {
         match action {
             "AddTab" | "Duplicate" | "ReopenTab" => {
                 if n >= 100 {
-                    self.listing_notice = Some("100 tab limit reached".into());
+                    self.listing_notice = Some(tr("100 tab limit reached").into());
                     cx.notify();
                     return;
                 }
@@ -262,7 +263,7 @@ impl Shell {
                                     .to_string_lossy()
                                     .into_owned()
                             })
-                            .unwrap_or_else(|| "Local Files".into())
+                            .unwrap_or_else(|| tr("Local Files").into())
                     };
                     div()
                         .id(("tab", id.0 as usize))

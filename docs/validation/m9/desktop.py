@@ -105,7 +105,9 @@ with tempfile.TemporaryDirectory(prefix="anova-m9-") as tmp:
         (left / "one.txt").write_bytes(b"move me")
         tabs.append(dict(side=0, ratio=.5, panes=[pane(left), pane(right)]))
     session.write_text(json.dumps(dict(version=1, light=light, active=0, tabs=tabs)))
-    app = subprocess.Popen(["target/release/anova-app.exe"], env=dict(os.environ, LOCALAPPDATA=tmp))
+    app = subprocess.Popen(["target/release/anova-app.exe"],
+                           env=dict(os.environ, LOCALAPPDATA=tmp,
+                                    ANOVA_DATA_DIR=str(session.parent), ANOVA_LANG="en"))
     proc = psutil.Process(app.pid)
     handles = []
 

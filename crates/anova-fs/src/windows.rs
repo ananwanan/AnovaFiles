@@ -27,6 +27,13 @@ pub mod frame_trace;
 pub mod interaction;
 pub(crate) mod media;
 pub(crate) mod watch;
+/// Match the primary language of the current user's Windows display language.
+pub fn chinese_ui() -> bool {
+    // SAFETY: This takes no arguments and returns the user's LANGID by value.
+    let language = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+    u32::from(language & 0x03ff) == ::windows::Win32::System::SystemServices::LANG_CHINESE
+}
+
 pub fn bookmarks() -> Vec<Result<Bookmark, FilesystemError>> {
     let mut result: Vec<_> = [
         ("Home", FOLDERID_Profile),

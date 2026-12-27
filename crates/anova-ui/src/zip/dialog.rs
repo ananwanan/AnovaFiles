@@ -1,4 +1,5 @@
 use super::{Browser, Shell, Tokens, button};
+use crate::i18n::tr;
 use anova_core::{
     ArchiveGuard, ArchiveJob, Compression, FileEntry, FileOperation, SelectionSnapshot,
 };
@@ -55,7 +56,9 @@ pub(crate) struct Dialog {
 }
 
 fn password_field(w: &mut Window, cx: &mut Context<InputState>) -> InputState {
-    InputState::new(w, cx).masked(true).placeholder("Password")
+    InputState::new(w, cx)
+        .masked(true)
+        .placeholder(tr("Password"))
 }
 // The underlying masked editor still supports clipboard commands.
 fn secret_input(password: &Entity<InputState>) -> impl IntoElement + use<> {
@@ -118,18 +121,18 @@ impl Dialog {
         let message = if error.source.kind() == std::io::ErrorKind::StorageFull
             || matches!(error.source.raw_os_error(), Some(39 | 112))
         {
-            "Insufficient disk space. Check completed files and free space before trying again."
+            tr("Insufficient disk space. Check completed files and free space before trying again.")
                 .into()
         } else {
-            error.to_string()
+            crate::i18n::file_error(error)
         };
         self.show(Prompt::Message(message), Path::new(""), w, cx)
     }
     pub(crate) fn new(w: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let path = cx.new(|cx| InputState::new(w, cx).placeholder("Absolute path"));
+        let path = cx.new(|cx| InputState::new(w, cx).placeholder(tr("Absolute path")));
         let password = cx.new(|cx| password_field(w, cx));
         let volume =
-            cx.new(|cx| InputState::new(w, cx).placeholder("Split size in MiB · optional"));
+            cx.new(|cx| InputState::new(w, cx).placeholder(tr("Split size in MiB · optional")));
         for field in [&path, &password, &volume] {
             cx.subscribe_in(field, w, |s, _, e, w, cx| {
                 if matches!(e, InputEvent::PressEnter { .. }) && s.archive.active() {
@@ -160,16 +163,20 @@ impl Dialog {
         let prompt = self.prompt.as_ref()?;
         let (title, action) = prompt.labels();
         let hint = match prompt {
-            Prompt::Unlock => "Password required. Input is masked.",
-            Prompt::Volume => "Select the first part.",
-            Prompt::Extract(_) => "Enter the destination folder.",
-            Prompt::Create { .. } => "Enter a destination and filename.",
-            Prompt::Filter => "Enter part of a name.",
+            Prompt::Unlock => tr("Password required. Input is masked."),
+            Prompt::Volume => tr("Select the first part."),
+            Prompt::Extract(_) => tr("Enter the destination folder."),
+            Prompt::Create { .. } => tr("Enter a destination and filename."),
+            Prompt::Filter => tr("Enter part of a name."),
             Prompt::Message(message) => message,
         };
         Some((
             title,
-            format!("{hint} {action} with Enter. Escape to cancel."),
+            ui_format!(
+                "{hint} {} with Enter. Escape to cancel.",
+                "{hint}按 Enter {}，按 Esc 取消。",
+                tr(action)
+            ),
         ))
     }
     pub(crate) fn close(&mut self, w: &mut Window, cx: &mut Context<Shell>) {
@@ -261,7 +268,7 @@ impl Shell {
         let count = self.selection.count();
         if count == 0 || self.pending.is_some() || self.source.is_none() {
             self.archive.show(
-                Prompt::Message("Select files or folders in a loaded location first.".into()),
+                Prompt::Message(tr("Select files or folders in a loaded location first.").into()),
                 Path::new(""),
                 w,
                 cx,
@@ -407,7 +414,7 @@ impl Shell {
             Prompt::Message(_) => None,
         };
         if let Some(e) = error {
-            self.archive.error = e.into();
+            self.archive.error = tr(e).into();
             cx.notify();
             return;
         }
@@ -425,9 +432,9 @@ impl Shell {
             multiple: false,
             prompt: Some(
                 if file {
-                    "Select the first volume"
+                    tr("Select the first volume")
                 } else {
-                    "Select a folder"
+                    tr("Select a folder")
                 }
                 .into(),
             ),
@@ -450,7 +457,8 @@ impl Shell {
                         }
                         Ok(Ok(None)) => {}
                         _ => {
-                            s.archive.error = "Picker unavailable. Enter an absolute path.".into();
+                            s.archive.error =
+                                tr("Picker unavailable. Enter an absolute path.").into();
                             cx.notify()
                         }
                     }
@@ -547,7 +555,7 @@ impl Shell {
             return div().into_any_element();
         };
         let (title, action) = prompt.labels();
-        card = card.child(div().text_size(Tokens::HEADING).child(title));
+        card = card.child(div().text_size(Tokens::HEADING).child(tr(title)));
         match prompt {
             Prompt::Create { count, open, .. } => {
                 card = card
@@ -556,8 +564,9 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(format!(
+                            .child(ui_format!(
                                 "{count} selected · {}",
+                                "已选择 {count} 项 · {}",
                                 if d.external { "RAR" } else { "7z" }
                             ))
                             .when(open.is_some(), |b| b.child(cmd("Open", "Open as archive")))
@@ -572,7 +581,7 @@ impl Shell {
                                 ))
                             }),
                     )
-                    .child("Destination and filename")
+                    .child(tr("Destination and filename"))
                     .child(
                         div()
                             .flex()
@@ -581,7 +590,7 @@ impl Shell {
                             .child(cmd("Choose", "Folder…")),
                     );
                 let level = match (d.external, d.level) {
-                    (_, 0) => "Store".to_string(),
+                    (_, 0) => tr("Store").to_string(),
                     (true, n) => format!("RAR · {n}"),
                     (false, n) => format!("LZMA2 · {n}"),
                 };
@@ -595,8 +604,7 @@ impl Shell {
                         .child(cmd("Solid", if d.solid { "Solid ✓" } else { "Solid" })),
                 );
                 if d.external {
-                    card = card.child(format!(
-                        "Using {}. Select regular files only. External creation does not accept passwords.",
+                    card = card.child(ui_format!("Using {}. Select regular files only. External creation does not accept passwords.", "使用 {}。只能选择普通文件，外部创建工具不支持密码。",
                         d.rar.as_deref().unwrap_or(Path::new("")).display()
                     ));
                 } else {
@@ -614,11 +622,12 @@ impl Shell {
                         ));
                     card = card
                         .child(Input::new(&d.volume))
-                        .child("Optional encryption")
+                        .child(tr("Optional encryption"))
                         .child(password);
                     if d.rar.is_none() {
-                        let note =
-                            "RAR creation requires ANOVA_RAR_EXE pointing to a licensed Rar.exe.";
+                        let note = tr(
+                            "RAR creation requires ANOVA_RAR_EXE pointing to a licensed Rar.exe.",
+                        );
                         card = card.child(
                             div()
                                 .text_size(Tokens::SMALL)
@@ -632,14 +641,15 @@ impl Shell {
                 let tab = self.workspace.current();
                 card = card
                     .child(if *selected {
-                        format!(
+                        ui_format!(
                             "Extract {} selected items and their descendants.",
+                            "解压所选的 {} 个项目及其所有子项。",
                             self.zip.selected.len()
                         )
                     } else {
-                        "Extract all entries.".to_string()
+                        tr("Extract all entries.").to_string()
                     })
-                    .child("Destination folder")
+                    .child(tr("Destination folder"))
                     .child(Input::new(&d.path))
                     .child(
                         div()
@@ -654,24 +664,26 @@ impl Shell {
                                 |b| b.child(cmd("Other", "Other pane")),
                             ),
                     )
-                    .child("Review conflicts in Tasks. Cancel to leave remaining files untouched.");
+                    .child(tr(
+                        "Review conflicts in Tasks. Cancel to leave remaining files untouched.",
+                    ));
             }
             Prompt::Unlock => {
                 card = card
                     .child(self.zip.message.clone())
                     .child(secret_input(&d.password))
-                    .child("This view and its submitted jobs keep the password in memory until closed or finished.");
+                    .child(tr("This view and its submitted jobs keep the password in memory until closed or finished."));
             }
             Prompt::Volume => {
                 card = card
                     .child(self.zip.message.clone())
-                    .child("Put all parts together, then select the first volume.")
+                    .child(tr("Put all parts together, then select the first volume."))
                     .child(Input::new(&d.path))
                     .child(cmd("Choose", "Select volume…"));
             }
             Prompt::Filter => {
                 card = card
-                    .child("Match part of a name. Leave blank to clear.")
+                    .child(tr("Match part of a name. Leave blank to clear."))
                     .child(Input::new(&d.path));
             }
             Prompt::Message(message) => card = card.child(message.clone()),

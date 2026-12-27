@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{Shell, Tokens};
 use anova_core::preview::*;
 use anova_fs::preview::Lane;
@@ -464,15 +465,19 @@ impl Shell {
                     .p_2()
                     .text_color(if focused { t.accent } else { t.muted })
                     .child(if p.quick {
-                        "Quick Look   ·   Escape to return"
+                        tr("Quick Look   ·   Escape to return")
                     } else {
-                        "Preview   ·   Alt+F6"
+                        tr("Preview   ·   Alt+F6")
                     }),
             );
         panel = match &p.state {
-            State::Idle => panel.child("Select one file"),
-            State::Loading => panel.child("Loading…"),
-            State::Failed(e) => panel.child(format!("Preview unavailable · {e:?}")),
+            State::Idle => panel.child(tr("Select one file")),
+            State::Loading => panel.child(tr("Loading…")),
+            State::Failed(e) => panel.child(ui_format!(
+                "Preview unavailable · {}",
+                "无法预览 · {}",
+                tr(&format!("{e:?}"))
+            )),
             State::Ready(preview) => match &preview.content {
                 Content::Media {
                     video,
@@ -480,20 +485,23 @@ impl Shell {
                     elapsed_ms,
                 } => {
                     let label = if *video {
-                        "MP4 · Silent video"
+                        tr("MP4 · Silent video")
                     } else {
-                        "WAV · Audio"
+                        tr("WAV · Audio")
                     };
                     panel
-                        .child(
-                            div()
-                                .p_2()
-                                .child(format!("{label} · {} bytes", preview.bytes)),
-                        )
+                        .child(div().p_2().child(ui_format!(
+                            "{label} · {} bytes",
+                            "{label} · {} 字节",
+                            preview.bytes
+                        )))
                         .child(div().p_2().text_color(t.accent).child(if *playing {
-                            format!("Playing · {elapsed_ms} ms · Enter to stop")
+                            ui_format!(
+                                "Playing · {elapsed_ms} ms · Enter to stop",
+                                "正在播放 · {elapsed_ms} 毫秒 · 按 Enter 停止"
+                            )
                         } else {
-                            "Enter to preview up to 5 seconds".to_string()
+                            tr("Enter to preview up to 5 seconds").to_string()
                         }))
                 }
                 Content::Text {
@@ -506,16 +514,17 @@ impl Shell {
                     let lines = lines.clone();
                     let count = lines.len();
                     let selection = p.selection;
-                    let mut header = format!(
+                    let mut header = ui_format!(
                         "{encoding} · {} bytes{}",
+                        "{encoding} · {} 字节{}",
                         preview.bytes,
-                        if *truncated { " · Truncated" } else { "" }
+                        if *truncated { tr(" · Truncated") } else { "" }
                     );
                     if p.column > 0 {
                         header.push_str(&format!(" · +{} B", p.column));
                     }
                     if body.is_empty() {
-                        panel.child("Empty file")
+                        panel.child(tr("Empty file"))
                     } else {
                         let column = p.column;
                         let rows = cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
@@ -571,28 +580,29 @@ impl Shell {
                                 div()
                                     .p_2()
                                     .text_color(t.muted)
-                                    .child("Shift+Click range   ·   Ctrl+C copy"),
+                                    .child(tr("Shift+Click range   ·   Ctrl+C copy")),
                             )
                     }
                 }
                 Content::Image { width, height, .. } => {
                     if let (Some(count), Some(request)) = (preview.pages, &p.active) {
-                        panel = panel.child(div().px_2().child(format!(
+                        panel = panel.child(div().px_2().child(ui_format!(
                             "Page {} / {count}   ·   PgUp / PgDn",
+                            "第 {} 页，共 {count} 页   ·   PgUp / PgDn",
                             request.page + 1
                         )));
                     }
                     let scale = w.scale_factor();
                     panel = panel
-                        .child(
-                            div()
-                                .px_2()
-                                .child(format!("{width} × {height} · {} bytes", preview.bytes)),
-                        )
+                        .child(div().px_2().child(ui_format!(
+                            "{width} × {height} · {} bytes",
+                            "{width} × {height} · {} 字节",
+                            preview.bytes
+                        )))
                         .child(div().p_2().text_color(t.muted).child(if p.playing {
-                            "Silent video   ·   Enter to stop"
+                            tr("Silent video   ·   Enter to stop")
                         } else {
-                            "0 Fit   1 Actual   +/− Zoom   Arrows Pan"
+                            tr("0 Fit   1 Actual   +/− Zoom   Arrows Pan")
                         }));
                     if let Some(image) = &p.image {
                         let image = img(image.clone()).object_fit(gpui::ObjectFit::Contain);
@@ -614,7 +624,7 @@ impl Shell {
                             )
                         }
                     } else {
-                        panel.child("Invalid image")
+                        panel.child(tr("Invalid image"))
                     }
                 }
             },

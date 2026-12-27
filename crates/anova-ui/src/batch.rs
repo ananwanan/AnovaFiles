@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{AddBatchRule, ApplyBatch, CancelBatch, NextBatchRule, Shell, Tokens, chrome::button};
 use anova_core::{BatchPlan, FileOperation, SelectionSnapshot, rename::*};
 use gpui::{AppContext, Context, Entity, FocusHandle, Window, div, prelude::*, px, uniform_list};
@@ -81,7 +82,7 @@ impl Draft {
         let f = &self.fields;
         let number = |i: usize| {
             f[i].parse::<usize>()
-                .map_err(|_| format!("Invalid {}", self.labels()[i]))
+                .map_err(|_| ui_format!("Invalid {}", "{}无效", tr(self.labels()[i])))
         };
         let pattern = match self.kind {
             "Prefix" => Prefix(f[0].clone()),
@@ -108,8 +109,8 @@ impl Draft {
             "Lowercase" => Lowercase,
             "Capitalize" => Capitalize,
             "Number" => Number {
-                start: f[0].parse().map_err(|_| "Invalid start")?,
-                step: f[1].parse().map_err(|_| "Invalid step")?,
+                start: f[0].parse().map_err(|_| tr("Invalid start"))?,
+                step: f[1].parse().map_err(|_| tr("Invalid step"))?,
                 width: number(2)?,
                 position: if f[3].is_empty() {
                     usize::MAX
@@ -119,7 +120,7 @@ impl Draft {
                 separator: f[4].clone(),
             },
             "Template" => Template(f[0].clone()),
-            _ => return Err("Unknown rule".into()),
+            _ => return Err(tr("Unknown rule").into()),
         };
         Ok(RenameRule {
             enabled: self.enabled,
@@ -143,7 +144,7 @@ impl Preview {
         let mut invalid = 0;
         for (i, row) in plan.plan.entries.iter().enumerate() {
             if i % 256 == 0 && token.strong_count() == 0 {
-                return Err("Cancelled".into());
+                return Err(tr("Cancelled").into());
             }
             if row.changed() {
                 changed.push(i)
@@ -154,8 +155,9 @@ impl Preview {
             }
         }
         let n = plan.plan.entries.len();
-        let summary = format!(
+        let summary = ui_format!(
             "Selected {n}   ·   Changed {}   ·   Unchanged {}   ·   Conflicts {}   ·   Invalid {invalid}",
+            "已选 {n} 项   ·   更改 {} 项   ·   未更改 {} 项   ·   冲突 {} 项   ·   无效 {invalid} 项",
             changed.len(),
             n - changed.len(),
             conflicts.len() - invalid
@@ -338,7 +340,10 @@ impl Editor {
             .iter()
             .enumerate()
             .filter(|(_, d)| d.enabled)
-            .map(|(i, d)| d.rule().map_err(|e| format!("Rule {} · {e}", i + 1)))
+            .map(|(i, d)| {
+                d.rule()
+                    .map_err(|e| ui_format!("Rule {} · {e}", "规则 {} · {e}", i + 1))
+            })
             .collect::<Result<Vec<_>, _>>();
         match rules {
             Ok(rules) => {
@@ -352,7 +357,7 @@ impl Editor {
                     })
                     .is_err()
                 {
-                    self.error = Some("Preview worker unavailable".into())
+                    self.error = Some(tr("Preview worker unavailable").into())
                 }
             }
             Err(e) => self.error = Some(e),
@@ -455,7 +460,7 @@ impl Shell {
                 .on_click(cx.listener(move |s, _, w, cx| s.batch_action(label, w, cx)))
         };
         let group = || div().flex().flex_wrap().gap_1();
-        let heading = |label: &'static str| div().text_color(t.muted).mt_2().child(label);
+        let heading = |label: &'static str| div().text_color(t.muted).mt_2().child(tr(label));
         let mut left = div()
             .id("rules")
             .w(px(332.))
@@ -483,8 +488,8 @@ impl Shell {
                     .child(format!(
                         "{}   {}{}",
                         i + 1,
-                        rule.kind,
-                        if rule.enabled { "" } else { " · disabled" }
+                        tr(rule.kind),
+                        if rule.enabled { "" } else { tr(" · disabled") }
                     ))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if i < s.batch.rules.len() {
@@ -556,18 +561,18 @@ impl Shell {
                     .flex()
                     .gap_2()
                     .text_color(t.muted)
-                    .child(div().w(px(76.)).child("Status"))
-                    .child(cell().child("Original name"))
-                    .child(cell().child("New name"))
-                    .child(cell().child("Conflict reason")),
+                    .child(div().w(px(76.)).child(tr("Status")))
+                    .child(cell().child(tr("Original name")))
+                    .child(cell().child(tr("New name")))
+                    .child(cell().child(tr("Conflict reason"))),
             );
         if let Some(error) = &b.error {
-            right = right.child(div().text_color(t.error).child(format!("!  {error}")));
+            right = right.child(div().text_color(t.error).child(format!("!  {}", tr(error))));
         } else if count == 0 {
             right = right.child(div().text_color(t.muted).child(if p.is_none() {
-                "Calculating preview…"
+                tr("Calculating preview…")
             } else {
-                "No matching rows"
+                tr("No matching rows")
             }));
         } else {
             right = right.child(
@@ -586,10 +591,10 @@ impl Shell {
                                 };
                                 let row = p.plan.plan.entries.get(index)?;
                                 let (status, color) = match &row.conflict {
-                                    Some(RenameConflict::Invalid(_)) => ("! Invalid", t.error),
-                                    Some(_) => ("! Conflict", t.error),
-                                    None if row.changed() => ("Changed", t.accent),
-                                    None => ("Same", t.muted),
+                                    Some(RenameConflict::Invalid(_)) => (tr("! Invalid"), t.error),
+                                    Some(_) => (tr("! Conflict"), t.error),
+                                    None if row.changed() => (tr("Changed"), t.accent),
+                                    None => (tr("Same"), t.muted),
                                 };
                                 Some(
                                     div()
@@ -619,7 +624,9 @@ impl Shell {
                                             cell().text_color(t.error).child(
                                                 row.conflict
                                                     .as_ref()
-                                                    .map(ToString::to_string)
+                                                    .map(|reason| {
+                                                        tr(&reason.to_string()).to_owned()
+                                                    })
                                                     .unwrap_or_default(),
                                             ),
                                         ),
@@ -640,10 +647,14 @@ impl Shell {
                 .p_2()
                 .max_h(px(140.))
                 .overflow_y_scroll()
-                .child(div().child(format!("From   {}", row.original)))
-                .child(div().child(format!("To       {}", row.new_name)));
+                .child(div().child(ui_format!("From   {}", "原名称   {}", row.original)))
+                .child(div().child(ui_format!("To       {}", "新名称   {}", row.new_name)));
             if let Some(reason) = &row.conflict {
-                detail = detail.child(div().text_color(t.error).child(reason.to_string()))
+                detail = detail.child(
+                    div()
+                        .text_color(t.error)
+                        .child(tr(&reason.to_string()).to_owned()),
+                )
             }
             right = right.child(detail)
         }
@@ -656,14 +667,16 @@ impl Shell {
                 .into_any_element()
         };
         let cancel = control("Cancel", false);
-        let shortcuts = "Ctrl+N  Add rule    ·    Ctrl+Tab  Next rule    ·    Ctrl+Enter  Apply    ·    Esc  Cancel";
+        let shortcuts = tr(
+            "Ctrl+N  Add rule    ·    Ctrl+Tab  Next rule    ·    Ctrl+Enter  Apply    ·    Esc  Cancel",
+        );
         let header = div()
             .flex()
             .items_center()
             .gap_3()
             .p_3()
             .bg(t.surface)
-            .child(div().text_size(Tokens::HEADING).child("Batch Rename"))
+            .child(div().text_size(Tokens::HEADING).child(tr("Batch Rename")))
             .child(cell().text_color(t.muted).child(shortcuts));
         let footer = div()
             .flex()

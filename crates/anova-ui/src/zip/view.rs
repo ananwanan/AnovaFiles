@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use gpui::{ClipboardItem, KeyDownEvent};
 
 fn description(data: &Snapshot, ordinal: usize, full: bool) -> String {
@@ -7,12 +8,16 @@ fn description(data: &Snapshot, ordinal: usize, full: bool) -> String {
         .compressed
         .map(|b| {
             if m.expanded == 0 {
-                format!("{b} B packed")
+                ui_format!("{b} B packed", "压缩后 {b} B")
             } else {
-                format!("{b} B packed · {:.0}%", 100. * b as f64 / m.expanded as f64)
+                ui_format!(
+                    "{b} B packed · {:.0}%",
+                    "压缩后 {b} B · {:.0}%",
+                    100. * b as f64 / m.expanded as f64
+                )
             }
         })
-        .unwrap_or_else(|| "Packed size unknown".into());
+        .unwrap_or_else(|| tr("Packed size unknown").into());
     let date = m
         .modified
         .and_then(|value| {
@@ -31,11 +36,11 @@ fn description(data: &Snapshot, ordinal: usize, full: bool) -> String {
             Some(format!(" · {date}"))
         })
         .unwrap_or_default();
-    let encrypted = if m.encrypted { " · Encrypted" } else { "" };
+    let encrypted = if m.encrypted { tr(" · Encrypted") } else { "" };
     let integrity = if full {
         m.crc
             .map(|v| format!(" · CRC32 {v:08X}"))
-            .unwrap_or_else(|| " · CRC unavailable".into())
+            .unwrap_or_else(|| tr(" · CRC unavailable").into())
     } else {
         String::new()
     };
@@ -128,10 +133,15 @@ impl Shell {
                         .ordinal
                         .map(|k| description(data, k, true))
                         .unwrap_or_else(|| {
-                            format!("Folder · {} direct children", node.children.len())
+                            ui_format!(
+                                "Folder · {} direct children",
+                                "文件夹 · 直属项目 {} 个",
+                                node.children.len()
+                            )
                         });
-                    let text = format!(
+                    let text = ui_format!(
                         "{path}\n{} · {} volume(s)\n{details}\nRun Test archive to verify data.",
+                        "{path}\n{} · {} 个分卷\n{details}\n运行“测试压缩包”以验证数据。",
                         z.format(),
                         data.volumes
                     );
@@ -366,7 +376,7 @@ impl Shell {
             .child(crumbs)
             .when(count == 0, |d| {
                 d.child(div().p_4().child(if z.message.is_empty() {
-                    "Empty folder".to_string()
+                    tr("Empty folder").to_string()
                 } else {
                     z.message.clone()
                 }))
@@ -469,18 +479,19 @@ impl Shell {
                 .track_scroll(z.scroll.clone())
                 .flex_1(),
             )
-            .child(div().p_2().bg(t.panel).truncate().child(format!(
+            .child(div().p_2().bg(t.panel).truncate().child(ui_format!(
                 "{} · {} volume(s) · {count} items · {} selected{}{}",
+                "{} · {} 个分卷 · {count} 个项目 · 已选择 {} 项{}{}",
                 z.format(),
                 z.snapshot.as_ref().map_or(0, |d| d.volumes),
                 z.selected.len(),
                 if z.filter.is_empty() {
                     String::new()
                 } else {
-                    format!(" · Filter {}", z.filter)
+                    ui_format!(" · Filter {}", " · 筛选：{}", z.filter)
                 },
                 if z.project.is_some() {
-                    " · Updating…"
+                    tr(" · Updating…")
                 } else {
                     ""
                 }

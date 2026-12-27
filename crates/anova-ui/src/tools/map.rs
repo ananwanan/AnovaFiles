@@ -38,7 +38,7 @@ impl Shell {
                 .p_1()
                 .text_size(Tokens::SMALL);
             let Some(i) = tile.row else {
-                map = map.child(rect.child(format!("Other {percent}")));
+                map = map.child(rect.child(ui_format!("Other {percent}", "其他 {percent}")));
                 continue;
             };
             let row = &self.tools.rows[i];

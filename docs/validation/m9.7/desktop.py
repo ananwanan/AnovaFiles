@@ -1,4 +1,5 @@
 """Run from the repo root on an unlocked Windows desktop. Never invoke a verb."""
+import argparse
 import ctypes as c
 from ctypes import wintypes as w
 import json
@@ -43,19 +44,41 @@ def wait(predicate, label, timeout=12):
     raise TimeoutError(label)
 
 
-def check(light):
+def check_localized_selection(hwnd, language, folder, target):
+    inspector = Path(__file__).resolve().parents[1] / "m10" / "inspect.ps1"
+    client = subprocess.run(["pwsh", "-NoProfile", "-File", inspector, str(hwnd)],
+                            input="read\n", text=True, encoding="utf-8", stdout=subprocess.PIPE,
+                            check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+    controls = json.loads(client.stdout)
+    address, files, selected = (("地址", "右侧文件", "已选中") if language == "zh-CN"
+                                else ("Address", "Right files", "Selected"))
+    fields = {r["id"]: r for r in controls}
+    assert fields["AnovaRegion1"]["name"] == address, controls
+    assert fields["AnovaRegion1"]["status"] == str(folder), controls
+    assert fields["AnovaRegion3"]["name"].startswith(files), controls
+    rows = [r for r in controls if r["role"] == "ControlType.ListItem"]
+    assert {r["name"] for r in rows} == {"Copy", "item.txt"}, rows
+    expected = {"background": [], "folder": ["Copy"], "file": ["item.txt"]}[target]
+    assert [r["name"] for r in rows if r["status"] == selected] == expected, rows
+    print("PASS", language, address, files, target, expected, flush=True)
+
+
+def check(light, language=None):
     with tempfile.TemporaryDirectory(prefix='anova-menu-') as tmp:
         root = Path(tmp)
         left, right = root / 'Left', root / 'Right'
         for folder in [left, right]:
             folder.mkdir()
             (folder / 'item.txt').write_bytes(b'fixture')
-        (right / 'folder').mkdir()
+        # A real folder named like a command must keep its original name in both languages.
+        (right / 'Copy').mkdir()
         tabs = [dict(side=0, ratio=.5, panes=[pane(left), pane(right)])]
         (root / 'session.json').write_text(json.dumps(
             dict(version=1, light=light, active=0, tabs=tabs)))
-        app = subprocess.Popen(['target/release/anova-app.exe'],
-                               env=dict(os.environ, ANOVA_DATA_DIR=tmp))
+        env = dict(os.environ, ANOVA_DATA_DIR=tmp)
+        if language:
+            env["ANOVA_LANG"] = language
+        app = subprocess.Popen(['target/release/anova-app.exe'], env=env)
         original = w.POINT()
         u.GetCursorPos(c.byref(original))
 
@@ -191,6 +214,8 @@ def check(light):
                 finally:
                     u.keybd_event(16, 0, 2, 0)
                 dismiss()
+                if language:
+                    check_localized_selection(hwnd, language, right, target)
             keys(17, 65)
             keys(16, 121)
             popup('right mixed')
@@ -207,7 +232,7 @@ def check(light):
             dismiss()
             for d in [left, right]:
                 assert (d / 'item.txt').read_bytes() == b'fixture'
-            assert (right / 'folder').is_dir()
+            assert (right / 'Copy').is_dir()
             u.PostMessageW(hwnd, 16, 0, 0)
             assert app.wait(timeout=10) == 0
         finally:
@@ -218,6 +243,14 @@ def check(light):
 
 
 if __name__ == "__main__":
-    for theme in ((False,) if os.getenv("ANOVA_MENU_CYCLES") == "1" else (False, True)):
-        check(theme)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--languages", action="store_true",
+                        help="Check English and Chinese menu targets via UI Automation (PowerShell 7)")
+    args = parser.parse_args()
+    cycles = os.getenv("ANOVA_MENU_CYCLES") == "1"
+    if cycles and args.languages:
+        parser.error("Remove ANOVA_MENU_CYCLES to test both languages")
+    for lang in (("en", "zh-CN") if args.languages else (None,)):
+        for theme in ((False,) if cycles else (False, True)):
+            check(theme, lang)
     print('PASS Escape, focus, original file contents and clean exit')

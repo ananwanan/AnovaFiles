@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 impl Shell {
     pub fn tools_view(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = Tokens::new(self.theme);
@@ -73,7 +74,7 @@ impl Shell {
         root = root.on_key_down(cx.listener(Self::tool_key));
         root = root.child(
             bar()
-                .child(div().text_size(Tokens::HEADING).child("Tools"))
+                .child(div().text_size(Tokens::HEADING).child(tr("Tools")))
                 .child(control("Batch Rename", false))
                 .child(control("Hide", false))
                 .child(control("Cancel scan", false))
@@ -83,7 +84,7 @@ impl Shell {
                     div()
                         .text_size(Tokens::SMALL)
                         .text_color(t.muted)
-                        .child("F6 results   •   Esc hide"),
+                        .child(tr("F6 results   •   Esc hide")),
                 ),
         );
         root = root.child(
@@ -102,7 +103,7 @@ impl Shell {
                             .map(|x| x.0.display().to_string())
                             .unwrap_or_default()
                     } else {
-                        format!("{} selected", self.selection.count())
+                        ui_format!("{} selected", "已选择 {} 项", self.selection.count())
                     },
                 )),
         );
@@ -113,7 +114,12 @@ impl Shell {
                     .map(|(i, a)| control(a, state.job.algorithms[i])),
             ),
         );
-        root = root.child(div().truncate().text_color(t.muted).child(if compact{"Digest, filter or absolute path • Clear for current scope"}else{"Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"}));
+        let hint = if compact {
+            "Digest, filter or absolute path • Clear for current scope"
+        } else {
+            "Expected digest, filter or absolute path (clear for current scope) • Manifest reads beside the manifest • Export to a new .csv, .json or checksum file"
+        };
+        root = root.child(div().truncate().text_color(t.muted).child(tr(hint)));
         root = root.child(Input::new(&state.field).small());
         root = root.child(
             bar().children(
@@ -166,9 +172,9 @@ impl Shell {
                     div()
                         .text_color(t.muted)
                         .child(if state.partial.is_empty() {
-                            "Reading inputs…"
+                            tr("Reading inputs…")
                         } else {
-                            "Partial results • active folders and recent entries"
+                            tr("Partial results • active folders and recent entries")
                         }),
                 )
                 .child(
@@ -184,9 +190,9 @@ impl Shell {
                                         .pl(gpui::px(12. * r.depth.min(12) as f32))
                                         .truncate()
                                         .child(format!(
-                                            "{:?}  {}  {} B   {}",
-                                            r.state,
-                                            r.detail,
+                                            "{}  {}  {} B   {}",
+                                            tr(&format!("{:?}", r.state)),
+                                            detail(r),
                                             r.size,
                                             r.path.display()
                                         ))
@@ -328,7 +334,7 @@ impl Shell {
                     .child(format!(
                         "{}   {}{}   {}",
                         r.path.display(),
-                        r.detail,
+                        detail(r),
                         modified,
                         r.digest
                     )),
@@ -340,9 +346,9 @@ impl Shell {
                     .text_color(t.muted)
                     .p_2()
                     .child(if state.scope.is_none() {
-                        "Choose Calculate, Find Duplicates or Disk Usage to start."
+                        tr("Choose Calculate, Find Duplicates or Disk Usage to start.")
                     } else {
-                        "No results in this view."
+                        tr("No results in this view.")
                     }),
             );
         } else {
@@ -353,7 +359,7 @@ impl Shell {
                     .text_size(Tokens::SMALL)
                     .text_color(t.muted)
                     .when(!state.tree.is_empty(), |d| {
-                        d.child(div().w(gpui::relative(0.23)).child("Folders"))
+                        d.child(div().w(gpui::relative(0.23)).child(tr("Folders")))
                     })
                     .child(result_columns(None, !state.all.is_empty(), t, column_chars)),
             );
@@ -465,6 +471,70 @@ impl Shell {
     }
 }
 
+// Translate only the visible rows. Keep the raw detail for clipboard and export.
+pub(super) fn detail(row: &Row) -> std::borrow::Cow<'_, str> {
+    let text = row.detail.as_str();
+    if !crate::i18n::chinese() {
+        return text.into();
+    }
+    if row.group > 0 && row.members > 0 {
+        return format!(
+            "#{} • 已验证 {} 个 • 重复 {} B • {} 个链接 • 约可释放 {} B",
+            row.group,
+            row.members,
+            row.duplicate_bytes(),
+            row.links,
+            row.savings.map_or_else(|| "?".into(), |v| v.to_string())
+        )
+        .into();
+    }
+    if let Some((name, state)) = text.split_once(' ')
+        && anova_core::tools::ALGORITHMS.iter().any(|a| a.0 == name)
+    {
+        return format!("{name} {}", tr(state)).into();
+    }
+    if let Some((state, reason)) = text.split_once(" • Error: ") {
+        return format!("{} • 错误：{}", tr(state), tr(reason)).into();
+    }
+    if let Some(reason) = text.strip_prefix("Error: ") {
+        return format!("错误：{}", tr(reason)).into();
+    }
+    if text.starts_with("Extension • ") {
+        return format!("扩展名 • {} 个文件", row.files).into();
+    }
+    if !text.contains(" • ") {
+        return tr(text).into();
+    }
+    // Disk-usage summaries contain counters and percentages, never paths.
+    let mut result = String::with_capacity(text.len());
+    for (i, field) in text.split(" • ").enumerate() {
+        if i != 0 {
+            result.push_str(" • ");
+        }
+        let (key, value) = field.split_once(' ').unwrap_or((field, ""));
+        match (key, value) {
+            (n, "files") => result.push_str(&format!("{n} 个文件")),
+            (n, "folders") => result.push_str(&format!("{n} 个文件夹")),
+            (n, "direct B") => result.push_str(&format!("直属文件 {n} B")),
+            (n, "parent") => result.push_str(&format!("占上级目录 {n}")),
+            (n, "scanned (logical)") => result.push_str(&format!("占扫描总量 {n}（逻辑大小）")),
+            ("partial:", _) => result.push_str(&format!("{} 项不可用", row.incomplete)),
+            ("scanned", n) if n.ends_with(" logical B") => {
+                result.push_str(&format!("已扫描逻辑大小 {} B", row.size))
+            }
+            ("scanned", _) if row.allocated.is_some() => result.push_str(&format!(
+                "已扫描占用空间 {} B",
+                row.allocated.unwrap_or_default()
+            )),
+            ("drive" | "used" | "free" | "unaccounted", n) => {
+                result.push_str(&format!("{} {n}", tr(key)))
+            }
+            _ => result.push_str(tr(field)),
+        }
+    }
+    result.into()
+}
+
 fn result_columns(row: Option<&Row>, disk: bool, t: Tokens, column_chars: usize) -> gpui::Div {
     let mut cols = div()
         .flex()
@@ -480,16 +550,16 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens, column_chars: usize)
             .unwrap_or(r.path.as_os_str())
             .to_string_lossy();
         let status = if r.marked {
-            format!("[Recycle] {}", r.detail)
+            ui_format!("[Recycle] {}", "[待回收] {}", detail(r))
         } else {
-            r.detail.trim_start_matches(" • ").to_owned()
+            detail(r).trim_start_matches(" • ").to_owned()
         };
         if r.state.problem() {
             cols = cols.text_color(t.error)
         }
         [
             if name.is_empty() {
-                "(no extension)".into()
+                tr("(no extension)").into()
             } else {
                 name.into_owned()
             },
@@ -518,7 +588,7 @@ fn result_columns(row: Option<&Row>, disk: bool, t: Tokens, column_chars: usize)
             if disk { "Details" } else { "Checksum" },
             "Path",
         ]
-        .map(str::to_owned)
+        .map(|label| tr(label).to_owned())
     };
     for (value, ratio) in fields.into_iter().zip([0.2, 0.13, 0.21, 0.22, 0.2]) {
         cols = cols.child(

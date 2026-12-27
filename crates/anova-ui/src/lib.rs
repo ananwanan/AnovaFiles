@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod accessible;
 mod batch;
 mod chrome;
@@ -105,6 +107,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     gpui_component::init(cx);
+    i18n::init();
     Theme::change(gpui_component::ThemeMode::Dark, None, cx);
     cx.bind_keys([
         KeyBinding::new("tab", TabForward, Some("Anova")),
@@ -274,7 +277,7 @@ impl Render for Shell {
         if !self.ready {
             return div()
                 .size_full()
-                .child("Opening session...")
+                .child(i18n::tr("Opening session..."))
                 .into_any_element();
         }
         self.check_search();

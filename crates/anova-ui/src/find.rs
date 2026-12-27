@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{Pane, Shell, Tokens, chrome::button};
 use anova_core::{LoadState, Location, Navigation, PaneId, search::*};
 use anova_fs::search::{Lane, Update};
@@ -30,6 +31,8 @@ pub struct Results {
     description: String,
     progress: SearchProgress,
     status: String,
+    #[cfg(windows)]
+    indexed: bool,
     running: bool,
     hits: Vec<SearchHit>,
 }
@@ -44,7 +47,7 @@ impl Form {
             "From YYYY-MM-DD",
             "To YYYY-MM-DD",
         ]
-        .map(|h| cx.new(|cx| InputState::new(w, cx).placeholder(h)));
+        .map(|h| cx.new(|cx| InputState::new(w, cx).placeholder(tr(h))));
         let enter = std::array::from_fn(|index| {
             cx.subscribe_in(&fields[index], w, move |s, _, e, w, cx| {
                 if matches!(e, InputEvent::PressEnter { .. }) {
@@ -109,13 +112,13 @@ impl Form {
             .each_ref()
             .map(|f| f.read(cx).value().to_string());
         let root = if path.is_empty() {
-            here.ok_or("Choose a folder")?.0.clone()
+            here.ok_or(tr("Choose a folder"))?.0.clone()
         } else {
             PathBuf::from(path)
         };
         let number = |v: String| {
             (!v.is_empty())
-                .then(|| v.parse::<u64>().map_err(|_| "Invalid byte count"))
+                .then(|| v.parse::<u64>().map_err(|_| tr("Invalid byte count")))
                 .transpose()
         };
         let date = |v: String, end: bool| -> Result<Option<SystemTime>, String> {
@@ -123,16 +126,16 @@ impl Form {
                 return Ok(None);
             }
             let day = chrono::NaiveDate::parse_from_str(&v, "%Y-%m-%d")
-                .map_err(|_| "Invalid UTC date")?;
+                .map_err(|_| tr("Invalid UTC date"))?;
             if !(chrono::Datelike::year(&day) >= 1601 && chrono::Datelike::year(&day) <= 9999) {
-                return Err("Date outside 1601–9999".into());
+                return Err(tr("Date outside 1601–9999").into());
             }
             let stamp = if end {
                 day.and_hms_nano_opt(23, 59, 59, 999999999)
             } else {
                 day.and_hms_opt(0, 0, 0)
             };
-            Ok(Some(stamp.ok_or("Invalid date")?.and_utc().into()))
+            Ok(Some(stamp.ok_or(tr("Invalid date"))?.and_utc().into()))
         };
         Ok(SearchQuery {
             scope: if self.recursive {
@@ -207,24 +210,34 @@ impl Shell {
             }
             SearchEvent::Finished(summary) => {
                 let status = match summary {
-                    Err(e) => format!("Failed · {e}"),
+                    Err(e) => ui_format!("Failed · {}", "失败 · {}", crate::i18n::file_error(&e)),
                     Ok(v) => {
                         r.progress = v.progress;
                         let mut label = if v.truncated {
-                            "Truncated"
+                            tr("Truncated")
                         } else if v.first_error.is_some() {
-                            "Partial"
+                            tr("Partial")
                         } else if v.progress.matched == 0 {
-                            "No matches"
+                            tr("No matches")
                         } else {
-                            "Complete"
+                            tr("Complete")
                         }
                         .to_string();
+                        #[cfg(windows)]
+                        {
+                            r.indexed = v.source.starts_with("SQLite");
+                        }
                         if !v.source.is_empty() {
-                            label.push_str(&format!(" · {}", v.source));
+                            label.push_str(" · ");
+                            label.push_str(&crate::i18n::search_source(&v.source));
                         }
                         if let Some(e) = v.first_error {
-                            label.push_str(&format!(" · Errors: {} · {e}", v.progress.errors))
+                            let e = crate::i18n::file_error(&e);
+                            label.push_str(&ui_format!(
+                                " · Errors: {} · {e}",
+                                " · {} 个错误 · {e}",
+                                v.progress.errors
+                            ))
                         }
                         label
                     }
@@ -250,15 +263,16 @@ impl Shell {
         let query = self
             .find
             .query(self.history.current(), self.options.show_hidden, cx)?;
-        query.validate()?;
+        query.validate().map_err(tr)?;
         let root = match &query.scope {
             SearchScope::Tree(p) | SearchScope::Directory(p) => p,
         };
         let root = root.clone();
-        let description = format!(
+        let description = ui_format!(
             "{} in {}",
+            "{} · 搜索位置：{}",
             if query.pattern.is_empty() {
-                "All names"
+                tr("All names")
             } else {
                 &query.pattern
             },
@@ -278,7 +292,7 @@ impl Shell {
             .enumerate()
         {
             if i != side && p.results.as_ref().is_some_and(|r| r.running) {
-                p.finish_search("Cancelled".into(), &mut self.lanes[i], cx)
+                p.finish_search(tr("Cancelled").into(), &mut self.lanes[i], cx)
             }
         }
         if let Some(l) = &mut self.lanes[side] {
@@ -290,7 +304,9 @@ impl Shell {
             description,
             id,
             progress: Default::default(),
-            status: "Running".into(),
+            status: tr("Running").into(),
+            #[cfg(windows)]
+            indexed: false,
             running: true,
             hits: vec![],
         });
@@ -326,7 +342,7 @@ impl Shell {
                         l.cancel()
                     }
                     self.workspace.focused_mut().finish_search(
-                        "Cancelled".into(),
+                        tr("Cancelled").into(),
                         &mut self.lanes[side],
                         cx,
                     )
@@ -349,7 +365,7 @@ impl Shell {
                     self.navigate(Navigation::Open(parent), cx);
                     self.select = Some(path);
                 } else {
-                    self.find.notice = "Select one result".into()
+                    self.find.notice = tr("Select one result").into()
                 }
             }
             "Copy paths" => self.submit(
@@ -403,12 +419,16 @@ impl Shell {
             .results
             .as_ref()
             .map(|r| {
-                format!(
+                ui_format!(
                     "{} scanned · {} matched · {} · {}",
-                    r.progress.scanned, r.progress.matched, r.status, r.description
+                    "已扫描 {} 项 · 匹配 {} 项 · {} · {}",
+                    r.progress.scanned,
+                    r.progress.matched,
+                    r.status,
+                    r.description
                 )
             })
-            .unwrap_or_else(|| "Enter to search · Glob uses * and ? · Dates in UTC".into());
+            .unwrap_or_else(|| tr("Enter to search · Glob uses * and ? · Dates in UTC").into());
         div()
             .flex()
             .flex_col()

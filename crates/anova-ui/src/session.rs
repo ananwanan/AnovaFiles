@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::path::PathBuf;
 
 use anova_core::{DirectoryView, LoadState, Location, Navigation, RequestId};
@@ -24,7 +25,7 @@ impl Shell {
                 let state = initial
                     .recv()
                     .await
-                    .unwrap_or_else(|_| Err(std::io::Error::other("Session reader stopped")));
+                    .unwrap_or_else(|_| Err(std::io::Error::other(tr("Session reader stopped"))));
                 let _ = cx.update(|w, cx| {
                     shell.update(cx, |s, cx| {
                         s.ready = true;
@@ -46,8 +47,10 @@ impl Shell {
                             Ok(None) => {}
                             Err(e) => {
                                 s.store = None;
-                                s.places_notice =
-                                    Some(format!("Session unavailable, saving disabled: {e}"))
+                                s.places_notice = Some(ui_format!(
+                                    "Session unavailable, saving disabled: {e}",
+                                    "会话不可用，已停用保存：{e}"
+                                ))
                             }
                         }
                         s.resume(w, cx);
@@ -56,7 +59,8 @@ impl Shell {
                 while let Ok(e) = errors.recv().await {
                     if shell
                         .update(cx, |s, cx| {
-                            s.places_notice = Some(format!("Save session: {e}"));
+                            s.places_notice =
+                                Some(ui_format!("Save session: {e}", "保存会话：{e}"));
                             cx.notify()
                         })
                         .is_err()
@@ -128,7 +132,10 @@ impl Shell {
                     tasks.push(updates);
                 }
                 Err(error) => {
-                    load = LoadState::Failed(format!("Start filesystem worker: {error}"));
+                    load = LoadState::Failed(ui_format!(
+                        "Start filesystem worker: {error}",
+                        "启动文件系统服务：{error}"
+                    ));
                 }
             }
         }
@@ -170,12 +177,12 @@ impl Shell {
         let [address, search] = if let Some(pair) = editors {
             for (entity, hint) in pair.iter().zip(placeholders) {
                 entity.update(cx, |state, cx| {
-                    *state = InputState::new(window, cx).placeholder(hint)
+                    *state = InputState::new(window, cx).placeholder(tr(hint))
                 });
             }
             pair
         } else {
-            placeholders.map(|hint| cx.new(|cx| InputState::new(window, cx).placeholder(hint)))
+            placeholders.map(|hint| cx.new(|cx| InputState::new(window, cx).placeholder(tr(hint))))
         };
         let address_events =
             cx.subscribe_in(&address, window, move |this, input, event, window, cx| {
@@ -187,7 +194,7 @@ impl Shell {
                             this.files_focus.focus(window);
                         }
                         Err(error) => {
-                            this.listing_notice = Some(error.to_string());
+                            this.listing_notice = Some(crate::i18n::file_error(&error));
                             cx.notify();
                         }
                     }
@@ -330,7 +337,7 @@ impl crate::Pane {
             );
             cx.notify();
         } else {
-            self.load = LoadState::Failed("Browser worker unavailable".into());
+            self.load = LoadState::Failed(tr("Browser worker unavailable").into());
             cx.notify()
         }
     }
@@ -367,7 +374,8 @@ impl Shell {
                     match place {
                         Ok(bookmark) => self.bookmarks.push(bookmark),
                         Err(error) => {
-                            self.places_notice.get_or_insert_with(|| error.to_string());
+                            self.places_notice
+                                .get_or_insert_with(|| crate::i18n::file_error(&error));
                         }
                     }
                 }
@@ -434,7 +442,10 @@ impl crate::Pane {
             Event::Changed if self.results.is_some() => return,
             Event::Changed => self.navigate(Navigation::Refresh, lane, cx),
             Event::WatchFailed(reason) => {
-                self.listing_notice = Some(format!("Live updates unavailable: {reason}. Press F5."))
+                self.listing_notice = Some(ui_format!(
+                    "Live updates unavailable: {reason}. Press F5.",
+                    "实时更新不可用，请按 F5 刷新。{reason}"
+                ))
             }
             Event::Opened => {
                 self.artwork = Default::default();
@@ -483,11 +494,11 @@ impl crate::Pane {
                 self.pending = None;
                 if std::mem::take(&mut self.refresh) && self.history.current().is_some() {
                     self.navigate(Navigation::Refresh, lane, cx);
-                    self.listing_notice = Some(error.to_string());
+                    self.listing_notice = Some(crate::i18n::file_error(&error));
                     return;
                 }
                 self.enumerating = false;
-                self.load = LoadState::Failed(error.to_string());
+                self.load = LoadState::Failed(crate::i18n::file_error(&error));
             }
             Event::Complete {
                 entries,
@@ -504,7 +515,7 @@ impl crate::Pane {
                 self.load = if let Some(error) = warnings.first {
                     LoadState::Partial {
                         count: warnings.count,
-                        detail: error.to_string(),
+                        detail: crate::i18n::file_error(&error),
                     }
                 } else {
                     LoadState::Ready

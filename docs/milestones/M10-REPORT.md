@@ -215,3 +215,35 @@ interactive runner are still needed for remote desktop trials. The desktop
 measurements here were local. An unsigned Windows x64 technical preview
 may proceed under the recorded waiver. No public tag, release or Linux
 implementation is part of this delivery.
+
+## Post-merge localization and Shell follow-up, 2026-12-28
+
+Merge `b63d5a4` has the same tree as `feat/m10` at `3fdd01b`.
+The following local checks cover the subsequent Shift+right-click and
+interface language changes on Windows 11 x64. They are separate from the
+earlier ZIP and MSI evidence.
+
+- PASS on the final source tree with `./docs/validation/m7/checks.ps1`.
+  Format, locked check, Clippy with warnings denied, workspace tests and
+  both builds exited zero. There were 186 top-level passes, no failures
+  and 48 ignored tests, excluding the recovery child process. Cargo still
+  reports the existing future incompatibility in proc-macro-error2 2.0.1.
+- Use the [single-scale commands](../ACCESSIBILITY.md#reproduction) for
+  the keyboard, UI Automation and Shell trials. Release executable SHA-256
+  `0198CD3A8DF2D51C68AF467B3EF2822D023024192991242AF5FDD3EACCCE1BC0`.
+- PASS at 120 DPI in the dark theme for English and Simplified Chinese
+  keyboard navigation, modal containment, search, both panes and recovery
+  acknowledgement. The trial verified the 80 fixture files. It preceded a
+  wording-only change to fit the Chinese search root hint in a compact window.
+- The first menu trial failed its ten-second process exit check during a
+  concurrent build. Cause undetermined. The next run passed the English
+  dark and light trials and Chinese dark trial, including Escape, exit
+  and unchanged fixture contents. Windows showed native menus for Shift
+  with right-click on the background, folder and file. UI Automation saw
+  the right path, original folder name `Copy` and expected selection.
+  The Chinese light trial lost foreground after the folder check. Later
+  attempts also stopped on foreground checks. No Shell verb was invoked.
+  The combined four-trial run was BLOCKED on a shared desktop. Reproduce
+  with `--languages` on an idle desktop without concurrent builds.
+- NOT RUN for this follow-up at other scales, with spoken Narrator output
+  or using rebuilt distribution packages. The owner waiver above is unchanged.

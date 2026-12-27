@@ -145,9 +145,11 @@ class Window:
 
 
 @contextmanager
-def launch(root, data, trace=False, binary="target/release/anova-app.exe"):
+def launch(root, data, trace=False, binary="target/release/anova-app.exe", language=None):
     env = dict(os.environ, ANOVA_DATA_DIR=str(data), LOCALAPPDATA=str(root),
                TEMP=str(root), TMP=str(root), ANOVA_TRACE_PAINT=str(int(trace)))
+    if language is not None:
+        env["ANOVA_LANG"] = language
     log = root / "child.log"
     with log.open("wb") as stream:
         start = time.perf_counter()

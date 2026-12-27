@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{Shell, Tokens, chrome::button};
 use anova_fs::tools::{Job, Row};
 use gpui::{
@@ -56,7 +57,7 @@ impl Tools {
             return false;
         }
         self.job.cancel.store(true, Ordering::Relaxed);
-        self.status = "Cancelling tools before shutdown".into();
+        self.status = tr("Cancelling tools before shutdown").into();
         true
     }
     pub fn new(w: &mut Window, cx: &mut Context<Shell>) -> Self {
@@ -133,7 +134,7 @@ impl Shell {
             "Cancel scan" => {
                 if t.running {
                     t.job.cancel.store(true, Ordering::Relaxed);
-                    t.status = "Cancelling".into()
+                    t.status = tr("Cancelling").into()
                 }
             }
             "Batch Rename" => {
@@ -145,7 +146,7 @@ impl Shell {
                     cx.write_to_clipboard(ClipboardItem::new_string(match label {
                         "Copy path" => {
                             let Some(path) = r.path.to_str() else {
-                                t.status = "Path cannot be copied losslessly as text".into();
+                                t.status = tr("Path cannot be copied losslessly as text").into();
                                 return;
                             };
                             path.to_owned()
@@ -164,7 +165,7 @@ impl Shell {
             | "Toggle" | "Invert"
                 if t.visible.is_some() =>
             {
-                t.status = "Expand all before marking or reviewing files".into()
+                t.status = tr("Expand all before marking or reviewing files").into()
             }
             "Expand all" => {
                 t.visible = None;
@@ -177,7 +178,7 @@ impl Shell {
                     .get(index)
                     .filter(|r| r.info.is_some() && !r.directory())
                 else {
-                    t.status = "Select a file to preview".into();
+                    t.status = tr("Select a file to preview").into();
                     return;
                 };
                 let path = row.path.clone();
@@ -216,7 +217,7 @@ impl Shell {
                     label,
                     "Export" | "Replace output" | "Confirm marked" | "Confirm recycle"
                 ) {
-                    t.status = "Recovery worker unavailable. Restart before writing.".into();
+                    t.status = tr("Recovery worker unavailable. Restart before writing.").into();
                     return;
                 }
                 job.metrics = Arc::default();
@@ -267,7 +268,8 @@ impl Shell {
                     match ops.begin_tool(label) {
                         Ok(id) => Some(id),
                         Err(e) => {
-                            t.status = format!("Task queue unavailable: {e}");
+                            t.status =
+                                ui_format!("Task queue unavailable: {e}", "任务队列不可用：{e}");
                             return;
                         }
                     }
@@ -285,7 +287,8 @@ impl Shell {
                 t.partial.clear();
                 t.running = true;
                 t.select_all = false;
-                t.status = format!("{label} • Queued");
+                let title = tr(label);
+                t.status = ui_format!("{title} • Queued", "{title} • 已加入队列");
                 cx.spawn(async move |shell, cx| {
                     let worker = cx.background_executor().spawn(async move {
                         let roots = if rescan {
@@ -312,7 +315,8 @@ impl Shell {
                                     let seconds=started.elapsed().as_secs_f64();
                                     let bytes=metrics.hashed_bytes.load(Ordering::Relaxed).saturating_add(metrics.compared_bytes.load(Ordering::Relaxed));
                                     let speed=if bytes>0 {format!(" • {:.1} MiB/s",bytes as f64/1048576./seconds.max(0.001))}else{String::new()};
-                                    s.tools.status=format!("{label} • {seconds:.1}s{speed} • {msg}");
+                                    let msg = tr(&msg);
+                                    s.tools.status = ui_format!("{title} • {seconds:.1}s{speed} • {msg}", "{title} • {seconds:.1} 秒{speed} • {msg}");
                                 }
                                 cx.notify()
                             })
@@ -413,18 +417,17 @@ impl Shell {
                                 t.map = map;
                                 let unit = if rows.len() == 1 { "row" } else { "rows" };
                                 let outcome = if generation.load(Ordering::Relaxed) {
-                                    "Cancelled • "
+                                    tr("Cancelled • ")
                                 } else {
                                     ""
                                 };
-                                let msg = format!(
-                                    "{outcome}{label} • {} {unit} • {problems} errors or skips",
+                                let msg = ui_format!("{outcome}{title} • {} {unit} • {problems} errors or skips", "{outcome}{title} • {} 行 • {problems} 项出错或跳过",
                                     rows.len()
                                 );
                                 let msg=if usage && t.view==StorageView::Children {
-                                    let measure=if allocated{"allocated"}else{"logical"};
-                                    let capacity=t.all.first().filter(|r|r.path.parent().is_none()).map(|r|r.detail.as_str()).unwrap_or("");
-                                    format!("{msg} • {} known {measure} B • {} unknown  {capacity}",t.map.total,t.map.unknown)
+                                    let measure=if allocated{tr("allocated")}else{tr("logical")};
+                                    let capacity = t.all.first().filter(|r| r.path.parent().is_none()).map(view::detail).unwrap_or_default();
+                                    ui_format!("{msg} • {} known {measure} B • {} unknown  {capacity}", "{msg} • 已知{measure} {} B • {} 项未知  {capacity}",t.map.total,t.map.unknown)
                                 }else{msg};
                                 let old = std::mem::replace(&mut t.rows, Arc::new(rows));
                                 cx.background_executor()
@@ -439,26 +442,25 @@ impl Shell {
                                 let view = t.visible.as_ref().map_or(&[][..],|v|v.as_slice());
                                 t.index = view.first().copied().unwrap_or(t.rows.len());
                                 t.scroll.scroll_to_item(0,gpui::ScrollStrategy::Top);
-                                format!("{} visible • Expand all restores every row", view.len())
+                                ui_format!("{} visible • Expand all restores every row", "显示 {} 项 • 点击“展开全部”恢复所有行", view.len())
                             }
                             Ok(None) if label=="Recycle one" && index==t.index=>{
                                 t.confirm=Some(index);
-                                format!("Recycle {}? Verified an independent copy.", t.rows[index].path.display())
+                                ui_format!("Recycle {}? Verified an independent copy.", "确定将 {} 移至回收站吗？已验证存在独立副本。", t.rows[index].path.display())
                             }
                             Ok(None) if label == "Review marked" => {
                                 t.bulk = true;
-                                format!(
-                                    "Recycle {count} marked files? ~{} B after emptying the Recycle Bin. Review marked paths.",estimate.map_or("?".into(),|x|x.to_string())
+                                ui_format!(
+                                    "Recycle {count} marked files? ~{} B after emptying the Recycle Bin. Review marked paths.", "确定将标记的 {count} 个文件移至回收站吗？清空回收站后预计可释放 {} B。请核对标记的路径。",estimate.map_or("?".into(),|x|x.to_string())
                                 )
                             }
                             Ok(None) if prompt.is_some() => {
                                 t.overwrite = prompt;
-                                format!(
-                                    "Replace {}? Existing data will be lost.",
+                                ui_format!("Replace {}? Existing data will be lost.", "确定要替换 {} 吗？现有数据将丢失。",
                                     t.overwrite.as_ref().map_or("", |v| v.0.as_str())
                                 )
                             }
-                            Ok(None) => format!("{label} complete"),
+                            Ok(None) => ui_format!("{title} complete", "{title}已完成"),
                             Err(e) if scan || (matches!(label,"Confirm marked"|"Confirm recycle") && count>0) => {
                                 let rows=std::mem::take(&mut t.rows);
                                 let all=std::mem::take(&mut t.all);
@@ -468,9 +470,15 @@ impl Shell {
                                 t.index=0;
                                 let previous=std::mem::replace(&mut t.scope,scope);
                                 cx.background_executor().spawn(async move {drop((rows,all,previous))}).detach();
-                                if count>0 {format!("{count} recycled • {e} • Rescan to refresh")}else{e.to_string()}
+                                let reason = e.to_string();
+                                let e = tr(&reason);
+                                if count > 0 {
+                                    ui_format!("{count} recycled • {e} • Rescan to refresh", "已回收 {count} 项 • {e} • 请重新扫描以刷新")
+                                } else {
+                                    e.to_owned()
+                                }
                             }
-                            Err(e) => e.to_string(),
+                            Err(e) => tr(&e.to_string()).to_owned(),
                         };
                         cx.notify()
                     });
