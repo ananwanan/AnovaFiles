@@ -228,6 +228,8 @@ impl Operations {
                     *view.lock().unwrap_or_else(|e| e.into_inner()) = (rows, failed);
                 };
                 update(&journal, false);
+                // One bounded search snapshot, tied to our exact clipboard sequence.
+                let mut checked_clipboard = None;
                 while rx.recv_blocking().is_ok() {
                     if reset.swap(false, Ordering::AcqRel) {
                         journal = Ok(Some(Journal::default()));
@@ -247,6 +249,7 @@ impl Operations {
                         cancel.transition(TaskState::Pending, TaskState::Running);
 
                         let mut task = Task::new(owner, version, id, cancel, stop.clone(), &events);
+                        task.checked_clipboard = checked_clipboard.take();
                         let name = kind(&op);
                         if let Ok(Some(j)) = &mut journal {
                             j.start(name);
@@ -277,6 +280,7 @@ impl Operations {
                             }
                             task.result.errors.push(e)
                         }
+                        checked_clipboard = task.checked_clipboard.take();
                         let r = &mut task.result;
                         r.affected.extend(
                             r.effects
@@ -416,6 +420,7 @@ impl Operations {
 }
 pub(crate) struct Task<'a> {
     ticket: recovery::Ticket,
+    pub checked_clipboard: Option<(u32, SelectionSnapshot)>,
     pub owner: Option<isize>,
     pub version: Option<u32>,
     id: TaskId,
@@ -437,6 +442,7 @@ impl<'a> Task<'a> {
         events: &'a Sender<TaskEvent>,
     ) -> Self {
         Task {
+            checked_clipboard: None,
             ticket: Default::default(),
             owner,
             version,
