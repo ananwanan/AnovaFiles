@@ -33,6 +33,9 @@ enum Prompt {
 }
 pub struct Writes {
     pub(super) center: bool,
+    recovery: anova_fs::RecoveryView,
+    reviewing: Option<u64>,
+    saving_review: bool,
     selected: Option<TaskId>,
     snapshots: std::collections::HashMap<TaskId, TaskProgress>,
     details: VecDeque<String>,
@@ -108,6 +111,25 @@ impl Writes {
         }
         let worker = match Operations::with_owner(owner) {
             Ok((worker, events)) => {
+                let updates = worker.review.clone();
+                cx.spawn(async move |shell, cx| {
+                    while let Ok(view) = updates.recv().await {
+                        if shell
+                            .update(cx, |s, cx| {
+                                if view.first.as_ref().map(|record| record.id) != s.writes.reviewing
+                                {
+                                    s.writes.reviewing = None;
+                                }
+                                s.writes.recovery = view;
+                                cx.notify()
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
                 cx.spawn_in(window, async move |shell, cx| {
                     while let Ok(event) = events.recv().await {
                         if !matches!(
@@ -129,6 +151,9 @@ impl Writes {
         };
         Self {
             center: false,
+            recovery: Default::default(),
+            reviewing: None,
+            saving_review: false,
             selected: None,
             snapshots: Default::default(),
             details: Default::default(),
@@ -578,6 +603,9 @@ impl Shell {
                 | "Stop"
                 | "Remove"
                 | "Clear history"
+                | "Review"
+                | "Mark reviewed"
+                | "Copy details"
                 | "Cancel task"
                 | "Cancel scan"
         );
@@ -628,9 +656,12 @@ impl Shell {
                     self.writes.notice = "No batch rename to undo in this session".into();
                 }
             }
-            "Tasks" => self.writes.center = !self.writes.center,
+            "Tasks" => {
+                self.writes.reviewing = None;
+                self.writes.center = !self.writes.center;
+            }
             "Next" | "Previous" | "Pause" | "Resume" | "Stop" | "Remove" | "Retry"
-            | "Clear history" => {
+            | "Clear history" | "Review" | "Mark reviewed" | "Copy details" => {
                 return self.task_control(label, window, cx);
             }
             #[cfg(windows)]
@@ -806,6 +837,10 @@ impl Shell {
         if !self.writes.center || self.modal() {
             return;
         }
+        if matches!(label, "Review" | "Mark reviewed" | "Copy details") {
+            self.review_record(label, cx);
+            return;
+        }
         let i = self.selected_task();
         let n = self.writes.pending.len();
         #[cfg(windows)]
@@ -858,6 +893,45 @@ impl Shell {
         }
         cx.notify()
     }
+    fn review_record(&mut self, label: &str, cx: &mut Context<Self>) {
+        let w = &mut self.writes;
+        let (Some(record), Some(worker)) = (&w.recovery.first, &w.worker) else {
+            return;
+        };
+        let id = record.id;
+        if label == "Copy details" {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(
+                "{}\n{}",
+                record.details, record.guidance
+            )));
+            w.notice = "Copied recovery details".into();
+        } else if w.saving_review {
+            return;
+        } else if w.reviewing != Some(id) {
+            w.reviewing = Some(id);
+        } else {
+            let recovery = worker.recovery.clone();
+            w.reviewing = None;
+            w.saving_review = true;
+            cx.spawn(async move |shell, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { recovery.acknowledge(id) })
+                    .await;
+                let _ = shell.update(cx, |s, cx| {
+                    s.writes.saving_review = false;
+                    s.writes.notice = match result {
+                        Ok(()) => "Marked reviewed. No data files changed.".into(),
+                        Err(error) => format!("Review was not saved. {error}"),
+                    };
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        cx.notify()
+    }
+
     pub(crate) fn task_center(
         &self,
         t: Tokens,
@@ -878,6 +952,65 @@ impl Shell {
             .overflow_y_scroll()
             .h(px(144.))
             .px(Tokens::GUTTER);
+        if let Some(error) = &w.recovery.error {
+            list = list.child(div().text_color(t.error).child(error.clone()));
+        }
+        if let Some(record) = &w.recovery.first {
+            let confirming = w.reviewing == Some(record.id);
+            let mut card = div()
+                .flex()
+                .flex_col()
+                .bg(t.panel)
+                .px(Tokens::GAP)
+                .rounded(Tokens::RADIUS)
+                .border_1()
+                .border_color(t.border)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(Tokens::GAP)
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .text_color(t.accent)
+                                .child(format!(
+                                    "Recovery • {} to review • {}",
+                                    w.recovery.pending, record.title
+                                )),
+                        )
+                        .child(command_button("Copy details", t, cx))
+                        .when(!w.saving_review, |d| {
+                            d.child(command_button(
+                                if confirming {
+                                    "Mark reviewed"
+                                } else {
+                                    "Review"
+                                },
+                                t,
+                                cx,
+                            ))
+                        }),
+                )
+                .child(if confirming {
+                    "Dismiss this record only after checking the files. No data files will change."
+                } else {
+                    record.guidance
+                });
+            for line in record.details.lines().skip(1) {
+                card = card.child(
+                    div()
+                        .truncate()
+                        .child(line.chars().take(180).collect::<String>()),
+                );
+            }
+            list = list.child(card.child(
+                div().text_color(t.muted).text_size(Tokens::SMALL).child(
+                    "Alt+Shift+D copies details • Alt+Shift+R reviews • Ctrl+J closes Tasks",
+                ),
+            ));
+        }
         #[cfg(windows)]
         if let Some(row) = self.index_task(t, cx) {
             list = list.child(row);
@@ -991,6 +1124,10 @@ impl Shell {
             .px(Tokens::GUTTER)
             .gap(Tokens::GAP)
             .child(command_button("Tasks", t, cx))
+            .when(
+                self.writes.recovery.first.is_some() || self.writes.recovery.error.is_some(),
+                |d| d.child(div().text_color(t.error).child("Recovery • Ctrl+J")),
+            )
             .map(|d| d.h(Tokens::TOOL).flex_shrink_0())
             .when_some(active, |d, (id, label, _, _)| {
                 d.child(format!(
