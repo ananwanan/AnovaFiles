@@ -281,6 +281,7 @@ impl Task<'_> {
             }
             // The complete identity map is durable before the first mutation.
             journal.sync_all()?;
+            self.record_backup(&batch.parent, &batch.parent.join(&journal_name))?;
             for next in [Position::Stage, Position::Final] {
                 if !staged && next == Position::Stage {
                     continue;
@@ -406,8 +407,10 @@ impl Task<'_> {
             }
         }
         if keep {
+            self.retain_backup();
             let _ = journal.sync_all();
         } else if let Err(e) = native::discard(&journal) {
+            self.retain_backup();
             self.result.errors.push(context(
                 "Remove recovery journal",
                 &batch.parent.join(&journal_name),

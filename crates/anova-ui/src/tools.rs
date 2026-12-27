@@ -210,6 +210,15 @@ impl Shell {
 
                 let current = t.current || empty;
                 let mut job = t.job.clone();
+                if let Some(worker) = &self.writes.worker {
+                    job.recovery = worker.recovery.clone();
+                } else if matches!(
+                    label,
+                    "Export" | "Replace output" | "Confirm marked" | "Confirm recycle"
+                ) {
+                    t.status = "Recovery worker unavailable. Restart before writing.".into();
+                    return;
+                }
                 job.metrics = Arc::default();
                 job.argument = t.field.read(cx).value().trim().to_string();
                 if rescan && let Some(spec) = &t.scope {

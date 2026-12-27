@@ -213,7 +213,9 @@ impl Job {
             let root = target_chain
                 .last()
                 .ok_or_else(|| invalid("Missing target parent"))?;
-            staged_recycle(root, target, b, |path| crate::windows::shell(path, true))
+            staged_recycle(root, target, b, &self.recovery, &keep.path, |path| {
+                crate::windows::shell(path, true)
+            })
         } else {
             Ok(())
         }
@@ -311,6 +313,8 @@ pub(super) fn staged_recycle(
     root: &File,
     row: &Row,
     file: File,
+    recovery: &crate::Recovery,
+    keeper: &Path,
     recycle: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -333,6 +337,12 @@ pub(super) fn staged_recycle(
         }
         let chain = native::tool_parents(&dir)?;
         let stage = chain.last().ok_or_else(|| invalid("Missing stage"))?;
+        let ticket = recovery.begin(
+            crate::RecoveryAction::RecycleDuplicate,
+            Some(keeper),
+            Some(&row.path),
+            Some(&path),
+        )?;
         native::publish(&file, stage, name)?;
         drop(file);
         let attempt = (|| {
@@ -356,6 +366,7 @@ pub(super) fn staged_recycle(
                 native::publish(&retry, root, name)
             })();
             if let Err(reason) = restore {
+                ticket.retain();
                 return Err(io::Error::other(format!(
                     "{error}. Restore failed: {reason}. Check {} and the Recycle Bin",
                     path.display()

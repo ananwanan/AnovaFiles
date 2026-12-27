@@ -101,6 +101,7 @@ fn elapsed(start: std::time::Instant) -> u64 {
 }
 #[derive(Default, Clone)]
 pub struct Job {
+    pub recovery: crate::Recovery,
     pub metrics: Arc<Measurements>,
     pub cancel: Arc<AtomicBool>,
     pub progress: Option<async_channel::Sender<(String, Vec<Row>)>>,
@@ -356,13 +357,20 @@ mod safety_tests {
             let parent = native::tool_parents(root.path())?;
             let file = open(&path, Mode::VerifiedMove)?;
             let mut recovery = PathBuf::new();
-            let result = staged_recycle(parent.last().unwrap(), &rows[0], file, |stage| {
-                recovery = stage.to_owned();
-                if competitor {
-                    fs::write(&path, b"external")?
-                }
-                Err(invalid("Injected failure"))
-            });
+            let result = staged_recycle(
+                parent.last().unwrap(),
+                &rows[0],
+                file,
+                &Default::default(),
+                &path,
+                |stage| {
+                    recovery = stage.to_owned();
+                    if competitor {
+                        fs::write(&path, b"external")?
+                    }
+                    Err(invalid("Injected failure"))
+                },
+            );
             assert!(result.is_err());
             if competitor {
                 assert_eq!(fs::read(&path)?, b"external");

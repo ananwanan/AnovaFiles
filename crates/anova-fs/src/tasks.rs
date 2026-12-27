@@ -1,5 +1,8 @@
+mod recovery;
 use crate::journal::Journal;
 use anova_core::*;
+pub(crate) use recovery::Action as RecoveryAction;
+pub use recovery::{Recovery, RecoveryNotice, RecoveryView};
 use std::sync::atomic::{AtomicBool, Ordering};
 type Archive = Arc<Mutex<(VecDeque<String>, bool)>>;
 fn kind(op: &FileOperation) -> &'static str {
@@ -106,6 +109,8 @@ pub enum Message {
 pub struct TaskEvent(pub TaskId, pub Message);
 struct Job(TaskId, Cancel, FileOperation, Option<u32>);
 pub struct Operations {
+    pub recovery: Recovery,
+    pub review: Receiver<RecoveryView>,
     tools: Sender<(u64, String, bool)>,
     native: bool,
     archive: Archive,
@@ -206,10 +211,14 @@ impl Operations {
         let view = archive.clone();
         let clear = Arc::new(AtomicBool::new(false));
         let reset = clear.clone();
+        let (recovery, review) = Recovery::channel();
+        let writes = recovery.clone();
         std::thread::Builder::new()
             .name("file-operations".into())
             .spawn(move || {
                 let path = owner.and_then(|_| Journal::path().ok());
+                let authorized = owner.is_none() || writes.load(path.as_deref().and_then(|p|p.parent()));
+                let path = path.filter(|_|authorized);
                 let mut journal = path.as_deref().map(Journal::read).transpose();
                 let update = |log: &io::Result<Option<Journal>>, save: bool| {
                     let (rows, failed) = match (log, path.as_deref()) {
@@ -244,7 +253,21 @@ impl Operations {
                             update(&journal, true)
                         }
                         task.publish(true);
-                        let status = task.execute(op);
+                        let ticket = if owner.is_some() {
+                            writes.operation(&op)
+                        } else {
+                            Ok(recovery::Ticket::default())
+                        };
+                        let status = match ticket {
+                            Ok(ticket) => {
+                                task.ticket = ticket;
+                                task.execute(op)
+                            }
+                            Err(e) => {
+                                task.result.progress.total = 1;
+                                Err(OperationError::new("Save recovery record before writing", None, e))
+                            }
+                        };
                         if let Err(e) = status
                             && !task.cancel.requested()
                         {
@@ -297,6 +320,7 @@ impl Operations {
                             ));
                             update(&journal, true);
                         }
+                        drop(task.ticket);
                         *current.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         if events
                             .send_blocking(TaskEvent(id, Message::Finished(task.result)))
@@ -309,6 +333,8 @@ impl Operations {
             })?;
         Ok((
             Self {
+                recovery,
+                review,
                 tools,
                 native: owner.is_some(),
                 archive,
@@ -389,6 +415,7 @@ impl Operations {
     }
 }
 pub(crate) struct Task<'a> {
+    ticket: recovery::Ticket,
     pub owner: Option<isize>,
     pub version: Option<u32>,
     id: TaskId,
@@ -410,6 +437,7 @@ impl<'a> Task<'a> {
         events: &'a Sender<TaskEvent>,
     ) -> Self {
         Task {
+            ticket: Default::default(),
             owner,
             version,
             id,

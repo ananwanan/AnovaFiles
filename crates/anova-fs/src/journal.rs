@@ -86,9 +86,14 @@ impl Journal {
         self.save_with_wait(path, std::thread::sleep)
     }
 
-    fn save_with_wait(
-        &self,
+    fn save_with_wait(&self, path: &Path, wait: impl FnMut(std::time::Duration)) -> io::Result<()> {
+        Self::publish(path, &serde_json::to_vec(self)?, true, wait)
+    }
+
+    pub(crate) fn publish(
         path: &Path,
+        bytes: &[u8],
+        replace: bool,
         mut wait: impl FnMut(std::time::Duration),
     ) -> io::Result<()> {
         use windows_sys::Win32::Foundation::{
@@ -97,8 +102,11 @@ impl Journal {
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         fs::create_dir_all(dir)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        tmp.write_all(&serde_json::to_vec(self)?)?;
+        tmp.write_all(bytes)?;
         tmp.as_file().sync_all()?;
+        if !replace {
+            return tmp.persist_noclobber(path).map(|_| ()).map_err(|e| e.error);
+        }
         // Windows can reject replacement while an observer reads history,
         // even with FILE_SHARE_DELETE. Retry the same flushed file on the
         // operations worker for at most 63 ms of requested sleep.

@@ -299,6 +299,9 @@ impl Job {
         let parent = p.parent().ok_or_else(|| invalid("Missing parent"))?;
         let _pins = native::tool_parents(parent)?;
         let mut f = tempfile::NamedTempFile::new_in(parent)?;
+        let ticket =
+            self.recovery
+                .begin(crate::RecoveryAction::Export, None, Some(p), Some(f.path()))?;
         let suffix = p.extension().unwrap_or_default().to_ascii_lowercase();
         let ext = suffix.to_str().unwrap_or("");
         if ext == "csv" {
@@ -400,9 +403,11 @@ impl Job {
                 let chain = native::tool_parents(&backup)?;
                 let dir = chain.last().ok_or_else(|| invalid("Missing backup"))?;
                 self.check()?;
+                ticket.backup(p, &backup.join(name))?;
                 native::publish(&original, dir, name)?;
                 if let Err(e) = f.persist_noclobber(p) {
                     native::publish(&original, root, name).map_err(|err| {
+                        ticket.retain();
                         io::Error::other(format!(
                             "{e}. Restore failed: {err}. Original in {}",
                             backup.display()
@@ -411,6 +416,7 @@ impl Job {
                     return Err(e.error);
                 }
                 native::discard(&original).map_err(|e| {
+                    ticket.retain();
                     io::Error::other(format!(
                         "Published. Previous file in {}: {e}",
                         backup.display()
