@@ -34,12 +34,16 @@ fn rebuild_under_churn(index: &Index, root: &Path, anchor: &Path) -> TestResult 
     // 64 KiB record budget while the worker is prevented from draining it.
     let a = root.join("a".repeat(140));
     let b = root.join("b".repeat(140));
-    fs::write(&a, b"burst")?;
+    // The first completion may cover only the very first change. Start
+    // with a rename, which always requires full reconciliation, then
+    // saturate any OS-side buffer while that completion is pending.
+    let original = root.join("index-0");
+    fs::rename(&original, &a)?;
     for _ in 0..96 {
         fs::rename(&a, &b)?;
         fs::rename(&b, &a)?;
     }
-    fs::remove_file(&a)?;
+    fs::rename(&a, &original)?;
     scan.pause(false);
     index.wait(|e| {
         matches!(e, Event::State(state) if state.roots[0].state == "pending"
@@ -171,6 +175,9 @@ fn mixed_io() -> TestResult {
             order.swap(i, state as usize % (i + 1));
         }
         for action in order {
+            if cycles == 0 {
+                println!("first cycle action={action}");
+            }
             match action {
                 0 => rebuild_under_churn(&index, &root, &anchor)?,
                 1 => {

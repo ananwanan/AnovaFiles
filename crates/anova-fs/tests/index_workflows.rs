@@ -24,6 +24,7 @@ struct Index {
     provider: Provider,
     events: async_channel::Receiver<Event>,
 }
+#[track_caller]
 fn until(mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
@@ -56,6 +57,7 @@ impl Index {
             events,
         }
     }
+    #[track_caller]
     fn wait(&self, mut check: impl FnMut(Event) -> bool) {
         until(|| {
             while let Ok(e) = self.events.try_recv() {
@@ -70,6 +72,7 @@ impl Index {
             false
         });
     }
+    #[track_caller]
     fn ready(&self, n: usize) {
         self.wait(|e|matches!(e,Event::State(s) if s.roots.len()==n && s.roots.iter().all(|r|r.state=="ready")))
     }
@@ -86,6 +89,7 @@ impl Index {
         self.provider.run(&q, &mut hits)?;
         Ok(hits.0)
     }
+    #[track_caller]
     fn expect(&self, root: &Path, term: &str, expected: &[&Path]) -> Vec<FileEntry> {
         let mut hits = vec![];
         until(|| {
