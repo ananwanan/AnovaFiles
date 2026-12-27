@@ -1,3 +1,4 @@
+mod accessible;
 mod batch;
 mod chrome;
 mod commands;
@@ -193,6 +194,7 @@ pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) ->
 
 type Editors = [Entity<InputState>; 2];
 struct Shell {
+    accessibility: Option<anova_fs::accessibility::Bridge>,
     #[cfg(windows)]
     tools: tools::Tools,
     batch: batch::Editor,
@@ -268,6 +270,7 @@ impl Render for Shell {
                 .into_any_element();
         }
         self.check_search();
+        self.publish_accessibility(window, cx);
         self.writes.zones.clear();
         #[cfg(windows)]
         if self.tools.active {
@@ -292,6 +295,7 @@ impl Render for Shell {
         let loading = self.enumerating;
         div()
             .id("anova")
+            .capture_key_down(cx.listener(Self::browse_keys))
             .when(frame_trace::enabled(), |root| {
                 root.child(
                     gpui::canvas(

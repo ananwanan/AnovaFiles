@@ -74,14 +74,49 @@ impl Shell {
             match Worker::lane(side == 0) {
                 Ok((worker, events)) => {
                     let updates = cx.spawn_in(window, async move |shell, cx| {
-                        while let Ok(update) = events.recv().await {
-                            if cx
-                                .update(|window, cx| {
-                                    shell.update(cx, |this, cx| this.apply(update, window, cx))
-                                })
-                                .is_err()
-                            {
-                                break;
+                        while let Ok(event) = events.recv().await {
+                            let mut pending = Some(event);
+                            let mut checked = None;
+                            // Keep at most one reconciliation per lane. Recheck the
+                            // selection and generation together on the UI thread.
+                            while let Some(update) = pending.take() {
+                                let Ok(Ok(next)) = cx.update(|window, cx| {
+                                    shell.update(cx, |this, cx| {
+                                        let pane = this.workspace.current().panes.get(side);
+                                        if let Event::Complete { ref view, .. }
+                                        | Event::Projected(ref view) = update.event
+                                            && let Some(p) = pane
+                                            && update.matches(p.id, p.generation)
+                                            && (p.selection.count() > 2048
+                                                || p.selection.shares_projection())
+                                            && !checked.as_ref().is_some_and(|(old, _)| {
+                                                p.selection.same_snapshot(old)
+                                            })
+                                        {
+                                            let selection = p.selection.clone();
+                                            let index = view.indexes.clone();
+                                            pending = Some(update);
+                                            return Some((selection, index));
+                                        }
+                                        this.apply(update, checked.take(), window, cx);
+                                        None
+                                    })
+                                }) else {
+                                    return;
+                                };
+                                if let Some((old, index)) = next {
+                                    let retired = checked.take();
+                                    checked = Some(
+                                        cx.background_executor()
+                                            .spawn(async move {
+                                                drop(retired);
+                                                let mut fresh = old.clone();
+                                                fresh.intersect(index);
+                                                (old, fresh)
+                                            })
+                                            .await,
+                                    );
+                                }
                             }
                             // Yield between batches even when the output queue is full.
                             cx.background_executor()
@@ -100,6 +135,7 @@ impl Shell {
         let pane = Self::pane(anova_core::PaneId(1), load, None, window, cx);
         pane.files_focus.focus(window);
         Self {
+            accessibility: Self::accessibility_bridge(window),
             store,
             ready,
             find: crate::find::Form::new(window, cx),
@@ -314,7 +350,13 @@ impl crate::Pane {
     }
 }
 impl Shell {
-    fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply(
+        &mut self,
+        update: Update,
+        checked: Option<(anova_core::SelectionState, anova_core::SelectionState)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if update.id == RequestId::default() {
             if let Event::Bookmarks(places) = update.event {
                 for place in places {
@@ -353,22 +395,32 @@ impl Shell {
             .position(|p| update.matches(p.id, p.generation))
         else {
             cx.background_executor()
-                .spawn(async move { drop(update) })
+                .spawn(async move { drop((update, checked)) })
                 .detach();
             return;
         };
-        self.workspace.tabs[active].panes[side].apply_event(
-            update.event,
-            &mut self.lanes[side],
-            window,
-            cx,
-        )
+        let pane = &mut self.workspace.tabs[active].panes[side];
+        let mut prepared = None;
+        if let Some((old, fresh)) = checked {
+            if pane.selection.same_snapshot(&old) {
+                prepared = Some(fresh);
+                cx.background_executor()
+                    .spawn(async move { drop(old) })
+                    .detach();
+            } else {
+                cx.background_executor()
+                    .spawn(async move { drop((old, fresh)) })
+                    .detach();
+            }
+        }
+        pane.apply_event(update.event, prepared, &mut self.lanes[side], window, cx)
     }
 }
 impl crate::Pane {
     fn apply_event(
         &mut self,
         event: Event,
+        prepared: Option<anova_core::SelectionState>,
         lane: &mut Option<Worker>,
         window: &mut Window,
         cx: &mut Context<Shell>,
@@ -454,34 +506,46 @@ impl crate::Pane {
                     LoadState::Ready
                 };
                 if options == self.options {
-                    self.install_view(view, cx);
+                    self.install_view(view, prepared, cx);
                 } else {
                     cx.background_executor()
-                        .spawn(async move { drop(view) })
+                        .spawn(async move { drop((view, prepared)) })
                         .detach();
                     self.project(lane, cx);
                 }
             }
             Event::Projected(view) => {
                 self.projecting = false;
-                self.install_view(view, cx);
+                self.install_view(view, prepared, cx);
             }
         }
         cx.notify();
     }
 
-    fn install_view(&mut self, view: DirectoryView, cx: &mut Context<Shell>) {
+    fn install_view(
+        &mut self,
+        view: DirectoryView,
+        prepared: Option<anova_core::SelectionState>,
+        cx: &mut Context<Shell>,
+    ) {
         if let Some(row) = self.restore_row.take() {
             self.scroll.scroll_to_item_strict(
                 row.min(view.entries.len().saturating_sub(1)),
                 ScrollStrategy::Top,
             )
         }
-        self.selection.retain(|entry| {
-            view.index(entry)
-                .and_then(|index| view.entries.get(index))
-                .cloned()
-        });
+        if let Some(fresh) = prepared {
+            let old = std::mem::replace(&mut self.selection, fresh);
+            cx.background_executor()
+                .spawn(async move { drop(old) })
+                .detach();
+        } else {
+            self.selection.retain(|entry| {
+                view.index(entry)
+                    .and_then(|index| view.entries.get(index))
+                    .cloned()
+            });
+        }
         if let Some(path) = self.select.take()
             && let Some(index) = view.indexes.get(&anova_core::FileEntry {
                 identity: None,

@@ -1,7 +1,9 @@
 use crate::{Shell, Tokens, chrome::button};
 use anova_core::*;
 use anova_fs::{Cancel, Conflict, Message, Operations, TaskEvent};
-use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Window, div, prelude::*, px};
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, Focusable, Pixels, Point, Window, div, prelude::*, px,
+};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -52,6 +54,7 @@ pub struct Writes {
 
     notice: String,
     prompt: Option<Prompt>,
+    prompt_choice: Option<&'static str>,
     conflict: Option<Conflict>,
     all: bool,
     input: Entity<InputState>,
@@ -172,6 +175,7 @@ impl Writes {
             clipboard_version: 0,
 
             prompt: None,
+            prompt_choice: None,
             conflict: None,
             all: false,
         }
@@ -260,6 +264,33 @@ impl Shell {
     pub fn conflict(&self) -> bool {
         self.writes.conflict.is_some()
     }
+    pub(super) fn dialog_description(&self) -> Option<(&'static str, &'static str)> {
+        if self.conflict() {
+            return Some((
+                "File conflict",
+                "Alt+S skips. Alt+K keeps both. Alt+R replaces. Escape cancels.",
+            ));
+        }
+        match self.writes.prompt.as_ref()? {
+            Prompt::Name(None, _) => Some(("New item", "Enter a name. Escape cancels.")),
+            Prompt::Name(Some(_), _) => Some(("Rename", "Enter a name. Escape cancels.")),
+            Prompt::Menu(_) => Some(("File commands", "Escape returns to the list.")),
+            Prompt::Delete(DeleteMode::PermanentConfirmed, _, _) => {
+                Some(("Permanently delete", "Cannot be undone. Escape cancels."))
+            }
+            Prompt::Delete(_, _, _) => Some(("Move to Recycle Bin", "Escape cancels.")),
+        }
+    }
+
+    pub(super) fn task_description(&self) -> String {
+        let w = &self.writes;
+        format!(
+            "{} pending, {} recovery records. {}",
+            w.pending.len(),
+            w.recovery.pending,
+            w.notice
+        )
+    }
     pub fn modal(&self) -> bool {
         self.archive.active()
             || self.batch.active()
@@ -315,6 +346,7 @@ impl Shell {
                     self.archive.close(window, cx);
                 }
                 self.writes.prompt = None;
+                self.writes.prompt_choice = None;
                 self.writes.notice = "Waiting for a conflict decision".into();
                 self.writes.conflict_id = Some(id);
                 self.writes.conflict = Some(c);
@@ -515,6 +547,7 @@ impl Shell {
                                 cx.notify();
                                 return;
                             }
+                            this.writes.prompt_choice = None;
                             this.writes.prompt =
                                 Some(Prompt::Delete(DeleteMode::Recycle, selection, count));
                             this.writes.focus.focus(w);
@@ -528,6 +561,7 @@ impl Shell {
         .detach();
     }
     pub fn menu(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.writes.prompt_choice = None;
         let size = window.viewport_size();
         self.writes.prompt = Some(Prompt::Menu(Point {
             x: point.x.min(size.width - px(188.)).max(px(0.)),
@@ -570,6 +604,7 @@ impl Shell {
         cx.notify()
     }
     pub fn command(&mut self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.writes.prompt_choice = None;
         if let Some(c) = self.writes.conflict.as_ref() {
             use ConflictResolution::*;
             let resolution = match label {
@@ -1141,7 +1176,75 @@ impl Shell {
                 d.child(command_button("Cancel task", t, cx))
             })
     }
+    fn prompt_commands(&self) -> &'static [&'static str] {
+        if self.conflict() {
+            return &["Cancel", "Skip", "Keep both", "Replace"];
+        }
+        match self.writes.prompt {
+            Some(Prompt::Delete(DeleteMode::PermanentConfirmed, _, _)) => {
+                &["Cancel", "Permanently delete"]
+            }
+            Some(Prompt::Delete(_, _, _)) => &["Cancel", "Recycle"],
+            Some(Prompt::Name(None, _)) => &["", "Create file", "Create folder", "Cancel"],
+            Some(Prompt::Name(Some(_), _)) => &["", "Save", "Cancel"],
+            Some(Prompt::Menu(_)) => &TOOLS,
+            None => &[],
+        }
+    }
+
+    pub(super) fn prompt_key(
+        &mut self,
+        key: &str,
+        back: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let items = self.prompt_commands();
+        let input = self.writes.input.read(cx).focus_handle(cx).is_focused(w);
+        if items.is_empty() || (input && key != "tab") {
+            return;
+        }
+        let current = self
+            .writes
+            .prompt_choice
+            .and_then(|value| items.iter().position(|&s| value == s));
+        match key {
+            "tab" | "up" | "down" | "left" | "right" => {
+                let reverse = back || matches!(key, "up" | "left");
+                let i = if reverse {
+                    (current.unwrap_or(0) + items.len() - 1) % items.len()
+                } else {
+                    current.map_or(usize::from(input), |i| (i + 1) % items.len())
+                };
+                if items[i].is_empty() {
+                    self.writes.prompt_choice = None;
+                    self.writes.input.update(cx, |s, cx| s.focus(w, cx));
+                } else {
+                    self.writes.prompt_choice = Some(items[i]);
+                    self.writes.focus.focus(w);
+                }
+            }
+            "enter" | "space" if !input => {
+                if let Some(i) = current {
+                    self.command(items[i], w, cx)
+                }
+            }
+            _ => return,
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     pub fn overlay(&self, t: Tokens, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let choice = self.writes.prompt_choice;
+        let action = |label: &'static str, cx: &mut Context<Shell>| {
+            button(label, label, t)
+                .when(choice == Some(label), |d| {
+                    d.bg(t.selection).border_1().border_color(t.focus)
+                })
+                .on_click(cx.listener(move |s, _, w, cx| s.command(label, w, cx)))
+        };
         let mut card = div()
             .id("prompt")
             .flex()
@@ -1197,7 +1300,7 @@ impl Shell {
                         .absolute()
                         .left(point.x)
                         .top(point.y)
-                        .children(TOOLS.map(|label| command_button(label, t, cx)));
+                        .children(TOOLS.map(|label| action(label, cx)));
                     buttons = &["Cancel"];
                 }
                 Prompt::Name(path, _) => {
@@ -1246,7 +1349,7 @@ impl Shell {
                             .flex()
                             .justify_end()
                             .gap(Tokens::GAP)
-                            .children(buttons.iter().map(|label| command_button(label, t, cx))),
+                            .children(buttons.iter().map(|label| action(label, cx))),
                     ),
                 ),
         )
