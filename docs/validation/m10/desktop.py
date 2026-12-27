@@ -145,7 +145,7 @@ def check(app, folder, data, out, light):
             client.wait()
 
 
-def trial(out, light):
+def trial(out, light, dpi):
     with tempfile.TemporaryDirectory(prefix="anova-access-") as tmp:
         root = Path(tmp)
         folder, data = root / "Documents", root / "Settings"
@@ -158,6 +158,8 @@ def trial(out, light):
                        target=[68,58,92,98], artifact=None)
         (data / "recovery.json").write_text(json.dumps(dict(version=1,next=2,pending=[pending])))
         with launch(root, data) as app:
+            if dpi is not None:
+                assert app.dpi == dpi, (app.dpi, dpi)
             check(app, folder, data, out, light)
         assert before == {p.name:p.read_bytes() for p in folder.iterdir()}
 
@@ -166,6 +168,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=Path("target/m10-desktop"))
     parser.add_argument("--light", action="store_true")
+    parser.add_argument("--dpi", type=int)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    trial(args.out, args.light)
+    trial(args.out, args.light, args.dpi)
