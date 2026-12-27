@@ -1,5 +1,10 @@
 use super::*;
 use std::{os::windows::ffi::OsStringExt, process::Command, thread};
+#[test]
+fn missing_window_cannot_disable_recovery_for_desktop_jobs() {
+    assert!(Operations::with_owner(None).is_err());
+    assert!(Operations::with_owner(Some(0)).is_err());
+}
 
 fn started(root: &Path) -> (Recovery, Receiver<RecoveryView>) {
     let (recovery, updates) = Recovery::channel();

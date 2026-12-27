@@ -193,10 +193,19 @@ impl Operations {
         self.clear.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
     }
+    /// Explicit headless entry point for isolated callers without a desktop profile.
     pub fn spawn() -> io::Result<(Self, Receiver<TaskEvent>)> {
-        Self::with_owner(None)
+        Self::start(None)
     }
     pub fn with_owner(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
+        if owner.is_none_or(|hwnd| hwnd == 0) {
+            return Err(io::Error::other(
+                "File operations unavailable without a window for recovery.",
+            ));
+        }
+        Self::start(owner)
+    }
+    fn start(owner: Option<isize>) -> io::Result<(Self, Receiver<TaskEvent>)> {
         let (wake, rx) = bounded(1);
         let (tools, updates) = bounded(32);
         let queue = Arc::new(Mutex::new(VecDeque::new()));
