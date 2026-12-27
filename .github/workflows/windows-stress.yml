@@ -1,0 +1,69 @@
+name: Windows performance and stability
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Select a workload. Desktop trials require an unlocked, disposable runner.
+        type: choice
+        options: [projections, browse, index, mixed, desktop]
+        required: true
+      scale:
+        description: Largest folder or index size
+        type: choice
+        options: ["100", "1000", "10000", "100000", "500000", "1000000"]
+        default: "100000"
+      seconds:
+        description: Timed workload in seconds
+        type: choice
+        options: ["300", "1800", "7200", "28800"]
+        default: "300"
+permissions:
+  contents: read
+jobs:
+  exercise:
+    runs-on: ${{ (inputs.suite == 'desktop' || inputs.seconds == '28800') && fromJSON('["self-hosted","Windows","X64","anova-test"]') || 'windows-2025-vs2026' }}
+    timeout-minutes: ${{ inputs.seconds == '28800' && 570 || 335 }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Prepare the pinned toolchain and isolated measurement environment
+        run: |
+          $channel = (Get-Content rust-toolchain.toml | Select-String '^channel = "([^"]+)"$').Matches[0].Groups[1].Value
+          rustup toolchain install "$channel-x86_64-pc-windows-msvc" --profile minimal
+          if ($LASTEXITCODE) { throw 'rustup failed' }
+          python -m venv "$env:RUNNER_TEMP\anova-metrics"
+          & "$env:RUNNER_TEMP\anova-metrics\Scripts\python.exe" -m pip install --only-binary=:all: psutil Pillow
+          if ($LASTEXITCODE) { throw 'Metrics dependencies failed' }
+          "$env:RUNNER_TEMP\anova-metrics\Scripts" >> $env:GITHUB_PATH
+          $fxc = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\fxc.exe' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Missing x64 shader compiler' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+          git rev-parse HEAD
+          rustc -Vv
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors
+      - name: Run selected validation
+        env:
+          SUITE: ${{ inputs.suite }}
+          SECONDS: ${{ inputs.seconds }}
+          SCALE: ${{ inputs.scale }}
+        run: |
+          switch ($env:SUITE) {
+            'projections' { cargo test -p anova-core --release --locked --test large_views -- --ignored --nocapture }
+            'index' { python -X utf8 -u docs/validation/m9.6/scale.py $env:SCALE }
+            'browse' { python -X utf8 -u docs/validation/m10/browse.py --max $env:SCALE }
+            'mixed' { & ./docs/validation/m10/mixed_io.ps1 -Seconds $env:SECONDS }
+            'desktop' {
+              cargo build --workspace --release --locked
+              if ($LASTEXITCODE) { throw 'Release build failed' }
+              python -X utf8 -u docs/validation/m10/frames.py
+              if ($LASTEXITCODE) { throw 'Frame regression' }
+              python -X utf8 -u docs/validation/m10/soak.py --seconds $env:SECONDS
+            }
+            default { throw 'Unexpected suite' }
+          }
+          if ($LASTEXITCODE) { throw "Validation failed with $LASTEXITCODE" }
