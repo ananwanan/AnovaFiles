@@ -21,6 +21,7 @@ struct Source {
 fn collect(
     task: &Task<'_>,
     paths: &BTreeSet<PathBuf>,
+    checked: &HashMap<&Path, &FileEntry>,
     destination: &Path,
 ) -> io::Result<Vec<Source>> {
     let first = paths
@@ -63,6 +64,9 @@ fn collect(
         if native::stamp(&file)? != stamp {
             return Err(invalid("Input changed"));
         }
+        if let Some(hit) = checked.get(path.as_path()) {
+            validate_hit(hit, &Stamp::from_file(&file)?)?;
+        }
         if stamp.directory {
             native::check_case(&file)?;
             name.push('/');
@@ -98,6 +102,7 @@ fn collect(
 pub(super) fn pack(
     task: &mut Task<'_>,
     paths: BTreeSet<PathBuf>,
+    checked: &HashMap<&Path, &FileEntry>,
     output: &Path,
     options: &Compression,
     password: Option<&str>,
@@ -130,7 +135,7 @@ pub(super) fn pack(
     } else {
         Target::inspect(root, filename)?
     };
-    let sources = collect(task, &paths, output)?;
+    let sources = collect(task, &paths, checked, output)?;
     if sources.iter().any(|s| {
         s.stamp.directory
             && chain
@@ -412,6 +417,12 @@ fn split(
     work
 }
 
+fn external_stage(work: &Path) -> io::Result<(Parent, File)> {
+    let parent = Parent::pin(work)?;
+    let stage = relative(parent.root()?, leaf(work)?, Mode::Folder)?;
+    Ok((parent, stage))
+}
+
 fn external(
     task: &mut Task<'_>,
     program: &Path,
@@ -437,15 +448,10 @@ fn external(
     let parent = chain.last().ok_or_else(|| invalid("Executable parent"))?;
     let pinned = relative(parent, leaf(program)?, Mode::Source)?;
     native::exact_name(&pinned, leaf(program)?)?;
-    let work = tempfile::Builder::new()
-        .prefix("anova-rar-")
-        .tempdir()?
-        .keep();
+    let id = windows_core::GUID::new()?.to_u128();
+    let work = std::env::temp_dir().join(format!("anova-rar-{id:032x}"));
+    let (_parents, location) = external_stage(&work)?;
     let result = (|| {
-        let parents = native::tool_parents(&work)?;
-        let location = parents
-            .last()
-            .ok_or_else(|| invalid("Temporary output parent"))?;
         let path = work.join("result.rar");
         let mut cmd = Command::new(program);
         cmd.current_dir(dir)
@@ -475,7 +481,7 @@ fn external(
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let mut result = relative(location, "result.rar", Mode::VerifiedMove)?;
+        let mut result = relative(&location, "result.rar", Mode::VerifiedMove)?;
         let len = result.metadata()?.len();
         if len > MAX_JOB + (128 << 20) {
             return Err(invalid("External archive size limit"));
@@ -484,10 +490,56 @@ fn external(
         native::discard(&result)?;
         Ok(())
     })();
-    if let Err(e) = fs::remove_dir(&work) {
+    if let Err(e) = native::discard(&location) {
         task.result
             .errors
             .push(context("Inspect external RAR staging directory", &work, e));
     }
     result
+}
+
+#[test]
+fn checked_creation_and_exclusive_external_stage() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("source");
+    fs::write(&path, "content")?;
+    let original = stamp(&path)?;
+    let entry = FileEntry {
+        id: EntryId(path.clone()),
+        name: "source".into(),
+        kind: EntryKind::File,
+        hidden: false,
+        size: Some(original.len),
+        modified: Some(original.modified),
+        identity: Some(original.id),
+    };
+    let checked = HashMap::from([(path.as_path(), &entry)]);
+    let output = root.path().join("out.7z");
+    let paths = BTreeSet::from([path.clone()]);
+    let (tx, _rx) = async_channel::bounded(1);
+    let task = Task::isolated(&tx);
+    drop(collect(&task, &paths, &checked, &output)?);
+    let old = root.path().join("old");
+    fs::rename(&path, &old)?;
+    fs::copy(&old, &path)?;
+    fs::File::options()
+        .write(true)
+        .open(&path)?
+        .set_modified(original.modified)?;
+    assert!(collect(&task, &paths, &checked, &output).is_err());
+    assert!(!output.try_exists()?);
+
+    let work = root.path().join("external");
+    let (_parents, stage) = external_stage(&work)?;
+    assert!(external_stage(&work).is_err());
+    assert!(fs::rename(&work, root.path().join("moved")).is_err());
+    let foreign = work.join("foreign");
+    fs::write(&foreign, "unrelated")?;
+    assert!(native::discard(&stage).is_err());
+    assert_eq!(fs::read(&foreign)?, b"unrelated");
+    fs::remove_file(&foreign)?;
+    native::discard(&stage)?;
+    drop(stage);
+    assert!(!work.try_exists()?);
+    Ok(())
 }

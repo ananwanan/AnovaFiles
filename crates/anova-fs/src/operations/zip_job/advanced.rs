@@ -28,7 +28,14 @@ impl Task<'_> {
                 password,
             } => {
                 let paths = self.prepare(&sources)?;
-                let r = create::pack(self, paths, &destination, &options, password.as_deref());
+                let r = create::pack(
+                    self,
+                    paths,
+                    &checked_entries(&sources),
+                    &destination,
+                    &options,
+                    password.as_deref(),
+                );
                 ("Create archive", destination, r)
             }
             ArchiveJob::Test {
