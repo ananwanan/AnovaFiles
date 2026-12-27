@@ -52,6 +52,30 @@ PASS Local preflight with Windows PowerShell 5.1 and -Install -Gui.
      refused a concurrent installation. Only hash-matched payload copies
      were removed from the earlier diagnostic directories.
 
+PASS Both hosted packaging jobs repeated at
+     55623529e167a2f51a4ef74824691c186a443df9537ae90e104ac54a9cdb4690
+     https://github.com/ananwanan/AnovaFiles/actions/runs/52122837245
+
+Windows 11 local candidate with the session writer lock
+30a5650041dcea7e6cb77c04f0d7ec7ac97c2cd7524a1c94b8d57e19ab2e07bb
+PASS 120 input files had matching SHA-256 before and after the build.
+     Both PE headers, versions, manifests and nine icon frames checked.
+     Both delay-load tables listed mfplat.dll and mfreadwrite.dll.
+
+AnovaFiles-0.1.0-windows-x64.msi             9,232,384 bytes
+4f1ccaf90a8045e4ac633ff773f0d70db3d1a980a714d0cd1e1b1aa9eb0c02c7
+AnovaFiles-0.1.0-windows-x64-portable.zip   12,614,589 bytes
+49868d572f7bd95c146844f279fd1e0c2c6b0cdd3195160ce2dcfdf640a1d7d3
+
+PASS Windows PowerShell 5.1 package.ps1 -Dist <candidate> -Install -Gui
+     22:57:40.606 to 22:57:57.035 UTC+8. Both editions passed the same
+     SQLite and archive checks as the container. Each real window opened,
+     responded and closed normally, saving tabs and an SQLite database
+     in its own directory. MSI 0.0.1 installed and upgraded to 0.1.0.
+     Uninstall preserved profile hashes. Event 1034 reported status 0.
+     No application folder, shortcut, registry marker or related MSI
+     remained after removal. The private test directory was removed.
+
 NOT RUN Optional signing with a real certificate. No signing credentials
      supplied. A malformed thumbprint was rejected before invoking SignTool.
 NOT RUN GUI on a pristine Windows 11 machine. No clean desktop runner was
