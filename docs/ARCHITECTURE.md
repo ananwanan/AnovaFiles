@@ -156,7 +156,8 @@ is a window event on lane zero. No thread joins run during GUI dispatch.
 Suspension evicts every inactive projection, index and source. Large old
 views and stale completions are dropped on the background executor. A pane
 retains at most 2,048 selected entries across suspension and reconciles by
-native identity on completion. Larger selections clear on suspension. Scroll
+native identity on completion. Larger selections clear on suspension, including
+a sparse selection that would retain a large projection. Scroll
 restores by approximate row, so a reordered directory can show different
 files. Closed tabs retain only ten lightweight layouts. The editor pool
 reuses GPUI Component 0.5.1 entities because their context menus retain a
@@ -164,6 +165,37 @@ strong editor reference. Each reuse installs fresh state and subscriptions.
 At most 200 open pane editor pairs are needed, plus the startup placeholder.
 The two visible directories, queued events and in-flight operations can
 still consume significant memory. There is no fixed byte ceiling.
+
+### M10 interactive enumeration and selection
+
+The browser uses `Work::Browse` for both lanes. It streams up to four
+512-entry batches of matching rows while opening. Refresh keeps the old
+view visible and sends no intermediate rows. The worker still enumerates
+every entry and builds the full filtered and sorted view. `Work::Open`
+retains the complete batch stream for consumers measuring enumeration.
+View construction folds each comparison name once, then reuses it for the
+query and sort. The virtual list builds only the visible range.
+
+Select-all and large contiguous selections reference the immutable
+projection's native-identity map and a half-open span. Sparse edits use
+copy-on-write addition and exclusion sets. Job snapshots retain membership
+independently of later edits. On completion a lane intersects large
+selections off-thread, then checks pane, generation and selection snapshot
+before publication. Superseded results are retired off-thread. Small ranges
+materialize immediately to avoid pinning a much larger view.
+
+### M10 Windows presentation adapters
+
+The application installs a window subclass for WM_GETOBJECT. The COM
+provider reads a small owned snapshot of visible regions. It never
+references GPUI entities or waits for a GPUI callback. Focus events are
+raised after releasing the snapshot lock. WM_NCDESTROY disconnects the
+snapshot and releases the subclass reference. See [accessibility](ACCESSIBILITY.md).
+
+In an explicit profiling session the composition root starts a private
+ETW logger. A GPUI canvas records paint state and time. Shutdown stops
+the session and reports lost events. Tracing is disabled by default.
+See [measurement protocol](PERFORMANCE.md).
 
 Split view reserves 300 logical pixels per side at supported window sizes.
 It hides the sidebar below 1,024 logical pixels. Pane-scoped element IDs

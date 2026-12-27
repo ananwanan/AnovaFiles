@@ -75,3 +75,14 @@ The production STA, popup and subclass code run there with a real GPUI
 owner window. The DLL is absent from the application and its distribution.
 This measures direct handler compatibility. The Shell's aggregate menu
 can include other providers with different behavior and resource costs.
+
+## Release regression
+
+On an unlocked Windows desktop, use x64 Developer PowerShell and run
+`./docs/validation/m9.7/provider.ps1 -Percent 125 -Cycles 16` at 120 DPI.
+The probe checks source hashes, menu flags, real drawing callbacks,
+submenu navigation, dismissal, focus, sentinels, unload and resource counts.
+Run the installed-handler trial separately with
+`cargo test -p anova-fs --locked --release --lib shell_menu_cycles -- --ignored --nocapture`.
+The fresh-STA comparison is a historical negative control. It is not the
+production path. See the [M10 report](milestones/M10-REPORT.md) for results.
