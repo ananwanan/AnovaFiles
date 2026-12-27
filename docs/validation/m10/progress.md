@@ -8,11 +8,20 @@
 - [x] Run the disposable multiformat publication and external sentinel trial.
 - [x] Exercise an independent 300-second native workload through shutdown and cleanup.
 - [x] Push first candidate 443fc14 and start both Windows workflows.
-- [ ] M10.1 Six real and synthetic scales, comparison and frame trace
-- [ ] M10.2 Lifecycle audit and repeated process measurements
-- [ ] M10.3 Recovery and interruption
-- [ ] M10.4 Mutation and cross-format sentinel regressions
-- [ ] M10.5 UI accessibility, themes, DPI and window sizes
-- [ ] M10.6 Deterministic stability workloads and timed checkpoints
-- [ ] M10.7 Windows ZIP, installer, upgrade and clean-host trial
-- [ ] M10.8 M0–M10 validation, local checks and delivered Windows run
+- [x] Verify 300 real index queries from 100 through one million files against recursion.
+- [x] Complete 2,525 feature observations, mixed I/O and twelve randomized GUI cycles.
+- [x] Replace the bare automation list with bounded file rows and hear Narrator read name and position.
+- [x] Exercise portable, per-user and clean-container startup and archive reading.
+- [x] Protect desktop session publication with a writer lease and exercise a second process.
+- [x] M10.1 Six real and synthetic scales, comparison and frame trace
+- [x] M10.2 Lifecycle audit and repeated process measurements
+- [x] M10.3 Recovery and interruption
+- [x] M10.4 Mutation and cross-format sentinel regressions
+- [x] M10.5 UI accessibility, themes, DPI and window sizes
+- [x] M10.6 Five-minute desktop and mixed workloads, active shutdown and seeded cycles.
+- [x] M10.6 30-minute, 2-hour and 8-hour gates PASS by owner waiver on 2026-12-27. Longer durations remain unmeasured.
+- [x] M10.7 Windows ZIP, installer, upgrade and clean-host trial
+- [x] M10.8 M0–M10 validation, local checks and Windows regression runs
+
+Always verify the exact delivery with [hosted.ps1](hosted.ps1). A later
+commit needs its own green Windows, package and backend jobs.
