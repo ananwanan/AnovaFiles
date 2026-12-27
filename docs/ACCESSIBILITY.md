@@ -40,7 +40,8 @@ regions. The archive prompt does not publish a password.
 Providers answer tree and focus queries using the snapshot. The bridge raises
 a focus event for a changed focused region on the foreground window when
 clients are listening. Navigating a million files does not allocate a million
-automation objects. The bridge is read-only. It has no per-row fragments,
+automation objects. The read-only bridge exposes at most 17 files around the cursor, with a position, total,
+selection state and focused row. It has no
 text editing or invoke patterns, programmatic SetFocus or per-control screen
 bounds. A screen reader may announce a region without reading all controls.
 Use the documented keyboard commands for actions. Third-party dialogs and

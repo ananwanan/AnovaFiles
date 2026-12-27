@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window)
 while (($line = [Console]::ReadLine()) -eq "read") {
-    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+    $items = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)
     $output = @(
         foreach ($item in $items) {

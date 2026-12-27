@@ -25,6 +25,11 @@ use windows::{
 pub enum Role {
     Edit,
     List,
+    Row {
+        position: i32,
+        count: i32,
+        selected: bool,
+    },
     Document,
     Group,
     Status,
@@ -39,6 +44,18 @@ pub struct Region {
     pub status: String,
     pub focused: bool,
 }
+
+impl Region {
+    fn parent(&self) -> i32 {
+        if matches!(self.role, Role::Row { .. }) {
+            FILES_ID
+        } else {
+            0
+        }
+    }
+}
+
+pub const FILES_ID: i32 = 3;
 
 struct State {
     hwnd: isize,
@@ -201,10 +218,27 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
             .iter()
             .find(|s| s.id == self.id)
             .ok_or_else(unavailable)?;
+        if let Role::Row {
+            position,
+            count,
+            selected,
+        } = item.role
+        {
+            if property == UIA_PositionInSetPropertyId {
+                return Ok(position.into());
+            }
+            if property == UIA_SizeOfSetPropertyId {
+                return Ok(count.into());
+            }
+            if property == UIA_SelectionItemIsSelectedPropertyId {
+                return Ok(selected.into());
+            }
+        }
         let value = if property == UIA_ControlTypePropertyId {
             let role = match item.role {
                 Role::Edit => UIA_EditControlTypeId,
                 Role::List => UIA_ListControlTypeId,
+                Role::Row { .. } => UIA_ListItemControlTypeId,
                 Role::Document => UIA_DocumentControlTypeId,
                 Role::Group => UIA_GroupControlTypeId,
                 Role::Status => UIA_StatusBarControlTypeId,
@@ -237,26 +271,25 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 impl IRawElementProviderFragment_Impl for Element_Impl {
     fn Navigate(&self, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
         let regions = self.bridge.regions()?;
-        let item = if self.id == 0 {
-            if direction == NavigateDirection_FirstChild {
-                regions.first()
-            } else if direction == NavigateDirection_LastChild {
-                regions.last()
-            } else {
-                None
-            }
+        let item = if direction == NavigateDirection_FirstChild {
+            regions.iter().find(|r| r.parent() == self.id)
+        } else if direction == NavigateDirection_LastChild {
+            regions.iter().rfind(|r| r.parent() == self.id)
+        } else if self.id == 0 {
+            None
         } else {
             let i = regions
                 .iter()
                 .position(|s| s.id == self.id)
                 .ok_or_else(unavailable)?;
+            let parent = regions[i].parent();
             if direction == NavigateDirection_Parent {
-                return Ok(self.bridge.fragment(0));
+                return Ok(self.bridge.fragment(parent));
             }
             if direction == NavigateDirection_NextSibling {
-                regions.get(i + 1)
+                regions[i + 1..].iter().find(|r| r.parent() == parent)
             } else if direction == NavigateDirection_PreviousSibling {
-                i.checked_sub(1).and_then(|j| regions.get(j))
+                regions[..i].iter().rfind(|r| r.parent() == parent)
             } else {
                 None
             }

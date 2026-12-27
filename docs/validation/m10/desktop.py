@@ -55,6 +55,11 @@ def check(app, folder, data, out, light, cycles, seed):
         current = [r for r in rows if r["focused"]]
         assert len(current) == 1 and current[0]["enabled"], rows
         item = current[0]
+        if role == "List" and item["role"] == "ControlType.ListItem":
+            owner, = [r for r in rows if r["id"] == "AnovaRegion3"]
+            assert item["name"] in owner["name"] and item["status"] in ("Selected", "Not selected")
+            assert 1 <= sum(r["role"] == "ControlType.ListItem" for r in rows) <= 17
+            item = owner
         assert item["role"] == "ControlType." + role and text in item["name"], rows
         return item
 
@@ -67,8 +72,10 @@ def check(app, folder, data, out, light, cycles, seed):
         wait(lambda: "80 items" in focus("List")["status"])
         snapshot("normal")
         key(36)
+        assert focus("ListItem", "000")["status"] == "Selected"
         focus("List", "000")
         key(35)
+        assert focus("ListItem", "079")["status"] == "Selected"
         focus("List", "079")
         key(33)
         assert "079" not in focus("List")["name"]
@@ -142,6 +149,12 @@ def check(app, folder, data, out, light, cycles, seed):
             rng = random.Random(seed)
             u.ShowWindow(app.hwnd, 3)
             time.sleep(.7)
+            if any(r["name"] == "Filename" for r in query()):
+                bounds = w.RECT()
+                assert u.GetClientRect(app.hwnd, c.byref(bounds))
+                app.click(round(bounds.right * 96 / dpi) - 35, 64)
+                time.sleep(.4)
+            assert not any(r["name"] == "Filename" for r in query())
             actions = ["tabs", "split", "theme", "password", "tools", "batch"]
             for i in range(cycles):
                 rng.shuffle(actions)
@@ -176,7 +189,12 @@ def check(app, folder, data, out, light, cycles, seed):
                     else:
                         key(36)
                         focus("List", "000")
-                        key(17, 18, 84 if action == "tools" else 82, delay=.5)
+                        if action == "tools":
+                            app.click(508, 116)
+                            time.sleep(.5)
+                        else:
+                            key(16, 40)
+                            key(113, delay=.5)
                         focus("Group", "File tools" if action == "tools" else "Batch rename")
                         key(9)
                         key(16, 9)

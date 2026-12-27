@@ -1,5 +1,5 @@
 use crate::Shell;
-use anova_fs::accessibility::{Bridge, Region, Role};
+use anova_fs::accessibility::{Bridge, FILES_ID, Region, Role};
 use gpui::{Context, Focusable, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -101,10 +101,13 @@ impl Shell {
                     );
                 }
             }
-            let selected = self
+            let cursor = self
                 .selection
                 .cursor
                 .as_ref()
+                .and_then(|e| self.view.index(e));
+            let selected = cursor
+                .and_then(|i| self.view.entries.get(i))
                 .map(|e| e.name.to_string_lossy())
                 .unwrap_or_default();
             let status = format!(
@@ -133,7 +136,40 @@ impl Shell {
             } else {
                 format!("{title}, {selected}")
             };
-            region(3, Role::List, &name, status, self.files_focus.is_focused(w));
+            let files_focused = self.files_focus.is_focused(w);
+            region(
+                FILES_ID,
+                Role::List,
+                &name,
+                status,
+                files_focused && cursor.is_none(),
+            );
+            // Expose a virtual slice around the cursor. A bare List is announced
+            // as empty by Narrator even when its description includes a count.
+            const WINDOW: usize = 17;
+            let count = self.view.entries.len();
+            let first = cursor
+                .unwrap_or_default()
+                .saturating_sub(WINDOW / 2)
+                .min(count.saturating_sub(WINDOW));
+            for i in first..count.min(first + WINDOW) {
+                let Ok(position) = i32::try_from(i + 1) else {
+                    break;
+                };
+                let row = &self.view.entries[i];
+                let selected = self.selection.contains(row);
+                region(
+                    -position,
+                    Role::Row {
+                        position,
+                        count: i32::try_from(count).unwrap_or(i32::MAX),
+                        selected,
+                    },
+                    &row.name.to_string_lossy(),
+                    if selected { "Selected" } else { "Not selected" }.into(),
+                    files_focused && cursor == Some(i),
+                );
+            }
             if self.preview.open() {
                 region(
                     4,
