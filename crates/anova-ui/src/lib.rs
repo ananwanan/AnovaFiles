@@ -43,6 +43,8 @@ actions!(
         TaskCancel,
         TaskRetry,
         TaskClear,
+        ReviewRecovery,
+        CopyRecovery,
         OpenBatch,
         OpenTools,
         UndoBatch,
@@ -123,6 +125,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("alt-x", TaskCancel, Some("Anova")),
         KeyBinding::new("alt-r", TaskRetry, Some("Anova")),
         KeyBinding::new("alt-shift-c", TaskClear, Some("Anova")),
+        KeyBinding::new("alt-shift-r", ReviewRecovery, Some("Anova")),
+        KeyBinding::new("alt-shift-d", CopyRecovery, Some("Anova")),
         KeyBinding::new("ctrl-tab", NextTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("ConflictPrompt")),
         KeyBinding::new("ctrl-w", CloseTab, Some("ConflictPrompt")),
@@ -359,6 +363,10 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &TaskRetry, w, cx| s.task_control("Retry", w, cx)))
             .on_action(
                 cx.listener(|s, _: &TaskClear, w, cx| s.task_control("Clear history", w, cx)),
+            )
+            .on_action(cx.listener(|s, _: &ReviewRecovery, w, cx| s.task_control("Review", w, cx)))
+            .on_action(
+                cx.listener(|s, _: &CopyRecovery, w, cx| s.task_control("Copy details", w, cx)),
             )
             .on_action(cx.listener(|s, _: &SkipConflict, w, cx| s.command("Skip", w, cx)))
             .on_action(cx.listener(|s, _: &KeepConflict, w, cx| s.command("Keep both", w, cx)))
