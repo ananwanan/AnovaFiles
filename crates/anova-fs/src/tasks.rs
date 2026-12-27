@@ -217,28 +217,36 @@ impl Operations {
             .name("file-operations".into())
             .spawn(move || {
                 let path = owner.and_then(|_| Journal::path().ok());
-                let authorized = owner.is_none() || writes.load(path.as_deref().and_then(|p|p.parent()));
-                let path = path.filter(|_|authorized);
+                let authorized = owner.is_none()
+                    || writes.load(path.as_deref().and_then(|p| p.parent()));
+                let path = path.filter(|_| authorized);
                 let mut journal = path.as_deref().map(Journal::read).transpose();
-                let update = |log: &io::Result<Option<Journal>>, save: bool| {
+                let update = |log: &mut io::Result<Option<Journal>>, save: bool| {
                     let (rows, failed) = match (log, path.as_deref()) {
                         (Ok(Some(j)), Some(p)) => (j.rows(), save && j.save(p).is_err()),
                         _ => (VecDeque::new(), owner.is_some()),
                     };
                     *view.lock().unwrap_or_else(|e| e.into_inner()) = (rows, failed);
                 };
-                update(&journal, false);
+                update(&mut journal, false);
                 // One bounded search snapshot, tied to our exact clipboard sequence.
                 let mut checked_clipboard = None;
                 while rx.recv_blocking().is_ok() {
                     if reset.swap(false, Ordering::AcqRel) {
-                        journal = Ok(Some(Journal::default()));
-                        update(&journal, true);
+                        match &mut journal {
+                            Ok(Some(j)) => j.clear_rows(),
+                            Err(_) => journal = path.as_deref().map(Journal::reset).transpose(),
+                            _ => {}
+                        }
+                        update(&mut journal, true);
                     }
 
                     loop {
-                        while let Ok((id,row,done))=updates.try_recv(){
-                         if let Ok(Some(j))=&mut journal{j.tool(id,row,done);update(&journal,true)}
+                        while let Ok((id, row, done)) = updates.try_recv() {
+                            if let Ok(Some(j)) = &mut journal {
+                                j.tool(id, row, done);
+                                update(&mut journal, true)
+                            }
                         }
                         let Some(Job(id, cancel, op, version)) =
                             jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
@@ -253,7 +261,7 @@ impl Operations {
                         let name = kind(&op);
                         if let Ok(Some(j)) = &mut journal {
                             j.start(name);
-                            update(&journal, true)
+                            update(&mut journal, true)
                         }
                         task.publish(true);
                         let ticket = if owner.is_some() {
@@ -322,7 +330,7 @@ impl Operations {
                                 p.bytes,
                                 p.elapsed.as_secs_f64()
                             ));
-                            update(&journal, true);
+                            update(&mut journal, true);
                         }
                         drop(task.ticket);
                         *current.lock().unwrap_or_else(|e| e.into_inner()) = None;

@@ -1,11 +1,12 @@
 //! Outstanding writes are evidence for a human reviewer. Never use the
 //! contents of a recovery record to authorize a filesystem operation.
 use super::*;
+#[cfg(test)]
+mod tests;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::Read,
     os::windows::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -155,26 +156,6 @@ impl Record {
     }
 }
 
-fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    let f = match File::options()
-        .read(true)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-    {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        other => other?,
-    };
-    if f.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(invalid());
-    }
-    let mut bytes = Vec::new();
-    f.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
-    if bytes.len() > LIMIT {
-        return Err(invalid());
-    }
-    Ok(Some(bytes))
-}
-
 struct Store {
     _lease: File,
     path: PathBuf,
@@ -197,7 +178,7 @@ impl Store {
             return Err(invalid());
         }
         let path = root.join("recovery.json");
-        let previous = read(&path)?;
+        let previous = crate::storage::read_bytes(&path, LIMIT)?;
         let ledger = if let Some(data) = &previous {
             let ledger: Ledger = serde_json::from_slice(data).map_err(|_| invalid())?;
             if ledger.version != 1 || ledger.next == 0 || ledger.pending.len() > CAPACITY {
@@ -237,15 +218,10 @@ impl Store {
         if bytes.len() > LIMIT {
             return Err(invalid());
         }
-        if read(&self.path)? != self.previous {
-            return Err(io::Error::other(
-                "recovery.json changed externally. Preserve it and restart",
-            ));
-        }
-        Journal::publish(
+        crate::storage::publish(
             &self.path,
             &bytes,
-            self.previous.is_some(),
+            self.previous.as_deref(),
             std::thread::sleep,
         )?;
         self.ledger = next;
@@ -475,7 +451,9 @@ impl Ticket {
     }
     pub(crate) fn backup(&self, target: &Path, backup: &Path) -> io::Result<()> {
         self.amend(|row| {
-            row.target = Some(encode(target)?);
+            if !matches!(row.action, Action::Batch) {
+                row.target = Some(encode(target)?);
+            }
             row.artifact = Some(encode(backup)?);
             Ok(())
         })
