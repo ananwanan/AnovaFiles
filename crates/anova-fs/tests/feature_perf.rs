@@ -241,7 +241,7 @@ fn cancellation(path: &Path, runs: usize) {
     for _ in 0..=runs {
         let job = sha256();
         thread::scope(|scope| {
-            let worker = scope.spawn(|| job.checksums(vec![path.into()], false));
+            let worker = scope.spawn(|| job.checksum_rows(vec![path.into()], false));
             let started = Instant::now();
             while job.metrics.hashed_bytes.load(Relaxed) < 1 << 20 {
                 assert!(!worker.is_finished() && started.elapsed() < Duration::from_secs(10));

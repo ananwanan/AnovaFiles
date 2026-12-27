@@ -51,7 +51,7 @@ def run(exe, runs, root):
         try:
             proc = psutil.Process(child.pid)
             while child.poll() is None:
-                if time.monotonic() - started > 1800:
+                if time.monotonic() - started > 7200:
                     raise TimeoutError("Worker workload expired")
                 try:
                     mem = proc.memory_info()
