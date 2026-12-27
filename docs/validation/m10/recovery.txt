@@ -10,9 +10,11 @@ cargo test --locked -p anova-fs --lib operations::tools::safety_tests -- --inclu
 PASS debug library   21 passed, 0 failed, 1 opt-in, 63 filtered    3.72 s
 PASS debug workflows  1 passed, 0 failed, 0 ignored, 5 filtered    2.21 s
 PASS debug opt-in     4 passed, 0 failed, 0 ignored, 81 filtered   0.53 s
-PASS release before final staging changes   21 passed, 0 failed   0.66 s
+PASS release library 21 passed, 0 failed, 1 opt-in, 64 filtered    0.41 s
 
-The opt-in command includes the three tool cases in the first command.
+The debug and release runs include the handle-based export and recycle
+changes through aa469ad. Concurrent development added an unrelated test
+between builds. The opt-in command includes the first three tool cases.
 It also sends one 300,000-byte test duplicate (anova-test-duplicate)
 through Windows Shell to the Recycle Bin. The test verified the keeper
 bytes, absence of the duplicate at its original path, an empty review
