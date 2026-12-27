@@ -105,7 +105,7 @@ impl Trace {
             .ok()?;
         }
         ACTIVE.store(trace.provider.0, Ordering::Release);
-        folder.keep();
+        let _ = folder.keep();
         eprintln!("ETW paint trace {}", path.display());
         Ok(trace)
     }
@@ -118,14 +118,21 @@ pub fn enabled() -> bool {
 pub fn paint(populated: bool, loading: bool) {
     let provider = REGHANDLE(ACTIVE.load(Ordering::Acquire));
     if provider.0 != 0 {
-        let event = match (populated, loading) {
-            (false, _) => w!("Empty"),
-            (true, true) => w!("Enumerating"),
-            (true, false) => w!("Ready"),
+        let state = match (populated, loading) {
+            (false, _) => "Empty",
+            (true, true) => "Enumerating",
+            (true, false) => "Ready",
         };
+        // Correlate the private session clock with the input driver's wall
+        // clock. ETW timestamps themselves supply the frame intervals.
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let event = windows::core::HSTRING::from(format!("{state} {ns}"));
         // SAFETY: GPUI calls this synchronously before the main loop returns.
-        // The provider lives across that loop. Each payload is a static wide string.
-        unsafe { EventWriteString(provider, 4, 1, event) };
+        // The provider lives across that loop and the UTF-16 payload spans the call.
+        unsafe { EventWriteString(provider, 4, 1, &event) };
     }
 }
 
