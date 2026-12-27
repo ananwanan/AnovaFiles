@@ -7,6 +7,26 @@ fn started(root: &Path) -> (Recovery, Receiver<RecoveryView>) {
     (recovery, updates)
 }
 
+impl Recovery {
+    pub(crate) fn isolated(root: &Path) -> (Self, Receiver<RecoveryView>) {
+        started(root)
+    }
+}
+
+impl Task<'_> {
+    pub(crate) fn attach_batch_record(
+        &mut self,
+        profile: &Path,
+        parent: &Path,
+    ) -> Receiver<RecoveryView> {
+        let (recovery, updates) = started(profile);
+        self.ticket = recovery
+            .begin(Action::Batch, Some(parent), None, None)
+            .unwrap();
+        updates
+    }
+}
+
 #[test]
 fn blocks_unsafe_writes_without_altering_corrupt_or_newer_records() -> io::Result<()> {
     let dir = tempfile::tempdir()?;

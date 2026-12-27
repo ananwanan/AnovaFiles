@@ -357,12 +357,16 @@ mod safety_tests {
             let parent = native::tool_parents(root.path())?;
             let file = open(&path, Mode::VerifiedMove)?;
             let mut recovery = PathBuf::new();
+            let profile = tempfile::tempdir()?;
+            let (service, updates) = crate::Recovery::isolated(profile.path());
+            let keeper = root.path().join("keeper");
+            fs::write(&keeper, b"original")?;
             let result = staged_recycle(
                 parent.last().unwrap(),
                 &rows[0],
                 file,
-                &Default::default(),
-                &path,
+                &service,
+                &keeper,
                 |stage| {
                     recovery = stage.to_owned();
                     if competitor {
@@ -372,7 +376,17 @@ mod safety_tests {
                 },
             );
             assert!(result.is_err());
+            assert_eq!(fs::read(&keeper)?, b"original");
+            let review = updates.try_recv().unwrap();
+            assert_eq!(review.pending, usize::from(competitor));
             if competitor {
+                assert!(
+                    review
+                        .first
+                        .unwrap()
+                        .details
+                        .contains(recovery.to_str().unwrap())
+                );
                 assert_eq!(fs::read(&path)?, b"external");
                 assert_eq!(fs::read(recovery)?, b"original")
             } else {
@@ -388,7 +402,10 @@ mod safety_tests {
         let report = root.path().join("out.json");
         fs::write(&file, b"input")?;
         fs::write(&report, b"previous")?;
+        let profile = tempfile::tempdir()?;
+        let (service, updates) = crate::Recovery::isolated(profile.path());
         let job = Job {
+            recovery: service,
             argument: report.to_str().unwrap().to_owned(),
             ..Default::default()
         };
@@ -398,6 +415,7 @@ mod safety_tests {
         assert!(job.export_checked(&rows, old).is_err());
         assert_eq!(fs::read(&report)?, b"another");
         job.export_checked(&rows, job.existing_output()?)?;
+        assert_eq!(updates.try_recv().unwrap().pending, 0);
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&fs::read(report)?)?[0]["logical"],
             5

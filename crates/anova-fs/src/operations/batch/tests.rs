@@ -62,6 +62,8 @@ fn staged_failures() {
         let (tx, _rx) = async_channel::bounded(1);
         let mut task = Task::isolated(&tx);
         let token = task.cancellation();
+        let profile = tempfile::tempdir().unwrap();
+        let updates = task.attach_batch_record(profile.path(), p);
         let mut collision = None;
         let mut start = None;
         task.run_batch(&batch, |step, i, temp| {
@@ -115,6 +117,14 @@ fn staged_failures() {
             assert_eq!(fs::read_dir(p).unwrap().count(), 2);
         }
         assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
+        drop(task);
+        let view = updates.try_recv().unwrap();
+        assert_eq!(view.pending, usize::from(fault == "restore"));
+        if fault == "restore" {
+            let review = view.first.unwrap();
+            assert_eq!(review.title, "Batch rename");
+            assert!(review.details.contains(".jsonl"));
+        }
     }
 }
 
