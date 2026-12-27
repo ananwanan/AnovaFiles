@@ -19,7 +19,14 @@ pub const BATCH_SIZE: usize = 512;
 pub type DirectoryEntries = Arc<Vec<Arc<FileEntry>>>;
 
 pub enum Work {
+    /// Stream every included entry to a consumer that needs all batches.
     Open(Location, ViewOptions),
+    /// Keep the initial interactive preview small until the sorted view arrives.
+    Browse {
+        location: Location,
+        options: ViewOptions,
+        refreshing: bool,
+    },
     Project(DirectoryEntries, ViewOptions),
     SearchView(DirectoryEntries, ViewOptions),
 }
@@ -218,14 +225,23 @@ fn process(
     } else {
         watch.retarget(pane, id, token)
     }
-    let (location, options) = match work {
+    let (location, options, mut preview_left) = match work {
         Work::SearchView(entries, options) | Work::Project(entries, options) => {
             if let Some(view) = options.project(&entries, cancelled) {
                 send(Event::Projected(view));
             }
             return;
         }
-        Work::Open(location, options) => (location, options),
+        Work::Open(location, options) => (location, options, usize::MAX),
+        Work::Browse {
+            location,
+            options,
+            refreshing,
+        } => (
+            location,
+            options,
+            if refreshing { 0 } else { 4 * BATCH_SIZE },
+        ),
     };
     // Arm before read_dir captures its first batch. A failed navigation
     // retains the previous directory and its signal.
@@ -255,7 +271,8 @@ fn process(
         match item {
             Ok(entry) => {
                 let entry = Arc::new(entry);
-                if options.includes(&entry) {
+                if preview_left != 0 && options.includes(&entry) {
+                    preview_left -= 1;
                     batch.push(entry.clone());
                 }
                 entries.push(entry);

@@ -5,6 +5,46 @@ use anova_fs::{Event, Work, Worker};
 use std::{fs, time::Instant};
 
 #[test]
+fn interactive_preview_is_bounded_and_refresh_skips_it() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let preview = 4 * anova_fs::BATCH_SIZE;
+    for i in 0..preview + 5 {
+        fs::File::create_new(temp.path().join(format!("row-{i:05}.txt")))?;
+    }
+    let (mut worker, rx) = Worker::lane(false)?;
+    let mut seq = RequestId::default();
+    for refreshing in [false, true] {
+        let id = seq.advance();
+        worker.submit(
+            id,
+            Work::Browse {
+                location: Location(temp.path().to_owned()),
+                options: Default::default(),
+                refreshing,
+            },
+        );
+        let mut streamed = 0;
+        loop {
+            match rx.recv_blocking()?.for_request(id) {
+                Some(Event::Batch(rows)) => streamed += rows.len(),
+                Some(Event::Failed(error)) => return Err(error.into()),
+                Some(Event::Complete { entries, view, .. }) => {
+                    assert_eq!(streamed, if refreshing { 0 } else { preview });
+                    assert_eq!(entries.len(), preview + 5);
+                    assert_eq!(view.indexes.len(), preview + 5);
+                    assert_eq!(view.entries.len(), preview + 5);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    drop(worker);
+    temp.close()?;
+    Ok(())
+}
+
+#[test]
 #[ignore = "Creates up to one million real files"]
 fn browser_scale() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;

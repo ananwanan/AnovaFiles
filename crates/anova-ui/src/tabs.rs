@@ -363,13 +363,38 @@ fn evict(
     Option<anova_fs::DirectoryEntries>,
     Option<SelectionState>,
 ) {
-    let large = (selection.count() > 2048).then(|| std::mem::take(selection));
+    let large = (selection.count() > 2048
+        || (selection.shares_projection() && view.entries.len() > 2048))
+        .then(|| std::mem::take(selection));
     (std::mem::take(view), source.take(), large)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+    #[test]
+    fn evicting_a_sparse_selection_releases_the_previous_projection() {
+        let mut view = DirectoryView::default();
+        for i in 0..2049 {
+            view.push(Arc::new(FileEntry {
+                identity: None,
+                id: EntryId(i.to_string().into()),
+                name: Default::default(),
+                size: None,
+                modified: None,
+                kind: EntryKind::File,
+                hidden: false,
+            }))
+        }
+        let mut selection = SelectionState::default();
+        selection.select_projection(&view);
+        selection.select(view.entries[0].clone(), true);
+        assert_eq!(selection.count(), 2048);
+        let entry = Arc::downgrade(&view.entries[1]);
+        drop(evict(&mut view, &mut None, &mut selection));
+        assert!(entry.upgrade().is_none());
+    }
+
     #[test]
     fn eviction_releases_snapshot_and_large_selection() {
         let mut view = DirectoryView::default();

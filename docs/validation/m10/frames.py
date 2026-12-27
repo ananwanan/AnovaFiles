@@ -1,6 +1,7 @@
 """Capture GPUI paint times through the Windows private ETW logger."""
 import argparse
 from datetime import datetime
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -32,7 +33,7 @@ def read(trace):
     return sorted(events)
 
 
-def run(count, seconds, attempts, root):
+def run(count, seconds, attempts, root, binary):
     with tempfile.TemporaryDirectory(prefix="anova-frames-") as tmp:
         base = Path(tmp)
         tree, data = base / "Data", base / "Settings"
@@ -46,7 +47,7 @@ def run(count, seconds, attempts, root):
         for trial in range(attempts):
             profile(data, [tree])
             start = time.time()
-            with launch(base, data, trace=True) as window:
+            with launch(base, data, trace=True, binary=binary) as window:
                 time.sleep(.85)
                 begin = time.time()
                 before = window.resources()
@@ -65,6 +66,7 @@ def run(count, seconds, attempts, root):
             trace, = base.glob("anova-paint-*/paint.etl*")
             events = read(trace)
             first = next(wall for _, wall, state in events if state in ("Ready", "Enumerating"))
+            ready = next((wall for _, wall, state in events if state == "Ready"), None)
             active = [t for t, wall, _ in events if begin <= wall <= end]
             print("enumerating paints", sum(state == "Enumerating" for _, _, state in events),
                   "ready paints", sum(state == "Ready" for _, _, state in events))
@@ -72,10 +74,13 @@ def run(count, seconds, attempts, root):
             assert len(periods) >= seconds * 20, len(periods)
             print("trial", trial, "n", count, "start_ms", round(window.start_ms, 2),
                   "populated_ms", round(1000*(first-start), 2), "paints", len(active),
+                  "ready_ms", None if ready is None else round(1000*(ready-start), 2),
                   "paint_p50_p95_p99_ms", pct(periods), "max_ms", round(max(periods), 2),
                   "dispatch_ms", pct(latency), "cpu_seconds", round(after["cpu"]-before["cpu"], 2),
                   "end", after, flush=True)
             trace.unlink()
+            if not ready:
+                raise RuntimeError("Full projection did not paint before the end of the trial")
             if pct(periods)[1] >= 33.3:
                 raise RuntimeError("Ordinary browsing p95 exceeded 33.3 ms")
 
@@ -87,4 +92,11 @@ if __name__ == "__main__":
     parser.add_argument("--attempts", type=int, default=4)
     parser.add_argument("--root", type=Path)
     args = parser.parse_args()
-    run(args.count, args.seconds, args.attempts, args.root)
+    if previous := os.getenv("ANOVA_BROWSER_BASELINE"):
+        print("Before", previous, flush=True)
+        try:
+            run(args.count, args.seconds, args.attempts, args.root, previous)
+        except RuntimeError as error:
+            print("Baseline FAIL", error, flush=True)
+    print("Candidate", flush=True)
+    run(args.count, args.seconds, args.attempts, args.root, "target/release/anova-app.exe")

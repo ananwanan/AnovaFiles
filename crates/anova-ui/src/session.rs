@@ -322,7 +322,11 @@ impl crate::Pane {
             worker.schedule(
                 self.id,
                 self.generation.advance(),
-                Work::Open(location, self.options.clone()),
+                Work::Browse {
+                    location,
+                    options: self.options.clone(),
+                    refreshing: self.refreshing,
+                },
             );
             cx.notify();
         } else {
