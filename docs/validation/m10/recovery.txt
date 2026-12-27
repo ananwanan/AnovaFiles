@@ -1,0 +1,57 @@
+M10.3  Windows fault and recovery checks
+2026-12-27   Windows 11 Pro x64   rustc 1.100.0 x86_64-pc-windows-msvc
+Local NTFS, disposable test-owned directories, native workers, no graphics.
+
+Run from the repository root with Windows SDK and MSVC enabled.
+cargo test --locked -p anova-fs --lib --test index_workflows -- tasks::recovery storage::tests journal:: operations::tools::safety_tests operations::batch::tests::staged_failures index::tests::migration_reopen_interrupted index::tests::disk_full_and_read_only_preserve_publication index::tests::corrupt_database event_stream_ends_after_writer_lease_release
+cargo test --release --locked -p anova-fs --lib -- tasks::recovery storage::tests journal:: operations::tools::safety_tests operations::batch::tests::staged_failures index::tests::migration_reopen_interrupted index::tests::disk_full_and_read_only_preserve_publication index::tests::corrupt_database
+cargo test --locked -p anova-fs --lib operations::tools::safety_tests -- --include-ignored
+
+PASS debug library   21 passed, 0 failed, 1 opt-in, 63 filtered    3.72 s
+PASS debug workflows  1 passed, 0 failed, 0 ignored, 5 filtered    2.21 s
+PASS debug opt-in     4 passed, 0 failed, 0 ignored, 81 filtered   0.53 s
+PASS release before final staging changes   21 passed, 0 failed   0.66 s
+
+The opt-in command includes the three tool cases in the first command.
+It also sends one 300,000-byte test duplicate (anova-test-duplicate)
+through Windows Shell to the Recycle Bin. The test verified the keeper
+bytes, absence of the duplicate at its original path, an empty review
+queue and no staging leftovers in the fixture. It leaves the Recycle Bin
+alone after the operation.
+
+Coverage and required outcomes
+
+* killed_copy_and_killed_review uses two isolated child processes.
+  First, the parent kills the production worker at a real paste conflict.
+  Next, it kills the review writer after syncing the stage and encountering
+  a sharing violation on replacement. Each restart sees the interrupted
+  task and the same ID. Neither source nor competitor changes. Explicit
+  review then clears the record.
+* failed_commit_keeps_evidence_across_restart_and_does_not_replay denies
+  deletion of the live ledger. A missing source, later destination and
+  retained backup survive repeated inspection and double acknowledgment.
+* Corrupt, oversized, malformed and future ledgers remain untouched.
+  Unpaired UTF-16 units round-trip. Archive passwords stay out. Active
+  tasks cannot be dismissed. Capacity is enforced and IDs do not recycle.
+* Journal tests cover legacy interruption, separate copy/tool activity,
+  clear during active work, external edits and a temporary reader.
+* Session tests exercise a partial stage, future versions, invalid UI
+  state, Unicode paths, stale snapshots and external edits during sync.
+  Injecting Win32 112 (disk full) and 5 (access denied) at the sync step
+  preserves the previous file and leaves no partial output.
+* Batch test cases interrupt staging, publication and rollback and cancel
+  at commit. A collision during restore preserves the competitor, original,
+  mapping journal and review record. The outside sentinel stays unchanged.
+* Tool tests cover a forced digest collision, failed duplicate recycling
+  with and without a competing writer, a denied stage-directory swap,
+  stale report approval, exclusive creation and verified replacement
+  with no leftover report stage.
+* SQLite tests cover migration, interrupted transaction and scan, competing
+  writer, future schema and corrupt database preservation. A page ceiling
+  provokes SQLite full. Query-only mode exercises failed writes. Neither
+  advances the visible generation. The integration test immediately reopens
+  the same writer after service shutdown in 12 consecutive iterations.
+
+These tests stop processes and inject errors. They do not measure
+controller write-cache loss, physical media removal or power loss.
+Native keyboard review and visual checks are tracked separately.
