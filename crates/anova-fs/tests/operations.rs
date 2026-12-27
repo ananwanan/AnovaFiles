@@ -781,6 +781,31 @@ fn retry_requires_original_file() {
 }
 
 #[test]
+fn absent_destination_reports_all_roots_and_retries_only_regular_copies() -> std::io::Result<()> {
+    let root = tempdir()?;
+    let data = root.path().join("data");
+    let folder = root.path().join("folder");
+    let absent = root.path().join("absent");
+    fs::write(&data, "original")?;
+    fs::create_dir(&folder)?;
+    for moving in [false, true] {
+        let result = run(paste(&[&data, &folder], &absent, moving), Skip);
+        assert_eq!(result.state, TaskState::Failed);
+        assert_eq!(result.progress.failed, 2);
+        assert_eq!(result.outcomes.len(), 2);
+        assert!(result.effects.is_empty());
+        assert_eq!(result.retries.len(), usize::from(!moving));
+        if !moving {
+            assert_eq!(result.retries[0].source, data);
+        }
+        assert_eq!(fs::read(&data)?, b"original");
+        assert!(folder.is_dir());
+        assert!(!absent.try_exists()?);
+    }
+    Ok(())
+}
+
+#[test]
 fn root_outcomes_and_destination_loss() -> std::io::Result<()> {
     let tmp = tempdir()?;
     let a = tmp.path().join("a");

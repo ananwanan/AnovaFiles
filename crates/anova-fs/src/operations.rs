@@ -421,8 +421,9 @@ impl Task<'_> {
         }
         let moving = board.mode == ClipboardMode::Cut;
         self.result.progress.total = board.paths.len();
-        let parent_id = windows::identity(&parent)
-            .map_err(|e| context("Check transfer destination", &parent, e))?;
+        // Freeze the destination once for the whole job, including a failed
+        // lookup. Record that failure per root after capturing safe retries.
+        let parent_id = windows::identity(&parent);
         let mut moved = vec![];
         if !moving && board.paths.len() > 1 && board.paths.len() <= 4096 {
             let mut sum = Some(0u64);
@@ -466,6 +467,12 @@ impl Task<'_> {
                         modified: s.modified,
                     });
                 }
+                let parent_id = parent_id.as_ref().copied().map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!("Check transfer destination {}: {e}", parent.display()),
+                    )
+                })?;
                 guard(&dest)?;
                 if s.dir {
                     for a in fs::canonicalize(&parent)?.ancestors() {
