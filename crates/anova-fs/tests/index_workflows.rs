@@ -14,6 +14,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[path = "index_workflows/mixed.rs"]
+mod mixed;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Index {
