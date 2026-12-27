@@ -369,6 +369,8 @@ mod safety_tests {
                 &keeper,
                 |stage| {
                     recovery = stage.to_owned();
+                    let swapped = root.path().join("swapped");
+                    assert!(fs::rename(stage.parent().unwrap(), swapped).is_err());
                     if competitor {
                         fs::write(&path, b"external")?
                     }
@@ -394,6 +396,30 @@ mod safety_tests {
             }
         }
         Ok(())
+    }
+    #[test]
+    #[ignore = "Sends one disposable duplicate to the real Windows Recycle Bin"]
+    fn shell_recycle_pinned_duplicate() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let keeper = root.path().join("keeper");
+        let duplicate = root.path().join("anova-test-duplicate");
+        let payload = vec![73; 300_000];
+        fs::write(&keeper, &payload)?;
+        fs::copy(&keeper, &duplicate)?;
+        let profile = tempfile::tempdir()?;
+        let (service, updates) = crate::Recovery::isolated(profile.path());
+        let job = Job {
+            recovery: service,
+            ..Default::default()
+        };
+        let rows = job.duplicates(vec![root.path().into()])?;
+        let index = rows.iter().position(|row| row.path == duplicate).unwrap();
+        job.recycle_one(&rows, index)?;
+        assert_eq!(updates.try_recv().unwrap().pending, 0);
+        assert_eq!(fs::read(keeper)?, payload);
+        assert!(!duplicate.try_exists()?);
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        root.close()
     }
     #[test]
     fn confirmed_export_is_identity_bound() -> io::Result<()> {

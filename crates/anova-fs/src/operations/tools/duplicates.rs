@@ -325,18 +325,15 @@ pub(super) fn staged_recycle(
         .and_then(|n| n.to_str())
         .ok_or_else(|| invalid("Invalid name"))?;
     let parent = row.path.parent().ok_or_else(|| invalid("Missing parent"))?;
-    let dir = tempfile::Builder::new()
-        .prefix(".anova-recycle-")
-        .rand_bytes(16)
-        .tempdir_in(parent)?
-        .keep();
+    let id = windows_core::GUID::new()?.to_u128();
+    let leaf = format!(".anova-recycle-{id:032x}");
+    let dir = parent.join(&leaf);
     let path = dir.join(name);
+    if path.as_os_str().encode_wide().count() >= 260 {
+        return Err(invalid("Staged path exceeds Shell limit"));
+    }
+    let stage = &native::relative(root, &leaf, Mode::Folder)?;
     let result = (|| {
-        if path.as_os_str().encode_wide().count() >= 260 {
-            return Err(invalid("Staged path exceeds Shell limit"));
-        }
-        let chain = native::tool_parents(&dir)?;
-        let stage = chain.last().ok_or_else(|| invalid("Missing stage"))?;
         let ticket = recovery.begin(
             crate::RecoveryAction::RecycleDuplicate,
             Some(keeper),
@@ -376,7 +373,7 @@ pub(super) fn staged_recycle(
         }
         Ok(())
     })();
-    let cleanup = fs::remove_dir(&dir);
+    let cleanup = native::discard(stage);
     result?;
     cleanup.map_err(|e| io::Error::other(format!("Recycled, inspect {}: {e}", dir.display())))
 }
