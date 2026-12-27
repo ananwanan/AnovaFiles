@@ -82,4 +82,3 @@ if (Get-ChildItem -LiteralPath $dir -Force) { throw "Unexpected leftover in $dir
 Remove-Item -LiteralPath $dir
 if (Test-Path -LiteralPath $dir) { throw 'Scratch folder still exists' }
 'PASS private fixture cleanup'
-
