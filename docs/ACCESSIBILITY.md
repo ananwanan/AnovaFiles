@@ -60,3 +60,36 @@ keys. It verifies file contents and saves client-area PNGs for normal,
 maximized, compact, prompt and recovery layouts in `target/m10-desktop`.
 See [acceptance](milestones/M10-REPORT.md) for tested combinations and
 the distinct Narrator trial.
+
+For the attended reader test run `python -B docs/validation/m10/reader.py`.
+Use Windows Narrator with the test window. Click Bravo.txt, move Down, then
+press Home. Listen for Charlie.txt at position three of three and Alpha.txt
+at position one of three. Check the selected state independently with
+UI Automation. Close the application with Alt+F4 and exit Narrator if it
+was started for this trial. The script checks shutdown and unchanged files.
+It cannot verify speech by itself.
+
+## Desktop audit
+
+The [record](validation/m10/desktop.txt) includes the two themes at four
+scales, twelve separate lifecycle rounds in one process and a manual
+speech check. Earlier trials lost foreground ownership during Settings
+transitions and stopped before sending the next key. The driver now
+initializes the external reader before activating the window for input.
+The complete matrix passed after that change. Never share foreground input
+with another launcher, menu experiment or person during a trial.
+
+| Surface | Review and evidence |
+|---|---|
+| Window, sidebar, tabs and toolbars | Verify client layout at three sizes, theme and tab restoration. The active pane and toolbar change together. Commands can scroll horizontally at narrow widths. |
+| Address, filter, details and split panes | Check F6, forward and reverse Tab, focus outline, Home, End, arrows, Shift selection, page movement, full Unicode name via tooltip and UI Automation, and pane switching. |
+| Search and index manager | Verify field names and ordering, focus transitions, interrupted scan recovery and a subsequent full generation. Use the M9.6 desktop procedure for enrollment and error paths. |
+| Native menu and operation prompts | Verify foreground return from a native menu, Save and Cancel traversal, Escape, dismissal and unchanged sentinel files. |
+| Archives and compression | The full-screen dialog groups its inputs and focusable commands. Action buttons use the theme focus color. The accessible title differentiates create, extract, password, volume, filter and details. Check password cancellation and encrypted extraction separately. |
+| Quick Look, batch rename and tools | Check return to files, keyboard movement and cancellation. Hash, duplicate and usage views share the tool controls. The native worker checks separately verify their results. |
+| Task center, recovery and settings | Verify the compact recovery card, two-step acknowledgement, tab and theme persistence. Preferences are in the workspace, with no standalone Settings window. |
+
+On this desktop Windows reported error 1409 when probing Ctrl+Alt+T
+and Ctrl+Alt+E. Other applications can own these global shortcuts. Use
+the Tools button, Extract all button or Ctrl+A then Ctrl+E in an archive.
+No existing hotkey registrations need to be removed.
