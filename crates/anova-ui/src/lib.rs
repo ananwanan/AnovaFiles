@@ -278,6 +278,9 @@ impl Render for Shell {
                 .into_any_element();
         }
         self.check_search();
+        if !self.tools.active && !self.batch.active() {
+            self.sync_archive(window, cx);
+        }
         self.publish_accessibility(window, cx);
         self.writes.zones.clear();
         #[cfg(windows)]
@@ -287,7 +290,6 @@ impl Render for Shell {
         if self.batch.active() {
             return self.batch_view(cx);
         }
-        self.sync_archive(window, cx);
         if self.archive.active() {
             return self.archive_dialog(Tokens::new(self.theme), cx);
         }

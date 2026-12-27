@@ -38,14 +38,8 @@ impl Shell {
                 .prompt_choice
                 .map_or_else(|| hint.to_owned(), |label| format!("{label}. {hint}"));
             region(10, Role::Dialog, name, status, true);
-        } else if self.archive.active() {
-            region(
-                11,
-                Role::Dialog,
-                "Archive options",
-                "Escape to cancel".into(),
-                true,
-            );
+        } else if let Some((name, hint)) = self.archive.description() {
+            region(11, Role::Dialog, name, hint, true);
         } else if self.tools.active {
             region(
                 12,
