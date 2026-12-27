@@ -180,9 +180,41 @@ and disables saves until the file is repaired or moved aside.
 A single pending save slot coalesces updates. The writer stages in the same
 directory, syncs the file and persists by replacement. A partial temporary
 file is ignored. Normal shutdown drains the writer after the GPUI loop.
-A crash can lose the latest edits. Concurrent processes use last-writer-wins.
+A crash can lose the latest edits. M10 validates outgoing session snapshots
+with the reader and checks for external changes before replacement.
 No operations, prompts, clipboard, selections, full snapshots, closed tabs or
-editor undo data are serialized. The file is local and unencrypted.
+editor undo data are serialized in the session. The file is local and unencrypted.
+
+### M10 write recovery
+
+[Recovery](RECOVERY.md) uses a separate versioned ledger in the selected
+profile. The operation worker opens recovery.lock without sharing and loads
+recovery.json before accepting its first file mutation. The window and
+advanced tool jobs share the service. The profile lease prevents concurrent
+ledger writers. A second instance using that profile can browse but cannot
+start managed file mutations. Corruption, a newer schema or a failed start
+record prevents execution. The unconfigured headless worker used in tests
+does not access the real profile.
+
+The ledger contains at most 12 outstanding actions, with monotonic IDs and
+up to three counted UTF-16 paths per action. A ticket goes live only after
+the start record is flushed and published. A second transition records the
+backup location before an exclusive rename moves the previous file. The
+worker keeps the record after a failed rollback. A completed action removes
+its ticket. A crash during completion can leave a conservative warning.
+Restart treats every remaining record as unresolved. The UI receives the
+oldest record, count and error through a replaceable one-slot channel.
+Explicit review removes only that record by ID on a background worker.
+Clearing task summaries never dismisses recovery evidence.
+
+The session, task summary and recovery writers use a shared helper with
+bounded non-following reads of profile files, flushed same-directory stages
+and exclusive first publication. On replacement the worker compares the
+last observed bytes before each rename attempt. An intervening edit stops
+the write. This assumes a trusted private profile. It cannot exclude an
+external writer racing between the comparison and the rename. Profile
+data is unencrypted. No recovery path is executed, automatically restored
+or scavenged at startup.
 
 ## M4 platform ownership
 
