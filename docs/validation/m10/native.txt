@@ -1,0 +1,109 @@
+M10 Windows 11 Pro x64, build 26300, 120 DPI, 2026-12-27.
+Interactive tests on this host use the Windows system desktop.
+
+PASS real third-party menus. Run from VS x64 Developer PowerShell.
+./docs/validation/m9.7/provider.ps1 -Percent @(125) -Cycles 16
+ContextMenuMaster v0.7 2f1f5136a442fb9dc021f1e3d6101e197c13f491 x64
+Built DLL SHA256 B100C600CFC439914DEC15E7B6B464853A549EC43BD4270A5E4117C4BCC9690B
+Restored DPI 120
+root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=8 (GDI,USER,handles)=(117, 49, 790)
+cycles=16 (GDI,USER,handles)=(117, 49, 791)
+PASS focus, cancellation, sentinel and clean exit
+root/0 id=1 MFT_OWNERDRAW data!=0 children=2 IContextMenu3 DllCanUnloadNow=S_FALSE->S_OK measure=(212, 40) draws=3 ink=true submenu open/highlight/close=true/true/true Escape step=5
+cycles=8 (GDI,USER,handles)=(117, 49, 769)
+cycles=16 (GDI,USER,handles)=(117, 49, 770)
+PASS focus, cancellation, sentinel and clean exit
+Restored DPI 120
+PASS native fixture and installed Shell menu repetitions
+cargo test --release --locked -p anova-fs --lib -- --ignored --nocapture --test-threads=1 native_owner_draw shell_menu_cycles
+test windows::interaction::popup::inventory::shell_menu_cycles ... CYCLE 8 fresh=false gdi=144 user=57 handles=959
+CYCLE 16 fresh=false gdi=144 user=58 handles=972
+CYCLE 24 fresh=false gdi=144 user=57 handles=977
+CYCLE 32 fresh=false gdi=144 user=57 handles=985
+CYCLE 40 fresh=false gdi=144 user=57 handles=992
+CYCLE 48 fresh=false gdi=144 user=57 handles=1000
+CYCLE 56 fresh=false gdi=144 user=57 handles=1009
+CYCLE 64 fresh=false gdi=144 user=57 handles=1016
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 27.30s
+Some provider icons emitted libpng incorrect sRGB profile warnings.
+PASS sample of process handle types using Windows Process Snapshotting
+python -X utf8 -B -u docs/validation/m9.7/handles.py
+BIND 16 provider=None query=true gdi=78 user=21 handles=684 ALPC 35 unclassified 251
+BIND 32 provider=None query=true gdi=78 user=22 handles=702 ALPC 50 unclassified 253
+BIND 48 provider=None query=true gdi=78 user=22 handles=718 ALPC 67 unclassified 252
+BIND 64 provider=None query=true gdi=78 user=22 handles=734 ALPC 83 unclassified 251
+IDLE provider=None seconds=60 gdi=78 user=19 handles=706 ALPC 78 unclassified 251
+IDLE provider=None seconds=120 gdi=78 user=15 handles=669 ALPC 61 unclassified 251
+IDLE provider=None seconds=175 gdi=78 user=15 handles=622 ALPC 12 unclassified 251
+IDLE provider=None seconds=180 gdi=78 user=15 handles=622
+
+PASS private clipboard, Everything and installed video imports
+cargo test --locked -p anova-fs --lib -- --ignored --test-threads=1 --nocapture million_path_clipboard everything::tests::live installed_video_imports_resolve
+Million paths read and compared in 9.510128s
+test windows::everything::tests::live ... Reply count None
+Reply count None
+Reply count None
+Reply count Some(1)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 19.49s
+PASS actual Media Foundation playback fixture and link rejection
+Use M6_VIDEO_FIXTURE as described in docs/validation/m6/README.md.
+cargo test --release --locked -p anova-fs --lib -- --ignored --test-threads=1 test_movie preview::regression::link
+test preview::regression::link ... ok
+test windows::media::test_movie ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 1.77s
+python -X utf8 -B -u docs/validation/m6/decode.py
+test profile_preview_decode ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.06s
+
+Encoded bytes 132383 samples 431
+Private bytes: baseline, peak, ready, dropped
+1638400.0 130699264 130699264.0 2445312.0
+
+PASS independently generated archive sets, py7zr 1.1.4 and external 7-Zip
+LIBARCHIVE_SOURCE is the root of libarchive-733427d9ad2b26ef.
+python -X utf8 -B -u docs/validation/m9.8/fixtures.py $env:LIBARCHIVE_SOURCE $env:ANOVA_7Z_REFERENCE
+test_read_format_rar_windows.rar Rar4 parts=1 entries=5 bytes=473 open_us=1198 extract_us=14225
+test_read_format_rar5_stored.rar Rar5 parts=1 entries=1 bytes=29 open_us=848 extract_us=5340
+test_read_format_rar_binary_data.rar Rar4 parts=1 entries=2 bytes=1081194 open_us=604 extract_us=17240
+test_read_format_rar5_solid.rar Rar5 parts=1 entries=7 bytes=25776 open_us=929 extract_us=22401
+test_read_format_rar5_compressed.rar Rar5 parts=1 entries=1 bytes=1200 open_us=620 extract_us=5931
+test_rar_multivolume_single_file.part1.rar Rar4 parts=3 entries=1 bytes=20111 open_us=1590 extract_us=7559
+padded.part001.rar Rar4 parts=3 entries=1 bytes=20111 open_us=1496 extract_us=8658
+legacy.rar Rar4 parts=3 entries=1 bytes=20111 open_us=1567 extract_us=7837
+test_read_format_rar5_multiarchive_solid.part01.rar Rar5 parts=4 entries=9 bytes=117398 open_us=2953 extract_us=38671
+test_read_format_rar4_encrypted_filenames.rar Rar4 parts=1 entries=4 bytes=72 open_us=12433 extract_us=28900
+test_read_format_rar4_solid_encrypted.rar Rar4 parts=1 entries=4 bytes=72 open_us=7727 extract_us=39921
+test_read_format_rar4_solid_encrypted_filenames.rar Rar4 parts=1 entries=4 bytes=72 open_us=11523 extract_us=29999
+test_read_format_rar5_encrypted_filenames.rar Rar5 parts=1 entries=4 bytes=72 open_us=4494 extract_us=20239
+test_read_format_rar5_solid_encrypted.rar Rar5 parts=1 entries=4 bytes=72 open_us=4489 extract_us=21054
+test_read_format_rar5_solid_encrypted_filenames.rar Rar5 parts=1 entries=4 bytes=72 open_us=4389 extract_us=18367
+secure-False.7z SevenZip parts=1 entries=1 bytes=24 open_us=11353 extract_us=5885
+secure-True.7z SevenZip parts=1 entries=1 bytes=24 open_us=14170 extract_us=5275
+independent.7z SevenZip parts=1 entries=1 bytes=22 open_us=567 extract_us=6456
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 1.24s
+20 ms sampling peak_working_set=14434304 private=41058304 handles=132
+roundtrip-true.7z 7-Zip verification PASS
+roundtrip-false.7z 7-Zip verification PASS
+
+PASS recovery and session recheck including e0504eb and 30a5650
+cargo test --release --locked -p anova-fs --lib -- tasks::recovery storage::tests
+test tasks::recovery::tests::missing_window_cannot_disable_recovery_for_desktop_jobs ... ok
+test storage::tests::second_instance_restores_read_only_until_restart ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 0.31s
+PASS Release desktop restart trial and tab close. Ctrl+Alt+E was owned by another application.
+$env:ANOVA_TEST_EXTRACT="toolbar"
+python -X utf8 -B -u docs/validation/m9.9/restart.py
+Interrupted initial scan ('scanning', 0, 512)
+Restart and unpublished generation cleanup ('ready', 6001, 6002)
+Stopped during extraction staging
+Restart preserved one incomplete stage without publishing or retrying
+Closing the originating tab preserved the job and verified 256 MiB
+PASS all test-owned fixtures and cleanup
+$env:ANOVA_TEST_EXTRACT="selection"
+python -X utf8 -B -u docs/validation/m9.8/split.py
+side 0 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit
+side 1 DPI 120
+PASS unlock after incorrect input, opposite folder bytes, profile and exit

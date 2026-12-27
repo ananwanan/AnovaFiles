@@ -1,0 +1,44 @@
+Windows local Release source SHA
+45d8c872d1377819fabc00ed614c378751d30831a29e9376a1ca90b18dbb250b
+2026-12-27, Windows 11 Pro x64 MSVC, PowerShell 7, SDK 10.0.28000.0.
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-pc-windows-msvc
+release: 1.100.0
+LLVM version: 23.1.5
+./docs/validation/m7/checks.ps1
+cargo fmt --all -- --check exited 0
+cargo check --workspace --locked exited 0
+cargo clippy --workspace --all-targets --locked -- -D warnings exited 0
+test result: ok. 16 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 72 passed; 0 failed; 17 ignored; 0 measured; 0 filtered out; finished in 4.04s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 10 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 13.19s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.10s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 2.30s
+test result: ok. 9 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.48s
+test result: ok. 26 passed; 0 failed; 11 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 18 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 1.01s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo test --workspace --locked exited 0
+cargo build --workspace --locked exited 0
+cargo build --workspace --release --locked exited 0
+PASS 183 top-level tests, 0 failed, 48 ignored. One child rerun with 88
+filtered cases passed separately and is excluded from this count.
+Cargo warns of future Rust incompatibility in proc-macro-error2 2.0.1.
+
+PASS explicit NTFS stream tests with TEMP on C: and ANOVA_SECOND_VOLUME on D:.
+cargo test -p anova-fs --release --locked --lib --test operations --test tools -- named_streams --include-ignored --test-threads=1
+test operations::mutation::tests::named_streams_prevent_deferred_file_and_directory_removal ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.01s
+test named_streams_block_copy_and_merge_but_follow_native_rename ... ok
+test named_streams_cross_volume ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.06s
+test named_streams_exclude_duplicates_and_block_live_approval ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.02s
