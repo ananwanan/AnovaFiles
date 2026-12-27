@@ -414,7 +414,11 @@ mod safety_tests {
         fs::write(&report, b"another")?;
         assert!(job.export_checked(&rows, old).is_err());
         assert_eq!(fs::read(&report)?, b"another");
+        assert!(job.export(&rows).is_err());
+        assert_eq!(fs::read(&report)?, b"another");
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
         job.export_checked(&rows, job.existing_output()?)?;
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
         assert_eq!(updates.try_recv().unwrap().pending, 0);
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&fs::read(report)?)?[0]["logical"],

@@ -295,13 +295,77 @@ impl Job {
             return Err(invalid("No rows to export"));
         }
         let p = Path::new(&self.argument);
-        validate_components(p)?;
+        use super::super::mutation::{Parent, name, temporary_name};
+        let pins = Parent::pin(p)?;
         let parent = p.parent().ok_or_else(|| invalid("Missing parent"))?;
-        let _pins = native::tool_parents(parent)?;
-        let mut f = tempfile::NamedTempFile::new_in(parent)?;
+        let root = pins.root()?;
+        let leaf = name(p)?;
+        let tmp = temporary_name()?;
+        let stage = parent.join(&tmp);
         let ticket =
             self.recovery
-                .begin(crate::RecoveryAction::Export, None, Some(p), Some(f.path()))?;
+                .begin(crate::RecoveryAction::Export, None, Some(p), Some(&stage))?;
+        let file = native::relative(root, &tmp, Mode::Stage)?;
+        let mut published = false;
+        let mut commit = || {
+            native::publish(&file, root, leaf)?;
+            published = true;
+            io::Result::Ok(())
+        };
+        let result = (|| {
+            self.write_report(rows, p, parent, &file)?;
+            let Some(expected) = approved else {
+                return commit();
+            };
+            let original = native::relative(root, leaf, Mode::Rename)?;
+            native::exact_name(&original, leaf)?;
+            if stamp(&original)? != expected || expected.directory {
+                return Err(invalid("Destination changed since confirmation"));
+            }
+            if original.metadata()?.permissions().readonly() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Read-only report",
+                ));
+            }
+            let spare = format!(".anova-export-{}", tmp.trim_start_matches(".anova-"));
+            let backup = parent.join(&spare);
+            ticket.backup(p, &backup)?;
+            self.check()?;
+            native::publish(&original, root, &spare)?;
+            if let Err(e) = commit() {
+                native::publish(&original, root, leaf).map_err(|err| {
+                    ticket.retain();
+                    io::Error::other(format!(
+                        "{e}. Restore failed: {err}. Original in {}",
+                        backup.display()
+                    ))
+                })?;
+                return Err(e);
+            }
+            native::discard(&original).map_err(|e| {
+                ticket.retain();
+                io::Error::other(format!(
+                    "Published. Previous file in {}: {e}",
+                    backup.display()
+                ))
+            })
+        })();
+        // Once the rename commits, this handle owns the published report.
+        if !published
+            && let Err(ref primary) = result
+            && let Err(e) = native::discard(&file)
+        {
+            ticket.retain();
+            return Err(io::Error::other(format!(
+                "{primary}. Could not remove report stage {}: {e}",
+                stage.display()
+            )));
+        }
+        result
+    }
+
+    fn write_report(&self, rows: &[Row], p: &Path, parent: &Path, mut f: &File) -> io::Result<()> {
         let suffix = p.extension().unwrap_or_default().to_ascii_lowercase();
         let ext = suffix.to_str().unwrap_or("");
         if ext == "csv" {
@@ -374,8 +438,7 @@ impl Job {
         if ext == "json" {
             write!(f, "]")?
         }
-        if !matches!(ext, "csv" | "json")
-            && (rows.len() > 100_000 || f.as_file().metadata()?.len() > 8388608)
+        if !matches!(ext, "csv" | "json") && (rows.len() > 100_000 || f.metadata()?.len() > 8388608)
         {
             return Err(invalid(
                 "Manifest exceeds import limits. Choose CSV or JSON.",
@@ -383,53 +446,8 @@ impl Job {
         }
         f.flush()?;
         self.check()?;
-        f.as_file().sync_all()?;
+        f.sync_all()?;
         self.check()?;
-        if let Some(expected) = approved {
-            let original = open(p, Mode::Rename)?;
-            if stamp(&original)? != expected || expected.directory {
-                return Err(invalid("Destination changed since confirmation"));
-            }
-            let root = _pins.last().ok_or_else(|| invalid("Missing parent"))?;
-            let name = p
-                .file_name()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| invalid("Unsupported name"))?;
-            let backup = tempfile::Builder::new()
-                .prefix(".anova-export-")
-                .tempdir_in(parent)?
-                .keep();
-            let result = (|| {
-                let chain = native::tool_parents(&backup)?;
-                let dir = chain.last().ok_or_else(|| invalid("Missing backup"))?;
-                self.check()?;
-                ticket.backup(p, &backup.join(name))?;
-                native::publish(&original, dir, name)?;
-                if let Err(e) = f.persist_noclobber(p) {
-                    native::publish(&original, root, name).map_err(|err| {
-                        ticket.retain();
-                        io::Error::other(format!(
-                            "{e}. Restore failed: {err}. Original in {}",
-                            backup.display()
-                        ))
-                    })?;
-                    return Err(e.error);
-                }
-                native::discard(&original).map_err(|e| {
-                    ticket.retain();
-                    io::Error::other(format!(
-                        "Published. Previous file in {}: {e}",
-                        backup.display()
-                    ))
-                })
-            })();
-            drop(original);
-            let cleanup = fs::remove_dir(&backup);
-            result?;
-            cleanup?;
-        } else {
-            f.persist_noclobber(p)?;
-        }
         Ok(())
     }
 }
