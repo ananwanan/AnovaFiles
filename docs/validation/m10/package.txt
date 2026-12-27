@@ -81,3 +81,26 @@ NOT RUN Optional signing with a real certificate. No signing credentials
 NOT RUN GUI on a pristine Windows 11 machine. No clean desktop runner was
      registered. The server trial exercised actual packaged process startup
      without graphics. The desktop trials used the local development host.
+
+Final local Windows 11 artifacts after the NTFS stream review
+45d8c872d1377819fabc00ed614c378751d30831a29e9376a1ca90b18dbb250b
+PASS all 120 packaging inputs matched SHA-256 before and after production.
+PowerShell 7 package.ps1 -UpgradeFixture, then Windows PowerShell 5.1
+docs/validation/m10/package.ps1 -Dist <dist> -Install -Gui
+2026-12-27 23:16:27.194 to 23:16:43.517 UTC+8 for the interactive trial.
+MSI 9,224,192 bytes. ZIP 12,607,526 bytes. Local SHA256SUMS.txt follows.
+12c46f135977da9c727d42392df83e458bd7538594ae0a46327ff35c830160f7  AnovaFiles-0.1.0-windows-x64.msi
+387b6d8618c26d1e6b67217b15b3c411e4efd3712393b326db0a86e21765c554  AnovaFiles-0.1.0-windows-x64-portable.zip
+PASS ZIP and MSI checksums
+PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+PASS native window startup, responsiveness, shutdown, session and SQLite profile
+PASS clean-install
+PASS major-upgrade
+PASS 0.1.0.0 SQLite 3.55.0 FTS5, isolated profile, SevenZip 60 bytes CRC32 0fde1daa, Rar5 29 bytes CRC32 95a043b4
+PASS native window startup, responsiveness, shutdown, session and SQLite profile
+PASS uninstall
+PASS settings preserved and installer registration removed
+PASS private test cleanup
+Independent check after removal found no installed folder, shortcut,
+installer marker or related MSI product. Signing and clean interactive
+desktop exclusions above apply to these artifacts as well.
