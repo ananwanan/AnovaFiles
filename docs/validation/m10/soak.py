@@ -3,6 +3,8 @@ Runs against one dedicated child. Window messages always target its HWND.
 """
 import argparse
 from collections import Counter
+import ctypes
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -42,13 +44,16 @@ def run(args):
         profile(data, [tree, other], preview=True)
         with launch(base, data, binary=exe) as app:
             time.sleep(1)
+            print("start UTC", datetime.now(timezone.utc).isoformat(), flush=True)
             start = time.perf_counter()
             deadlines = [i for i in (300, 1800, 7200, 28800) if i < args.seconds] + [args.seconds]
             counts, latency, samples = Counter(), [], []
-            next_sample = next_log = 0
+            next_sample = next_log = previous = longest_gap = 0
             psutil.cpu_percent()
             while deadlines:
                 elapsed = time.perf_counter() - start
+                longest_gap = max(longest_gap, elapsed - previous)
+                previous = elapsed
                 if elapsed >= next_sample:
                     samples.append(app.resources())
                     next_sample += 5
@@ -62,6 +67,7 @@ def run(args):
                     assert before == [verify(tree), verify(other)]
                     print("checkpoint", check, "actual", round(elapsed, 3), "actions",
                           dict(counts), "dispatch_ms", pct(latency), "max_ms", round(max(latency), 3),
+                          "max_iteration_s", round(longest_gap, 3),
                           "peak", {k:max(row[k] for row in samples) for k in samples[0]}, flush=True)
                     continue
                 # These keys are nonmutating. No clipboard, Shell Open or global keystrokes.
@@ -106,6 +112,7 @@ def run(args):
                 assert connection.execute("pragma integrity_check").fetchone() == ("ok",)
         assert before == [verify(tree), verify(other)]
     assert not base.exists()
+    print("end UTC", datetime.now(timezone.utc).isoformat())
     print("PASS verified shutdown, file hashes and fixture cleanup")
 
 
@@ -114,4 +121,15 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int, choices=(15, 300, 1800, 7200, 28800), required=True)
     parser.add_argument("--seed", type=int, default=102027)
     parser.add_argument("--exe", type=Path, default=Path("target/release/anova-app.exe"))
-    run(parser.parse_args())
+    args = parser.parse_args()
+    # Block automatic system sleep for this test thread. Allow display sleep
+    # and explicit user sleep, and leave the machine's power plan unchanged.
+    state = ctypes.windll.kernel32.SetThreadExecutionState
+    state.argtypes = [ctypes.c_uint32]
+    state.restype = ctypes.c_uint32
+    if not state(0x80000001):
+        raise ctypes.WinError()
+    try:
+        run(args)
+    finally:
+        state(0x80000000)
