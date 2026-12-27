@@ -23,6 +23,7 @@ pub mod artwork;
 pub(crate) mod clipboard;
 pub(crate) mod document;
 pub mod drops;
+pub mod frame_trace;
 pub mod interaction;
 pub(crate) mod media;
 pub(crate) mod watch;

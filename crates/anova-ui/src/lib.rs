@@ -183,6 +183,8 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
+#[cfg(windows)]
+pub use anova_fs::frame_trace;
 pub use anova_fs::storage;
 pub fn root(store: Option<storage::Store>, window: &mut Window, cx: &mut App) -> Entity<Root> {
     let shell = cx.new(|cx| Shell::new(store, window, cx));
@@ -286,8 +288,20 @@ impl Render for Shell {
         self.icons.sample(&self.workspace.current().panes);
         let t = Tokens::new(self.theme);
         let dual = self.workspace.current().panes.len() == 2;
+        let populated = !self.view.entries.is_empty();
+        let loading = self.enumerating;
         div()
             .id("anova")
+            .when(frame_trace::enabled(), |root| {
+                root.child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |_, _, _, _| frame_trace::paint(populated, loading),
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
             .on_drag_move(
                 cx.listener(|s, event: &gpui::DragMoveEvent<commands::Drag>, w, cx| {
                     if !event.bounds.contains(&event.event.position) {
