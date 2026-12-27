@@ -1,6 +1,11 @@
 fn main() {
     #[cfg(windows)]
     {
+        // Keep browsing and recovery available without optional media support.
+        // The preview worker checks both libraries before the first media call.
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:mfplat.dll");
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:mfreadwrite.dll");
         println!("cargo:rerun-if-changed=app.rc");
         println!("cargo:rerun-if-changed=../../assets/AnovaFiles.ico");
         embed_resource::compile(

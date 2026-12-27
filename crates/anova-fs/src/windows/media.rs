@@ -10,6 +10,8 @@ use windows::{
     Storage::Streams::InMemoryRandomAccessStream,
     Win32::Media::MediaFoundation::*,
 };
+mod libraries;
+
 type Result<T> = std::result::Result<T, Error>;
 fn native(_: windows_core::Error) -> Error {
     Error::Unsupported
@@ -79,6 +81,7 @@ fn frames(
     flag: &AtomicBool,
     mut publish: impl FnMut(Content),
 ) -> Result<()> {
+    let _libraries = libraries::load()?;
     let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     // SAFETY: Called on the initialized MTA worker. All COM objects stay local.
     unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(native)?;
